@@ -988,7 +988,9 @@ case "$CMD" in
     else
       echo "SEM CREDENCIAIS DE BANCO nesta maquina ($CREDS) — voce NAO consegue ler o banco do cliente."
       echo "Se o card depende de dados, diga isso ao usuario JA, de forma clara, e oriente (sem pedir a senha no chat):"
-      echo "  no terminal DELE (nao aqui): bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials"
+      echo "  pela tela: PRMake → Meus acessos → Bancos (na maquina dele: cadastra servidor, usuario e senha e testa — a senha vai"
+      echo "  direto para o executor dessa maquina, nunca passa pelo PRMake);"
+      echo "  ou no terminal DELE (nao aqui): bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials"
       echo "  — pergunta servidor, usuario e senha (oculta), grava so na maquina dele com acesso restrito e testa a conexao."
     fi
     ;;

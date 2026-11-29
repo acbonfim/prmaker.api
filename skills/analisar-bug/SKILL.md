@@ -168,8 +168,9 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   libera comando no Claude Code: quem libera e a regra de permissao (`prmake-skills.sh permissions`).
 - **Card que depende de dados nao fecha sem o banco**: o `contexto` mostra se ha credencial de banco nesta maquina;
   teste o acesso cedo (`sql-query.sh --ping`, passo 3). Sem acesso, diga **claramente** no chat que esta sem acesso ao
-  banco do cliente e o que falta (permissao do Claude Code, VPN ou credencial); credencial o usuario cadastra **no
-  terminal dele** com `prmake-skills.sh db-credentials` — **nunca peca nem aceite senha no chat ou no PRMake**; `block`
+  banco do cliente e o que falta (permissao do Claude Code, VPN ou credencial); credencial o usuario cadastra em
+  **PRMake → Meus acessos → Bancos** (a senha vai da tela direto para o executor da maquina dele, com *Testar*) ou **no
+  terminal dele** com `prmake-skills.sh db-credentials` — **nunca peca nem aceite senha no chat**; `block`
   na `consultar-ambiente` e espere — nao conclua a analise, nao proponha solucoes como fato e nao
   empurre a verificacao para o plano de correcao. So siga sem o banco se o usuario responder explicitamente que e
   para seguir assim (`ask`), e diga isso na analise. Detalhes: `$REF consultas 3c`.

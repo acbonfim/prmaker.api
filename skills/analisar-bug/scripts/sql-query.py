@@ -36,8 +36,8 @@ FORBIDDEN = {
 }
 
 
-NO_CREDS_HINT = ("o usuario cadastra no terminal DELE (nunca no chat): "
-                 "bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials")
+NO_CREDS_HINT = ("o usuario cadastra em PRMake -> Meus acessos -> Bancos (nesta maquina; a senha nunca passa pelo chat "
+                 "nem pelo PRMake) ou no terminal DELE: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials")
 
 
 def load_creds():
@@ -53,7 +53,8 @@ def connection_problem(e):
     """Diz o que fazer com uma falha de conexao: VPN/rede (exit 2) ou login (exit 3)."""
     text = str(e).lower()
     if any(k in text for k in ("login failed", "18456", "password", "authentication")):
-        return 3, "login recusado pelo SQL Server — confira o usuario/senha do host em ~/.claude/sqlserver-credentials.json"
+        return 3, ("login recusado pelo SQL Server — confira o usuario/senha do host em PRMake -> Meus acessos -> Bancos "
+                   "(ou no terminal: prmake-skills.sh db-credentials)")
     return 2, "sem conexao com o host — a VPN esta conectada? (os hosts RDS so respondem com a VPN)"
 
 

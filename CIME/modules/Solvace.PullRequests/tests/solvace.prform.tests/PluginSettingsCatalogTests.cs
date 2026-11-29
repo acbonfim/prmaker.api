@@ -160,7 +160,7 @@ public class PluginSettingsCatalogTests
         Assert.True(Fields.Count >= 125, $"só {Fields.Count} chaves no catálogo");
         // 46 do inventário + WorkItemTypes (0085 r4) + BranchNamePatternUserStory (0085 r6) + ValidationEnvironments (0092)
         // + ReverseEngineeringPracticalMinQuestions (0097) + AwsDeployEnvironments/FollowMinutes/FollowMax (0100)
-        // + BaseAskExecutorModel/Effort/DeepEffort (0102).
-        Assert.Equal(57, Fields.Count(f => f.Plugin == PluginSettingsCatalog.Skills));
+        // + BaseAskExecutorModel/Effort/DeepEffort (0102) + DatabaseServers (0109).
+        Assert.Equal(58, Fields.Count(f => f.Plugin == PluginSettingsCatalog.Skills));
     }
 }

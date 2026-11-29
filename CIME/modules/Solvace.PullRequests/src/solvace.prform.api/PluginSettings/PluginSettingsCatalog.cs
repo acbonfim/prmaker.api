@@ -470,6 +470,14 @@ public static class PluginSettingsCatalog
                    "defaults por tipo do card (bug, user-story). readOnly = o navegador da validação bloqueia gravações (DEMO, produção); " +
                    "readOnlyAllow (geral) e allow (por ambiente) = trechos de rota que podem gravar mesmo assim porque só guardam preferência/filtro do usuário (ex.: user-report-preferences). Senha nunca aqui: só na máquina de quem valida.",
             Default = Indented(ValidationEnvironments.DefaultJson), MultilineHint = true },
+        new() { Section = "itens", Group = "validacao", Plugin = Skills, Key = SkillsConfigurationKeys.DatabaseServers, Type = SettingTypes.Table, ReadBy = ApiFe,
+            Label = "Servidores de banco (Meus acessos)",
+            Help = "Aliases de banco que aparecem para escolher em Meus acessos (o alias é o nome que as skills usam: sql-query.sh --host <alias>). " +
+                   "Os bancos dos ambientes de validação e o corporativo entram sozinhos. Hosts é opcional (preenche o campo na tela). " +
+                   "Senha nunca aqui: cada pessoa grava a sua, só na própria máquina.",
+            Columns = [new("alias", "Alias", SettingTypes.Text, Required: true, Width: "sm"), new("label", "Descrição", SettingTypes.Text, Width: "md"),
+                new("hosts", "Hosts (opcional)", SettingTypes.Text, Width: "md")],
+            Default = Compact(AccessCatalog.DefaultDatabaseServersJson) },
         new() { Section = "itens", Group = "aws", Plugin = Skills, Key = SkillsConfigurationKeys.AwsDeployEnvironments, Type = SettingTypes.Table, ReadBy = ApiSkFe,
             Label = "Ambientes da aba AWS",
             Help = "Ambientes mostrados na aba AWS da Bancada, na ordem. host = domínio do ambiente (o script descobre no CloudFront o tier das " +

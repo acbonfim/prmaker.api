@@ -89,6 +89,52 @@ class CredentialsTests(unittest.TestCase):
     def test_no_file_means_no_password(self):
         self.assertIsNone(env_browser.password_for("qa", "https://qa.solvacelabs.com/", "admin@ewcm.com.br"))
 
+    def test_exact_environment_key_wins_over_the_host(self):
+        # 0109: duas entradas no mesmo host (uma gravada pela URL, outra pela chave): a chave exata vence.
+        env_browser.CREDS.write_text(json.dumps({"environments": [
+            {"env": "qa-antigo", "url": "https://qa.solvacelabs.com/", "user": "admin@ewcm.com.br", "password": "velha"},
+            {"env": "qa", "url": "https://qa.solvacelabs.com/", "user": "admin@ewcm.com.br", "password": "nova"}]}))
+        self.assertEqual("nova", env_browser.password_for("qa", "https://qa.solvacelabs.com/", "admin@ewcm.com.br"))
+        self.assertEqual("velha", env_browser.password_for("qa-antigo", "https://qa.solvacelabs.com/", "admin@ewcm.com.br"))
+        self.assertEqual("velha", env_browser.password_for("outro", "https://qa.solvacelabs.com/", "admin@ewcm.com.br"))
+
+
+class LoginCheckTests(unittest.TestCase):
+    """0109: Meus acessos → Testar — sem rede / fora do ar antes de abrir o navegador; sem senha nem tenta."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        env_browser.CREDS = Path(self.dir) / "creds.json"
+
+    def test_unreachable_host_is_network(self):
+        state, _ = env_browser.reachability("http://127.0.0.1:9/")
+        self.assertEqual("network", state)
+
+    def test_server_error_is_down(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(503); self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.handle_request, daemon=True).start()
+        state, why = env_browser.reachability(f"http://127.0.0.1:{srv.server_address[1]}/")
+        srv.server_close()
+        self.assertEqual(("down", "HTTP 503"), (state, why))
+
+    def test_check_without_password_exits_4_and_points_to_the_screen(self):
+        import argparse, contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = env_browser.check(argparse.Namespace(env="qa", url="https://qa.solvacelabs.com/", user="x@y.com", read_only=False))
+        self.assertEqual(4, code)
+        self.assertIn("Meus acessos", out.getvalue())
+
 
 class SlugTests(unittest.TestCase):
     def test_session_id_is_stable(self):

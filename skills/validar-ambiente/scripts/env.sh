@@ -24,9 +24,13 @@
 #                                                grava o comentario com as evidencias nos arquivos do item; --publish tambem
 #                                                publica na discussion do card com os prints que o texto cita pelo nome
 #   env.sh setup                                 prepara o venv (Playwright; usa o Chrome da maquina)
-# Senha: so no arquivo local ~/.claude/solvace-env-credentials.json, gravado pela PESSOA no terminal dela:
+#   env.sh login-check <ambiente> <email> [--url <url>]
+#                                                0109 (Meus acessos → Testar): tenta o login num perfil limpo e fecha
+# Senha: so no arquivo local ~/.claude/solvace-env-credentials.json, gravado pela PESSOA em PRMake → Meus acessos
+# (o executor desta maquina grava; a senha nunca passa pelo PRMake) ou no terminal dela:
 #   bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set <ambiente> <email>
-# Exit: 0 ok · 1 erro · 2 sem navegador/Playwright · 3 login recusado · 4 sem senha · 5 sessao inexistente.
+# Exit: 0 ok · 1 erro · 2 sem navegador/Playwright · 3 login recusado · 4 sem senha · 5 sessao inexistente
+#       · 6 sem rede/VPN ate o ambiente (login-check) · 7 ambiente fora do ar (login-check).
 set -uo pipefail
 # Windows/Git Bash (0035): jq sem CRLF e python3 de verdade, mesmo sem os atalhos de ~/bin no PATH.
 case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
@@ -46,6 +50,9 @@ SQL="$HOME/.claude/skills/analisar-bug/scripts/sql-query.sh"
 CACHE="$HOME/.prmake/cache/validation-environments.json"
 CREDS="${PRMAKE_ENV_CREDENTIALS:-$HOME/.claude/solvace-env-credentials.json}"
 CREDS_CMD="bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set"
+DB_CREDS="${SQLSERVER_CREDENTIALS:-$HOME/.claude/sqlserver-credentials.json}"
+# 0109: onde a pessoa grava as senhas pela tela (o comando do terminal continua valendo).
+SCREEN="PRMake → Meus acessos"
 CARDS="${CARDS_DIR:-$HOME/.prmake/cards}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/env-val.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
 
@@ -131,7 +138,7 @@ db_host() { # <global>
     [[ -n "$alias" ]] || continue
     out="$(bash "$SQL" --host "$alias" -d master -q "SELECT name FROM sys.databases WHERE name = '$global'" --json </dev/null 2>/dev/null)" || continue
     printf '%s' "$out" | grep -q "\"$global\"" && { printf '%s' "$alias"; return 0; }
-  done < <(jq -r '(.servers // [])[].alias // empty' "$HOME/.claude/sqlserver-credentials.json" 2>/dev/null)
+  done < <(jq -r '(.servers // [])[].alias // empty' "$DB_CREDS" 2>/dev/null)
   return 1
 }
 env_db() { # <env-json> -> "host|global" (descobre o host se faltar)
@@ -262,11 +269,12 @@ notify_wait() { # <sub-tarefa> <exit> <chave> <rotulo> <url> <usuario> <saida-do
   case "$rc" in
     4) msg="**Falta a senha de \`$user\` em $label ($url) na máquina $host**, onde o executor roda — a senha fica só nela, nunca no PRMake." ;;
     3) detail="$(grep -o 'login recusado[^.]*' "$out" | head -1)"
-       msg="**O login de \`$user\` em $label ($url) foi recusado** (${detail:-senha errada ou expirada}) na máquina $host. Regrave a senha (ou informe outro usuário na sub-tarefa)." ;;
+       msg="**O login de \`$user\` em $label ($url) foi recusado** (${detail:-senha errada ou expirada}) na máquina $host. Grave a senha certa (ou informe outro usuário na sub-tarefa)." ;;
     2) msg="**A máquina $host não conseguiu abrir o navegador da validação** (falta o Google Chrome ou o Playwright). Instale o Google Chrome (ou defina PRMAKE_CHROME com o caminho do navegador) e rode: \`bash ~/.claude/skills/validar-ambiente/scripts/env.sh setup\`." ;;
   esac
   if [[ "$rc" != 2 ]]; then
-    msg+=$'\n\nNo **seu terminal** (fora do chat do Claude), rode e digite a senha quando pedir:\n\n```\n'"$CREDS_CMD $key $user"$'\n```'
+    msg+=$'\n\nNa máquina **'"$host"$'**, abra o PRMake e vá em **Meus acessos** (menu do seu perfil) → **Ambientes** → cadastre (ou edite) **'"$user"$'** em **'"$key"$'** e use **Testar** — a senha vai direto da tela para o executor desta máquina.'
+    msg+=$'\n\nOu, no **seu terminal** (fora do chat do Claude), rode e digite a senha quando pedir:\n\n```\n'"$CREDS_CMD $key $user"$'\n```'
   fi
   msg+=$'\n\nDepois clique em **Já resolvi** nesta sub-tarefa — ela continua sozinha.'
   jq -n --arg r "$msg" '{result: $r}' > "$TMP/wait.json"
@@ -299,12 +307,12 @@ case "$CMD" in
       if env_db "$ENV" >/dev/null; then
         echo "planta: $PLANT_NAME (sigla nao achada no banco global — confira: env.sh plants $(env_ref "$ENV") \"$PLANT_NAME\")"
       else
-        echo "planta: $PLANT_NAME (sem acesso ao banco global de $(jq -r .label <<<"$ENV") nesta maquina — VPN/credencial: prmake-skills.sh db-credentials; ou informe a sigla com --plant)"
+        echo "planta: $PLANT_NAME (sem acesso ao banco global de $(jq -r .label <<<"$ENV") nesta maquina — VPN/credencial: $SCREEN → Bancos (ou prmake-skills.sh db-credentials); ou informe a sigla com --plant)"
       fi
     else
       USER_SUG="$(default_user "$ENV")"
     fi
-    [[ -n "$USER_SUG" ]] && { has_password "$ENV" "$USER_SUG" && echo "senha nesta maquina: sim" || echo "senha nesta maquina: NAO ($CREDS_CMD $(env_ref "$ENV") $USER_SUG)"; }
+    [[ -n "$USER_SUG" ]] && { has_password "$ENV" "$USER_SUG" && echo "senha nesta maquina: sim" || echo "senha nesta maquina: NAO ($SCREEN, ou no terminal: $CREDS_CMD $(env_ref "$ENV") $USER_SUG)"; }
     echo "abrir: env.sh browser start cliente --card $CARD${ACR:+ --plant $ACR} --task <n>"
     ;;
 
@@ -329,7 +337,7 @@ case "$CMD" in
   plants)
     [[ -n "${1:-}" ]] || die "uso: env.sh plants <ambiente> [filtro]"
     ENV="$(need_env "$1")" || exit 1
-    DB="$(env_db "$ENV")" || die "nao achei o banco global de $1 (sem credencial de banco nesta maquina? bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials)" 4
+    DB="$(env_db "$ENV")" || die "nao achei o banco global de $1 (sem credencial de banco nesta maquina? a pessoa cadastra em $SCREEN → Bancos ou no terminal: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials)" 4
     F="$(printf '%s' "${2:-}" | tr -cd 'A-Za-z0-9 ._-')"
     bash "$SQL" --host "${DB%%|*}" -d "${DB#*|}" -q "SELECT SITE_ID, SITE_ACRONYM, SITE_NAME, INSTANCE_NAME, ACTIVE FROM TB_WCM_SITE WHERE ('$F' = '' OR SITE_NAME LIKE '%$F%' OR SITE_ACRONYM LIKE '%$F%') ORDER BY ACTIVE DESC, SITE_NAME"
     echo "admin da planta: $(plant_admin "<sigla>") (env.sh admin $1 <sigla>) · entrada padrao: $(default_user "$ENV") (com senha nesta maquina, troca de planta na tela)"
@@ -346,16 +354,35 @@ case "$CMD" in
     else
       echo "(nao conferi no banco: banco global de $1 desconhecido ou sem credencial)"
     fi
-    if has_password "$ENV" "$EMAIL"; then echo "senha nesta maquina: sim"; else echo "senha nesta maquina: NAO — a pessoa grava no PROPRIO terminal: $CREDS_CMD $(jq -r .key <<<"$ENV") $EMAIL"; fi
+    if has_password "$ENV" "$EMAIL"; then echo "senha nesta maquina: sim"; else echo "senha nesta maquina: NAO — a pessoa grava em $SCREEN (nesta maquina) ou no PROPRIO terminal: $CREDS_CMD $(jq -r .key <<<"$ENV") $EMAIL"; fi
     ;;
 
   has-password)
     [[ -n "${1:-}" && -n "${2:-}" ]] || die "uso: env.sh has-password <ambiente> <email>"
     ENV="$(need_env "$1")" || exit 1
     if has_password "$ENV" "$2"; then echo "ok: ha senha de $2 para $(jq -r .key <<<"$ENV") nesta maquina"; exit 0; fi
-    echo "SEM SENHA de $2 para $(jq -r .key <<<"$ENV") ($(jq -r .url <<<"$ENV")). A pessoa grava no PROPRIO terminal (fora do chat):"
-    echo "  $CREDS_CMD $(jq -r .key <<<"$ENV") $2"
+    echo "SEM SENHA de $2 para $(jq -r .key <<<"$ENV") ($(jq -r .url <<<"$ENV")). A pessoa grava em $SCREEN → Ambientes (nesta maquina)"
+    echo "ou no PROPRIO terminal (fora do chat): $CREDS_CMD $(jq -r .key <<<"$ENV") $2"
     exit 4
+    ;;
+
+  login-check)
+    # 0109: "Testar" de Meus acessos (pelo executor) — login num perfil limpo do navegador da validacao, sem guardar
+    # sessao; somente leitura continua valendo (DEMO/producao). Saida: 0 ok, 3 recusado, 4 sem senha, 6 sem rede, 7 fora do ar.
+    [[ -n "${1:-}" && -n "${2:-}" ]] || die "uso: env.sh login-check <ambiente> <email> [--url <url>]"
+    LC_ENV="$1"; LC_USER="$2"; shift 2; LC_URL=""
+    while [[ $# -gt 0 ]]; do case "$1" in --url) LC_URL="${2:?url}"; shift 2 ;; *) die "argumento desconhecido: $1" ;; esac; done
+    load_envs
+    ENV="$(find_env "$LC_ENV")"
+    [[ -z "$ENV" && -n "$LC_URL" ]] && ENV="$(find_env "$LC_URL")"
+    if [[ -z "$LC_URL" ]]; then
+      [[ -n "$ENV" ]] || ENV="$(need_env "$LC_ENV")" || exit 1
+      LC_URL="$(jq -r .url <<<"$ENV")"
+    fi
+    RO=(); [[ -n "$ENV" && "$(jq -r '.readOnly // false' <<<"$ENV")" == true ]] && RO=(--read-only)
+    setup
+    "$(venv_python)" "$DIR/env_browser.py" check --env "$LC_ENV" --url "$LC_URL" --user "$LC_USER" ${RO[@]+"${RO[@]}"}
+    exit $?
     ;;
 
   browser)
@@ -493,5 +520,5 @@ case "$CMD" in
     echo "discussion: publicado com $(( ${#IMAGES[@]} / 2 )) print(s)"
     ;;
 
-  *) sed -n '2,23p' "$0"; exit 1 ;;
+  *) sed -n '2,33p' "$0"; exit 1 ;;
 esac

@@ -62,10 +62,11 @@ descricao da sub-tarefa diga "fique em espera se faltar acesso": acesso = senha/
    conclua como "Nao da para mostrar na tela" acima — sem `wait`.
 
 ## Regras que nao mudam
-1. **Senha nunca passa pelo chat.** Ela fica so em `~/.claude/solvace-env-credentials.json`, gravada pela **pessoa, no
-   terminal dela**: `bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set <ambiente> <usuario>`. Voce nao
-   le esse arquivo, nao roda esse comando (ele recusa sem terminal) e nunca pede a senha. Senha colada na conversa:
-   nao use, nao repita, diga que ficou exposta e que o certo e trocar e gravar pelo comando.
+1. **Senha nunca passa pelo chat.** Ela fica so em `~/.claude/solvace-env-credentials.json`, gravada pela **pessoa**:
+   na tela **PRMake → Meus acessos → Ambientes** (0109: a senha vai da tela direto para o executor da maquina dela, com
+   botao *Testar*) ou no **terminal dela**: `bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set <ambiente> <usuario>`.
+   Voce nao le esse arquivo, nao roda esse comando (ele recusa sem terminal) e nunca pede a senha. Senha colada na
+   conversa: nao use, nao repita, diga que ficou exposta e que o certo e trocar e gravar em Meus acessos.
 2. **DEMO jamais tem dado alterado** e producao de cliente e **somente leitura**: so navegar, abrir e consultar. A
    sessao desses ambientes bloqueia gravacoes na rede (aparece `BLOQUEADO (ambiente somente leitura)`); nunca tente
    contornar e **nunca edite os scripts da skill**. Excecoes, so rotas que guardam **preferencia/filtro do usuario** (nao
@@ -128,8 +129,9 @@ Params: `environment` (chave ou URL), `plant?`, `user?`, `scenario?` (o que vali
    Sempre com `--card`/`--task`: e o que liga a sessao ao item na Bancada — quem executa ve a tela ao vivo pelo botao
    "Ver tela ao vivo" (0095, so na maquina do executor, nada gravado). Nao abra com `--headed` para isso.
    - exit 4 (**sem senha**), 3 (**login recusado**) ou 2 (sem Chrome/Playwright): com `--task`, o proprio `env.sh` ja
-     deixa a sub-tarefa **aguardando a pessoa na ferramenta** (Bancada/Execucao) com o que falta, a maquina e o comando
-     exato (`prmake-skills.sh env-credentials set <amb> <email>`) + *Ja resolvi* — a saida diz `AVISADO NA FERRAMENTA`.
+     deixa a sub-tarefa **aguardando a pessoa na ferramenta** (Bancada/Execucao) com o que falta, a maquina, o caminho
+     **PRMake → Meus acessos** e o comando exato do terminal (`prmake-skills.sh env-credentials set <amb> <email>`) +
+     *Ja resolvi* — a saida diz `AVISADO NA FERRAMENTA`.
      Entao **encerre a vez** sem chamar `wait` de novo. Se a saida disser que nao conseguiu marcar, registre voce:
      `prmake_work_task(wait)` com a mesma orientacao. Sem `--task` (validacao fora de item): diga o comando no chat.
    - Abriu: anota a sessao (`<amb>-<email>` em minusculas, separado por `-`) e a pasta dos prints.
@@ -228,6 +230,6 @@ a hora e incerta (a pessoa decide se e quando roda ou agenda; na Bancada, relogi
 2. #121: `resolve qa` → `browser start qa --card 77434 --task 121` (admin@ewcm.com.br) → roteiro com 6 prints →
    `evidence 77434 120 121 ~/.prmake/cards/77434/validacao/qa-121 --report .../validacao-qa.md` → `complete`.
 3. #122: `admin mondelez COR` → `admincor@solvacelabs.com` (nenhum outro usuario com senha para a mondelez), sem senha
-   → o `env.sh` deixa a espera com o comando
-   `env-credentials set mondelez admincor@solvacelabs.com`; a pessoa grava e clica *Ja resolvi* → `browser start
+   → o `env.sh` deixa a espera com Meus acessos e o comando
+   `env-credentials set mondelez admincor@solvacelabs.com`; a pessoa grava (pela tela ou terminal) e clica *Ja resolvi* → `browser start
    mondelez --plant COR ...` (somente leitura: so consulta o plano 12 e o anexo) → prints → `complete`.

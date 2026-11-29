@@ -453,11 +453,12 @@ permissions_report() {
 
 # Credenciais de leitura dos bancos dos clientes (0037), usadas pelo sql-query.sh da analisar-bug. Ficam só na
 # máquina do usuário, com acesso restrito a ele; a senha é digitada sem eco e nunca passa pelo chat do Claude nem pelo PRMake.
+# 0109: a tela PRMake → Meus acessos grava o MESMO arquivo, no mesmo formato, pelo executor desta máquina (prmake-agent).
 CREDS_FILE="${SQLSERVER_CREDENTIALS:-$HOME/.claude/sqlserver-credentials.json}"
 file_mode() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1" 2>/dev/null; }
 creds_report() { # linha do doctor
   if [[ ! -s "$CREDS_FILE" ]]; then
-    printf '  %-28s %s\n' "credenciais de banco" "NÃO — o Claude não lê o banco dos clientes. No seu terminal: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials"
+    printf '  %-28s %s\n' "credenciais de banco" "NÃO — o Claude não lê o banco dos clientes. Cadastre em PRMake → Meus acessos → Bancos (ou no seu terminal: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials)"
     return
   fi
   local aliases mode
@@ -473,7 +474,7 @@ db_credentials() {
     return 0
   fi
   # A senha não pode passar pela conversa: sem terminal interativo (ex.: rodado pelo Claude) recusa.
-  [[ -t 0 && -t 1 ]] || die "rode no SEU terminal, fora do chat do Claude: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials"
+  [[ -t 0 && -t 1 ]] || die "cadastre em PRMake → Meus acessos → Bancos (a senha vai da tela direto para o executor desta máquina) ou rode no SEU terminal, fora do chat do Claude: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials"
   command -v jq >/dev/null || die "precisa do jq"
   echo "Credenciais de LEITURA dos bancos dos clientes — gravadas só nesta máquina em $CREDS_FILE (acesso só seu)."
   echo "Use as credenciais recebidas pelo canal oficial (gestor/infra, cofre de senhas), de preferência um usuário somente leitura."
@@ -522,7 +523,7 @@ ENV_CREDS_FILE="${PRMAKE_ENV_CREDENTIALS:-$HOME/.claude/solvace-env-credentials.
 ENV_SH="$SKILLS_DIR/validar-ambiente/scripts/env.sh"
 env_creds_report() { # linha do doctor
   if [[ ! -s "$ENV_CREDS_FILE" ]]; then
-    printf '  %-28s %s\n' "senhas dos ambientes" "nenhuma — a validação em ambiente pede quando precisar: bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set <ambiente> <usuario>"
+    printf '  %-28s %s\n' "senhas dos ambientes" "nenhuma — a validação em ambiente pede quando precisar: PRMake → Meus acessos → Ambientes (ou bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set <ambiente> <usuario>)"
     return
   fi
   local n mode
@@ -552,7 +553,7 @@ env_credentials() {
     *) ;;
   esac
   # A senha não pode passar pela conversa: sem terminal interativo (ex.: rodado pelo Claude) recusa.
-  [[ -t 0 && -t 1 ]] || die "rode no SEU terminal, fora do chat do Claude: bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set ${1:-<ambiente>} ${2:-<usuario>}"
+  [[ -t 0 && -t 1 ]] || die "grave em PRMake → Meus acessos → Ambientes (a senha vai da tela direto para o executor desta máquina) ou rode no SEU terminal, fora do chat do Claude: bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set ${1:-<ambiente>} ${2:-<usuario>}"
   command -v jq >/dev/null || die "precisa do jq"
   echo "Senhas dos ambientes Solvace para a validação com prints — gravadas só nesta máquina em $ENV_CREDS_FILE (acesso só seu)."
   echo "Use o usuário de teste/admin que você recebeu pelo canal oficial. Nunca cole a senha no chat do Claude, no PRMake ou no Teams."

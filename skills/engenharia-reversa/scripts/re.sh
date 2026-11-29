@@ -472,7 +472,7 @@ case "$CMD" in
       for d in $(open_docs "$MOD"); do progress "$MOD" "$d" "$(jq -n --arg dt "$DETAIL" '{step: "banco", status: "completed", detail: $dt, log: $dt, kind: "progress"}')"; done
     else
       RC=$?; cat "$TMP/banco.out"
-      MSG="Sem acesso ao banco $ENVN ($HOSTA) — ligue a VPN e confira a credencial (prmake-skills.sh db-credentials); o documento registra GAP se seguir sem o banco"
+      MSG="Sem acesso ao banco $ENVN ($HOSTA) — ligue a VPN e confira a credencial (PRMake → Meus acessos → Bancos, ou prmake-skills.sh db-credentials); o documento registra GAP se seguir sem o banco"
       for d in $(open_docs "$MOD"); do progress "$MOD" "$d" "$(jq -n --arg m "$MSG" '{step: "banco", status: "failed", detail: $m, log: $m, kind: "error"}')"; done
       die "$MSG" 
     fi

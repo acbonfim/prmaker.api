@@ -3,7 +3,8 @@
 
 Um processo local por sessao (ambiente + usuario) mantem o Chrome aberto e logado entre os comandos, para o Claude
 seguir o roteiro passo a passo e gravar os prints. A senha vem so do arquivo local de credenciais
-(~/.claude/solvace-env-credentials.json, gravado por `prmake-skills.sh env-credentials`) e nunca e impressa.
+(~/.claude/solvace-env-credentials.json, gravado pela pessoa em PRMake → Meus acessos ou por
+`prmake-skills.sh env-credentials`) e nunca e impressa.
 Ambiente somente leitura (DEMO, producao): toda gravacao na rede (POST/PUT/PATCH/DELETE fora da lista de leitura) e
 bloqueada enquanto a sessao existir — menos as rotas de --allow (configuracao readOnlyAllow, ex.: preferencia/filtro do
 usuario, ou uma rota que a pessoa autorizou), que passam e ficam registradas.
@@ -21,7 +22,10 @@ Uso (pelo env.sh):
                        [--headed] [--label <nome>] [--card <card>] [--task <n>]
   env_browser.py go|click|fill|select|press|wait|shot|snap|text|tabs|tab|stop <sessao> [args]
   env_browser.py status
-Saida: 0 ok · 1 erro · 2 sem navegador/Playwright · 3 login recusado · 4 sem senha · 5 sessao inexistente.
+  env_browser.py check --env <key> --url <url> --user <email> [--read-only]
+                       0109 (Meus acessos → Testar): login num perfil LIMPO (nao usa nem guarda a sessao), fecha e apaga
+Saida: 0 ok · 1 erro · 2 sem navegador/Playwright · 3 login recusado · 4 sem senha · 5 sessao inexistente
+       · 6 sem rede/VPN ate o ambiente · 7 ambiente fora do ar (5xx/sem resposta).
 """
 import argparse
 import hashlib
@@ -29,10 +33,13 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -44,6 +51,8 @@ SESSIONS = ROOT / "sessions"
 PROFILES = ROOT / "profiles"
 CREDS = Path(os.environ.get("PRMAKE_ENV_CREDENTIALS", HOME / ".claude" / "solvace-env-credentials.json"))
 CREDS_CMD = "bash ~/.claude/skills/.prmake/prmake-skills.sh env-credentials set"
+# 0109: a pessoa grava (ou corrige) a senha pela tela; o comando do terminal continua valendo.
+CREDS_HINT = "A pessoa grava a senha em PRMake → Meus acessos (nesta maquina) ou no PROPRIO terminal (fora do chat):"
 IDLE_SECONDS = int(os.environ.get("PRMAKE_BROWSER_IDLE", "1800"))
 VIEWPORT = {"width": 1440, "height": 900}
 
@@ -99,10 +108,13 @@ def password_for(env, url, user):
     except (OSError, json.JSONDecodeError):
         die(f"{CREDS} nao e um JSON valido — corrija no seu terminal ({CREDS_CMD})")
     host = host_of(url)
-    for e in data.get("environments", []):
-        if (e.get("user") or "").strip().lower() != user.strip().lower():
-            continue
-        if (e.get("env") or "").lower() == env.lower() or (host and host_of(e.get("url") or e.get("host") or "") == host):
+    mine = [e for e in data.get("environments", []) if (e.get("user") or "").strip().lower() == user.strip().lower()]
+    # 0109: a chave exata vence; o host da URL e a segunda chance (ambiente gravado pela URL, chave diferente).
+    for e in mine:
+        if (e.get("env") or "").lower() == env.lower():
+            return e.get("password") or None
+    for e in mine:
+        if host and host_of(e.get("url") or e.get("host") or "") == host:
             return e.get("password") or None
     return None
 
@@ -632,7 +644,7 @@ def start(a):
             stop(sid)
     if not password_for(a.env, a.url, a.user):
         print(f"SEM SENHA para {a.user} em {a.env} ({host_of(a.url)}).")
-        print(f"A pessoa grava no PROPRIO terminal (fora do chat): {CREDS_CMD} {a.env} {a.user}")
+        print(f"{CREDS_HINT} {CREDS_CMD} {a.env} {a.user}")
         return 4
     meta = {"sid": sid, "env": a.env, "label": a.label or a.env, "url": a.url, "user": a.user, "readOnly": a.read_only,
             "allow": sorted(set(a.allow or [])), "headed": a.headed, "out": str(Path(a.out).expanduser().resolve()), "status": "starting",
@@ -657,15 +669,103 @@ def start(a):
         if meta.get("status") == "error":
             code = int(meta.get("code") or 1)
             if code == 4:
-                print(f"SEM SENHA para {a.user} em {a.env}. A pessoa grava no PROPRIO terminal: {CREDS_CMD} {a.env} {a.user}")
+                print(f"SEM SENHA para {a.user} em {a.env}. {CREDS_HINT} {CREDS_CMD} {a.env} {a.user}")
             elif code == 3:
                 print(f"LOGIN RECUSADO para {a.user} em {a.env}: {meta.get('message')}. Senha errada ou expirada? "
-                      f"A pessoa regrava no PROPRIO terminal: {CREDS_CMD} {a.env} {a.user}")
+                      f"A pessoa corrige em PRMake → Meus acessos (nesta maquina) ou no PROPRIO terminal: {CREDS_CMD} {a.env} {a.user}")
             else:
                 print(f"ERRO ao abrir o navegador: {meta.get('message')} (log: {ROOT / (sid + '.log')})")
             return code
     print(f"ERRO: o navegador nao respondeu em 150 s (log: {ROOT / (sid + '.log')})")
     return 1
+
+
+# ── Teste de login (0109, Meus acessos) ───────────────────────────────────────────────────────
+
+NET_ERRORS = ("ERR_NAME_NOT_RESOLVED", "ERR_INTERNET_DISCONNECTED", "ERR_ADDRESS_UNREACHABLE", "ERR_NETWORK_CHANGED",
+              "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_TIMED_OUT", "ERR_TIMED_OUT", "ERR_PROXY", "ERR_TUNNEL", "ERR_CERT")
+DOWN_ERRORS = ("ERR_EMPTY_RESPONSE", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_HTTP_RESPONSE_CODE_FAILURE")
+
+
+def reachability(url):
+    """Antes de abrir o navegador: 'ok', ('network', motivo) ou ('down', motivo). 4xx conta como no ar (tela de login)."""
+    req = urllib.request.Request(url, headers={"user-agent": "prmake-login-check"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return "ok", f"HTTP {r.status}"
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            return "down", f"HTTP {e.code}"
+        return "ok", f"HTTP {e.code}"
+    except urllib.error.URLError as e:  # DNS, conexao recusada, sem rota, certificado (proxy/VPN): nao chegou ao ambiente
+        return "network", str(e.reason)[:200]
+    except (socket.timeout, TimeoutError) as e:  # conectou e nao respondeu
+        return "down", f"sem resposta em 20 s ({e})"
+    except Exception as e:  # noqa: BLE001
+        return "network", str(e)[:200]
+
+
+def check(a):
+    """Login num perfil novo (a senha sai so do arquivo local, nunca impressa); fecha e apaga o perfil."""
+    host = host_of(a.url)
+    if not password_for(a.env, a.url, a.user):
+        print(f"SEM SENHA para {a.user} em {a.env} ({host}). {CREDS_HINT} {CREDS_CMD} {a.env} {a.user}")
+        return 4
+    state, why = reachability(a.url)
+    if state == "network":
+        print(f"SEM REDE ate {host}: {why} — internet/VPN ligada?")
+        return 6
+    if state == "down":
+        print(f"FORA DO AR: {host} respondeu {why}")
+        return 7
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("ERRO: Playwright ausente no venv da skill (rode env.sh setup)")
+        return 2
+    sid = slug(f"check-{a.env}-{a.user}-{secrets.token_hex(3)}", 80)
+    out = ROOT / "check" / sid
+    meta = {"sid": sid, "env": a.env, "label": a.env, "url": a.url, "user": a.user, "readOnly": a.read_only, "allow": [],
+            "headed": False, "out": str(out)}
+    s = Session(meta)
+    code = 1
+    try:
+        with sync_playwright() as pw:
+            try:
+                s.launch(pw)
+                result = s.login()
+                s.guard_on = True  # somente leitura segue valendo depois do login (nada mais e feito)
+                print(f"LOGIN OK: {a.user} em {a.env} ({host}) — {result}")
+                code = 0
+            except PermissionError:
+                print(f"SEM SENHA para {a.user} em {a.env}. {CREDS_HINT} {CREDS_CMD} {a.env} {a.user}")
+                code = 4
+            except ValueError as e:
+                print(f"LOGIN RECUSADO para {a.user} em {a.env}: {e}")
+                code = 3
+            except Exception as e:  # noqa: BLE001
+                text = str(e).splitlines()[0][:300] if str(e) else repr(e)
+                if "navegador" in text:
+                    print(f"ERRO: {text}")
+                    code = 2
+                elif any(k in text for k in NET_ERRORS):
+                    print(f"SEM REDE ate {host}: {text}")
+                    code = 6
+                elif any(k in text for k in DOWN_ERRORS) or "Timeout" in text:
+                    print(f"FORA DO AR: {host} nao respondeu ({text})")
+                    code = 7
+                else:
+                    print(f"ERRO no login: {text}")
+                    code = 1
+            finally:
+                try:
+                    s.ctx.close()
+                except Exception:  # noqa: BLE001
+                    pass
+    finally:
+        shutil.rmtree(PROFILES / sid, ignore_errors=True)
+        shutil.rmtree(out, ignore_errors=True)
+    return code
 
 
 def stop(sid):
@@ -719,6 +819,13 @@ def main():
         ap.add_argument("--card")
         ap.add_argument("--task")
         return start(ap.parse_args(argv[1:]))
+    if cmd == "check":
+        ap = argparse.ArgumentParser(prog="env_browser.py check")
+        ap.add_argument("--env", required=True)
+        ap.add_argument("--url", required=True)
+        ap.add_argument("--user", required=True)
+        ap.add_argument("--read-only", action="store_true")
+        return check(ap.parse_args(argv[1:]))
     if len(argv) < 2:
         die(f"uso: env_browser.py {cmd} <sessao> ...")
     sid, rest = argv[1], argv[2:]

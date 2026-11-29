@@ -7,7 +7,7 @@ namespace solvace.prform.Execution;
 /// 0108: token curto do canal local tela ↔ executor (rotas <c>/local/*</c> do servidor do executor em 127.0.0.1).
 /// <list type="number">
 /// <item>A tela pede <c>POST ExecutionWorker/local-token {purpose}</c> com a api-key de quem está logado → token de 5 min
-/// para UM propósito (ex.: <c>github</c>; a 0109 usa <c>accesses</c>).</item>
+/// para UM propósito (ex.: <c>github</c>; a 0109 — Meus acessos — usa <c>credentials</c>).</item>
 /// <item>A tela chama o executor desta máquina com o token no cabeçalho <c>X-PRMake-Local-Token</c>.</item>
 /// <item>O executor confere na API (<c>POST ExecutionWorker/local-token/verify {token, purpose}</c>) com a credencial
 /// DELE: só vale se o token for do dono do executor (regra 78723 — o executor age com as credenciais do dono) e do mesmo
