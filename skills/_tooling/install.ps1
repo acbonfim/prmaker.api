@@ -4,6 +4,8 @@
 # Instala o que faltar pelo winget (Git for Windows, jq, Python 3) e roda o install.sh no Git Bash - o mesmo shell que
 # o Claude Code usa no Windows. $env:PRMAKE_SKILLS='analisar-bug gerar-prmake' instala so essas skills;
 # $env:PRMAKE_NO_DEPS='1' nao instala dependencias (so avisa).
+# 0110 (um comando so): tambem instala, se faltarem, o Claude Code (instalador oficial) e o GitHub CLI (gh); o install.sh
+# instala e liga o executor ($env:PRMAKE_AGENT='0' pula) e, com terminal, oferece conectar o GitHub do PRMake pelo gh.
 # Mantido em ASCII: o Windows PowerShell 5.1 le o script como texto e pode trocar os acentos.
 & {
   $ErrorActionPreference = 'Stop'
@@ -73,6 +75,25 @@
   Write-Host "   Git Bash: $bash"
 
   if (-not (Get-Command jq -ErrorAction SilentlyContinue)) { Install-WithWinget 'jqlang.jq' 'jq' }
+
+  # 0110: GitHub CLI (gh) - o executor usa para conectar o GitHub do PRMake e clonar o que faltar.
+  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Install-WithWinget 'GitHub.cli' 'GitHub CLI (gh)' }
+
+  # 0110: Claude Code pelo instalador oficial (vai para ~\.local\bin\claude.exe), num PowerShell a parte.
+  $claudeLocal = Join-Path $env:USERPROFILE '.local\bin'
+  if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $claudeLocal 'claude.exe'))) {
+    if ($NoDeps) {
+      Write-Host "AVISO: Claude Code nao encontrado (PRMAKE_NO_DEPS=1 - nao instalei): irm https://claude.ai/install.ps1 | iex" -ForegroundColor Yellow
+    } else {
+      Write-Host 'Instalando o Claude Code (instalador oficial: https://claude.ai/install.ps1)...'
+      $ErrorActionPreference = 'Continue'
+      & powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex'
+      $ErrorActionPreference = 'Stop'
+      if ($LASTEXITCODE -ne 0) { Write-Host "AVISO: o instalador do Claude Code terminou com codigo $LASTEXITCODE - veja https://code.claude.com/docs/en/setup" -ForegroundColor Yellow }
+      Update-SessionPath
+    }
+  }
+  if ((Test-Path $claudeLocal) -and ($env:Path -notlike "*$claudeLocal*")) { $env:Path = "$claudeLocal;$env:Path" }
 
   # O "python3"/"python" da Microsoft Store e so um atalho que abre a loja: testa se o Python roda de verdade.
   $pythonOk = (Test-Command 'py' @('-3', '-c', 'import sys')) -or

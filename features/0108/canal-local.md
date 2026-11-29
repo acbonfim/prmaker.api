@@ -69,3 +69,15 @@ A senha só entra (da tela para o executor); nunca volta, nunca vai à API nem a
 | `POST environments/save` | `{env?, url, user, originalEnv?, originalUser?, password?}` — usuário em minúsculas, `savedAt` quando a senha muda |
 | `POST environments/remove` | `{env, user}` |
 | `POST environments/test` | `env.sh login-check <env> <user> --url <url>` (perfil limpo) → `ok\|auth\|network\|down\|missing\|unavailable\|error` |
+
+### Propósito `repos` (0110 — Repositórios gerenciados)
+
+Tela **Meus executores → Repositórios** da máquina em que o PRMake está aberto. O executor clona sozinho (clone parcial em
+`~/.prmake/repos`, `source: "managed"`) o que falta no mapa; o clone da pessoa sempre vence.
+
+| Ação | O que faz |
+|---|---|
+| `GET list` | `{machine, root, owner, canClone, items: [{name, path, kind, source, managed, exists, branch, fetchedAt, error}], ambiguous, missing, cloning, failed, suggestions, patterns}` |
+| `POST clone` | `{repo}` — clona agora em segundo plano → `{state: mapped\|done\|cloning\|ambiguous\|refused\|failed, repo, path, message}`; já mapeado (clone da pessoa) = nada a fazer |
+| `POST fetch` | `{repo}` — só gerenciado (`409` para o clone da pessoa) → `{ok, message, fetchedAt}` |
+| `POST choose` | `{repo, path}` — escolhe o clone de trabalho quando há dois; só entre as pastas que a busca achou (`repos set` das skills) |

@@ -7,6 +7,9 @@ using Cime.ExecutionAgent;
 //   doctor                                               checa a máquina e manda o resultado para o PRMake
 //   update                                               baixa a versão publicada pelo PRMake
 //   guard                                                hook PreToolUse do Claude Code (uso interno)
+//   repos [list|ensure|clone|fetch|prefetch]             0110: repositórios gerenciados (clone parcial em ~/.prmake/repos)
+//   git-credential get                                   0110: credential helper só dos repositórios gerenciados
+//   github [status|connect]                              0110: o instalador conecta o GitHub do PRMake pelo gh desta máquina
 //   version
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -23,6 +26,16 @@ try
 
         case "guard":
             return Guard.Run();
+
+        // 0110: repositórios gerenciados (clone parcial em ~/.prmake/repos), credential helper deles e GitHub pelo gh.
+        case "repos":
+            return await ReposCli.ReposAsync(args);
+
+        case "git-credential":
+            return await ReposCli.GitCredentialAsync(args);
+
+        case "github":
+            return await ReposCli.GitHubAsync(args);
 
         case "register":
         {
@@ -126,6 +139,9 @@ try
                   install | uninstall | status            liga/desliga o serviço do usuário
                   doctor                                  checa Claude Code, skills, api-key, repositórios e bancos
                   update                                  baixa a versão publicada pelo PRMake
+                  repos [list | ensure <repo> | clone <repo> | fetch [repo] | prefetch]
+                                                          repositórios gerenciados (clone parcial em ~/.prmake/repos)
+                  github [status | connect]               conecta o GitHub do PRMake pelo gh desta máquina
                   run                                     o laço (o serviço chama este)
                 """);
             return command == "help" ? 0 : 1;

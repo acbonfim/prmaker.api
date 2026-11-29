@@ -159,7 +159,7 @@ public static class ConfigStore
 
     /// <summary>
     /// Raiz dos repositórios: config, PRMAKE_WORKSPACE, pai do EDV_SOLVACE_DIR, pasta comum aos repositórios do mapa
-    /// (0048), ~/repos/solvace ou a home.
+    /// (0048 — só os clones da pessoa, 0110), ~/repos/solvace, a pasta dos gerenciados (0110) ou a home.
     /// </summary>
     public static string ResolveWorkspace(AgentConfig config)
     {
@@ -167,10 +167,16 @@ public static class ConfigStore
         if (Environment.GetEnvironmentVariable("PRMAKE_WORKSPACE") is { Length: > 0 } env && Directory.Exists(env)) return env;
         if (Environment.GetEnvironmentVariable("EDV_SOLVACE_DIR") is { Length: > 0 } edv && Directory.GetParent(edv) is { Exists: true } parent)
             return parent.FullName;
-        if (RepoMap.CommonAncestor(RepoMap.Folders(RepoMap.Load())) is { } common)
+        // 0110: a pasta comum é a dos clones da PESSOA — os gerenciados (~/.prmake/repos) não mudam a pasta de quem já tinha.
+        var map = RepoMap.Load();
+        if (RepoMap.CommonAncestor(RepoMap.PersonalFolders(map)) is { } common)
             return common;
         var solvace = Path.Combine(Paths.Home, "repos", "solvace");
-        return Directory.Exists(solvace) ? solvace : Paths.Home;
+        if (Directory.Exists(solvace)) return solvace;
+        // Só clones gerenciados (a pessoa não clonou nada): o Claude abre na pasta deles, não na home.
+        if (map?.Repos.Any(ManagedRepos.IsManaged) == true && Directory.Exists(ManagedRepos.Root))
+            return ManagedRepos.Root;
+        return Paths.Home;
     }
 }
 
@@ -181,7 +187,7 @@ public sealed class PrmakeException(HttpStatusCode status, string message) : Exc
 }
 
 /// <summary>Cliente da API do PRMake com a credencial do executor (ou a api-key do usuário, no register).</summary>
-public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubTokenSink
+public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubTokenSink, IManagedReposApi
 {
     private readonly HttpClient _http;
 
@@ -326,6 +332,24 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
             return LocalResponse.Error((int)response.StatusCode is >= 400 ? (int)response.StatusCode : 502, $"o PRMake respondeu {(int)response.StatusCode}");
         return new LocalResponse((int)response.StatusCode, body);
     }
+
+    /// <summary>0110: configuração dos repositórios gerenciados (organização, padrões, clones adiantados) — sem segredo.</summary>
+    public async Task<ManagedReposSettings?> ManagedReposSettingsAsync(CancellationToken ct) =>
+        await GetAsync("ExecutionWorker/repositories", AgentJson.Default.ManagedReposSettings, ct);
+
+    /// <summary>0110: token do GitHub do dono para o git desta máquina (credential helper); null = sem GitHub conectado no PRMake.</summary>
+    public async Task<GitCredentialResponse?> GitCredentialAsync(CancellationToken ct)
+    {
+        using var response = await _http.PostAsync("ExecutionWorker/git-credential", null, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync(AgentJson.Default.GitCredentialResponse, ct);
+    }
+
+    /// <summary>0110: token do canal local com a api-key da pessoa (o instalador conecta o GitHub pelo gh desta máquina).</summary>
+    public async Task<LocalTokenResponse> IssueLocalTokenAsync(string purpose, CancellationToken ct) =>
+        (await PostAsync("ExecutionWorker/local-token", new LocalTokenRequest { Purpose = purpose }, AgentJson.Default.LocalTokenRequest,
+            AgentJson.Default.LocalTokenResponse, ct))!;
 
     /// <summary>GET simples devolvendo o status (para o doctor).</summary>
     public async Task<HttpStatusCode> ProbeAsync(string path, CancellationToken ct)

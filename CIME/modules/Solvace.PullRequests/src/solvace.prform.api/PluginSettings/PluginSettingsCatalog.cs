@@ -445,6 +445,12 @@ public static class PluginSettingsCatalog
         new() { Section = "executor", Group = "execucao", Plugin = Skills, Key = SkillsConfigurationKeys.WorkItemSlots, Type = SettingTypes.Number, ReadBy = ApiEx,
             Label = "Itens de trabalho simultâneos por máquina", Help = "Quantos itens de trabalho rodam ao mesmo tempo em cada máquina (fora do limite das análises/correções).",
             Default = ExecutionQueueOptions.DefaultWorkItemSlots.ToString(), Min = 1, Max = 10 },
+        new() { Section = "executor", Group = "execucao", Plugin = Skills, Key = SkillsConfigurationKeys.ManagedRepositoriesPrefetch, Type = SettingTypes.List, ListFormat = "csv", ReadBy = ApiEx,
+            Label = "Repositórios clonados adiantado pelo executor",
+            Help = "Depois da instalação, o executor de cada máquina clona estes repositórios em segundo plano (clone parcial em ~/.prmake/repos, " +
+                   "\"gerenciados\"), para a primeira análise não esperar o clone. Nome do repositório no GitHub (ex.: edv-solvace, revamp-auditoria). " +
+                   "Vazio = nenhum (o executor clona só quando um trabalho precisar). Quem já tem o próprio clone não ganha outro: o mapa da pessoa vence.",
+            Default = "" },
         new() { Section = "executor", Group = "execucao", Plugin = Skills, Key = SkillsConfigurationKeys.ExecutorNoteDelaySeconds, Type = SettingTypes.Number, ReadBy = [], Obsolete = true,
             Label = "Espera depois de um comentário (obsoleta)", Help = "Não é mais lida (0080): o plano retoma na hora. Pode remover.", Unit = "s" },
 

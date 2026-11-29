@@ -6,6 +6,9 @@
 # Instala o que faltar (jq, unzip, python3 + venv) pelo gerenciador de pacotes do sistema — PRMAKE_NO_DEPS=1 não
 # instala nada, só avisa. Baixa a ferramenta prmake-skills.sh para ~/.claude/skills/.prmake/ e instala todas as
 # skills (ou só as informadas: ... | PRMAKE_TOKEN=... bash -s -- analisar-bug), com o hook de atualização automática.
+# 0110 (um comando só): também instala, se faltarem, o Claude Code (instalador oficial) e o GitHub CLI (gh); instala e liga
+# o executor do PRMake (PRMAKE_AGENT=0 pula; quem já tem executor não tem nada refeito); com terminal, oferece conectar o
+# GitHub do PRMake pelo gh desta máquina quando ele estiver vazio (PRMAKE_GITHUB=0 pula) e orienta o login do Claude Code.
 set -euo pipefail
 
 # Tudo dentro de main: com "curl | bash" o script vem pelo stdin — o bash lê o arquivo inteiro antes de executar e
@@ -126,8 +129,57 @@ download_jq() {
   [[ $OS == windows ]] && add_to_shell_rc 'export PATH="$HOME/bin:$PATH"' || add_to_shell_rc 'export PATH="$PATH:$HOME/.local/bin"'
 }
 
+# 0110: Claude Code pelo instalador oficial (vai para ~/.local/bin/claude). No Windows o install.ps1 já cuidou dele.
+claude_found() { has claude || [[ -x "$HOME/.local/bin/claude" ]]; }
+install_claude() {
+  claude_found && return 0
+  if [[ "${PRMAKE_NO_DEPS:-0}" == "1" ]]; then warn "Claude Code não encontrado (PRMAKE_NO_DEPS=1 — não instalei): curl -fsSL https://claude.ai/install.sh | bash"; return 0; fi
+  if [[ $OS == windows ]]; then warn "Claude Code não encontrado — no PowerShell: irm https://claude.ai/install.ps1 | iex"; return 0; fi
+  echo "Instalando o Claude Code (instalador oficial: https://claude.ai/install.sh)…"
+  local tmp; tmp="$(mktemp)"
+  if curl -fsSL --max-time 120 -o "$tmp" https://claude.ai/install.sh && bash "$tmp" </dev/null; then
+    export PATH="$PATH:$HOME/.local/bin"
+    add_to_shell_rc 'export PATH="$PATH:$HOME/.local/bin"'
+  else
+    warn "não consegui instalar o Claude Code — veja https://code.claude.com/docs/en/setup e rode de novo"
+  fi
+  rm -f "$tmp"
+}
+
+# 0110: GitHub CLI (gh) — o executor usa para conectar o GitHub do PRMake e clonar o que faltar. macOS: Homebrew (se houver);
+# senão (e no Linux) o binário oficial em $BIN, sem sudo. Windows: o install.ps1 instala pelo winget.
+download_gh() {
+  local tag ver arch asset tmp
+  tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' --max-time 60 https://github.com/cli/cli/releases/latest 2>/dev/null)"
+  tag="${tag##*/}"; ver="${tag#v}"
+  [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { warn "não achei a versão do gh para baixar — instale: https://cli.github.com"; return 0; }
+  arch="$(uname -m 2>/dev/null)"; case "$arch" in arm64|aarch64) arch=arm64 ;; *) arch=amd64 ;; esac
+  case "$OS" in macos) asset="gh_${ver}_macOS_${arch}.zip" ;; *) asset="gh_${ver}_linux_${arch}.tar.gz" ;; esac
+  tmp="$(mktemp -d)"
+  echo "Baixando o GitHub CLI ($asset) para $BIN…"
+  if curl -fsSL --max-time 300 -o "$tmp/$asset" "https://github.com/cli/cli/releases/download/$tag/$asset" \
+     && { [[ "$asset" == *.zip ]] && unzip -q "$tmp/$asset" -d "$tmp" || tar -xzf "$tmp/$asset" -C "$tmp"; } \
+     && mkdir -p "$BIN" && cp "$tmp"/gh_*/bin/gh "$BIN/gh" && chmod +x "$BIN/gh"; then
+    add_to_shell_rc 'export PATH="$PATH:$HOME/.local/bin"'
+  else
+    warn "não consegui baixar o gh — instale: https://cli.github.com"
+  fi
+  rm -rf "$tmp"
+}
+install_gh() {
+  has gh && return 0
+  if [[ "${PRMAKE_NO_DEPS:-0}" == "1" ]]; then warn "GitHub CLI (gh) não encontrado (PRMAKE_NO_DEPS=1 — não instalei): https://cli.github.com"; return 0; fi
+  case "$OS" in
+    macos) if has brew; then echo "Instalando o GitHub CLI com o Homebrew…"; brew install gh </dev/null || download_gh; else download_gh; fi ;;
+    linux) download_gh ;;
+    windows) warn "GitHub CLI (gh) não encontrado — no PowerShell: winget install -e --id GitHub.cli" ;;
+  esac
+}
+
 install_packages
 download_jq
+install_claude
+install_gh
 jq_ok || { echo "ERRO: não consegui instalar o jq — instale manualmente (https://jqlang.org/download) e rode de novo." >&2; exit 1; }
 if ! py_ok && [[ $OS != windows ]]; then
   warn "python3 não encontrado — algumas skills (analisar-bug, gerar-prmake, base-solvace) precisam dele."

@@ -142,8 +142,9 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         if (addWorkspace && !SamePath(cwd, workspace))
             args.AddRange(["--add-dir", workspace]);
         // 0048: repositórios do mapa fora do workspace (em dontAsk o Claude não lê fora das pastas liberadas).
+        // 0110: + a pasta dos gerenciados (~/.prmake/repos): o repositório que o executor clonar no meio da sessão já é legível.
         if (!IsBaseAsk || IsBaseAskDeep)
-            foreach (var dir in RepoMap.ExtraDirs(workspace, RepoMap.Folders(RepoMap.Load())))
+            foreach (var dir in RepoMap.ExtraDirs(workspace, [.. RepoMap.Folders(RepoMap.Load()), ManagedRepos.EnsureRoot()]))
                 args.AddRange(["--add-dir", dir]);
         // 0047: o PRMake escolhe o modelo pela fase do card (Opus na análise, Sonnet na correção); retomar a mesma sessão
         // com outro modelo é suportado pelo Claude Code.
@@ -160,6 +161,11 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         }
         if (claim.RemainingBudgetUsd is { } budget && budget > 0)
             args.AddRange(["--max-budget-usd", budget.ToString("0.00", CultureInfo.InvariantCulture)]);
+
+        // 0110: antes de cada trabalho de card, fetch dos repositórios gerenciados (pulado se recente; prazo curto). O
+        // especialista e a pergunta da Base são conversas rápidas: não esperam.
+        if (!IsSpecialist && !IsBaseAsk && !desk)
+            await ManagedRepos.FetchAllAsync(TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(60), stopping);
 
         var psi = ClaudeLocator.StartInfo(claudePath, args);
         psi.WorkingDirectory = cwd;

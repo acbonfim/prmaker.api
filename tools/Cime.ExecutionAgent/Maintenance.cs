@@ -59,6 +59,11 @@ public static class Doctor
             if (value is { Length: > 0 } && !Directory.Exists(value))
                 Add(name, false, $"a variável aponta para uma pasta que não existe: {value}", warning: true);
 
+        // 0110: gh — caminho B do GitHub (0108) e credencial dos repositórios gerenciados quando o git da pessoa não alcança.
+        // Só informa quando há gh: sem ele nada falta (o GitHub conecta pela tela) — não vira "problema" no diagnóstico de ninguém.
+        if (GitHubLocal.FindGh() is { } gh)
+            Add("GitHub CLI (gh)", true, gh, warning: true);
+
         foreach (var tool in new[] { "git", "bash", "jq", "python3" })
         {
             var found = Shell.Which(tool) ?? (tool == "python3" && Paths.IsWindows ? Shell.Which("py") : null);

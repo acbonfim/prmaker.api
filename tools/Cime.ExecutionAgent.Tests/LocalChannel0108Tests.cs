@@ -7,9 +7,23 @@ using Xunit;
 
 namespace Cime.ExecutionAgent.Tests;
 
-/// <summary>0108: canal local tela ↔ executor (/local/*) e o caminho B do GitHub (gh desta máquina).</summary>
-public class LocalChannel0108Tests
+/// <summary>
+/// 0108: canal local tela ↔ executor (/local/*) e o caminho B do GitHub (gh desta máquina). 0110: na coleção "env" com
+/// <c>PRMAKE_AGENT_HOME</c> temporário — o servidor e o canal escrevem no log do executor, que não pode ser o real.
+/// </summary>
+[Collection("env")]
+public class LocalChannel0108Tests : IDisposable
 {
+    private readonly string _agentHome = Directory.CreateTempSubdirectory("agent-0108-").FullName;
+
+    public LocalChannel0108Tests() => Environment.SetEnvironmentVariable("PRMAKE_AGENT_HOME", _agentHome);
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("PRMAKE_AGENT_HOME", null);
+        try { Directory.Delete(_agentHome, true); } catch (IOException) { }
+    }
+
     private sealed class FakeVerifier(Func<string, string, bool> accept) : ILocalTokenVerifier
     {
         public int Calls;

@@ -8,6 +8,7 @@ using solvace.executionplans.domain.Entities;
 using solvace.executionplans.domain.RealTime;
 using solvace.executionplans.domain.Requests;
 using solvace.executionplans.domain.Responses;
+using solvace.prform.domain.Extensions;
 using solvace.prform.Execution;
 
 namespace solvace.prform.Controllers;
@@ -448,6 +449,67 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
             {
                 return BadRequest(new { error = e.Message });
             }
+        });
+
+    /// <summary>
+    /// 0110: o que o executor precisa para clonar sozinho o repositório que falta no mapa da máquina (repositórios
+    /// gerenciados em <c>~/.prmake/repos</c>): organização e host do GitHub, padrões do <c>BranchStrategy</c> e os clones
+    /// adiantados (<c>ManagedRepositoriesPrefetch</c>). Sem segredo — vale para a credencial do executor e para a api-key.
+    /// </summary>
+    [HttpGet("repositories")]
+    public Task<ActionResult<ManagedRepositoriesResponse>> Repositories([FromServices] solvace.prform.application.UserIntegrations.IPluginConfigurationResolver resolver,
+        [FromServices] solvace.github.application.Connection.IGitHubConnectionStore github, CancellationToken ct) =>
+        Run<ManagedRepositoriesResponse>(async () =>
+        {
+            var user = RequireUserId();
+            IDictionary<string, string>? values = null;
+            try
+            {
+                var skills = await resolver.GetEffectiveConfigurationAsync(solvace.prform.Skills.SkillsConfigurationKeys.PluginName, ct);
+                values = string.IsNullOrWhiteSpace(skills?.Options) ? null
+                    : skills.Options.JsonToListOfDictionaries().FirstOrDefault();
+            }
+            catch (Exception e) when (e is InvalidOperationException or solvace.prform.application.UserIntegrations.PersonalIntegrationRequiredException)
+            {
+                // sem a configuração das skills: nada adiantado e sem padrões
+            }
+            string? V(string key) => values is not null && values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
+            var settings = await github.GetSettingsAsync(user, ct);
+            var connected = false;
+            if (settings is { Personal: true })
+                connected = !string.IsNullOrEmpty((await github.ReadAsync(user, fresh: false, ct)).Token);
+            return Ok(new ManagedRepositoriesResponse
+            {
+                Owner = settings?.Owner is { Length: > 0 } owner ? owner : null,
+                Host = ManagedRepositories.WebBase(settings?.ApiBase),
+                Prefetch = ManagedRepositories.ParsePrefetch(V(solvace.prform.Skills.SkillsConfigurationKeys.ManagedRepositoriesPrefetch)),
+                Patterns = ManagedRepositories.ParsePatterns(V(solvace.prform.Skills.SkillsConfigurationKeys.BranchStrategy)),
+                GitHubConnected = connected
+            });
+        });
+
+    /// <summary>
+    /// 0110: token do GitHub do DONO deste executor (integração pessoal, renovado se for OAuth) para o git desta máquina
+    /// clonar/atualizar os repositórios gerenciados quando o git/gh da pessoa não alcança — usado só naquele comando
+    /// (credential helper do executor), nunca gravado em disco nem na configuração global do git. Só a credencial do
+    /// executor pede (regra 78723: a máquina age com as credenciais do próprio dono).
+    /// </summary>
+    [HttpPost("git-credential")]
+    public Task<ActionResult<ExecutorGitCredentialResponse>> GitCredential([FromServices] solvace.github.application.Connection.IGitHubConnectionStore github,
+        [FromServices] solvace.github.application.Connection.IGitHubConnectionService connections,
+        [FromServices] ILogger<ExecutionWorkerController> logger, CancellationToken ct) =>
+        Run<ExecutorGitCredentialResponse>(async () =>
+        {
+            var worker = RequireWorkerId();
+            var user = RequireUserId();
+            var settings = await github.GetSettingsAsync(user, ct);
+            var state = settings is { Personal: true } ? await github.ReadAsync(user, fresh: false, ct) : null;
+            if (string.IsNullOrEmpty(state?.Token))
+                return NotFound(new { error = "Sem GitHub conectado no PRMake (Minhas integrações → GitHub)." });
+            var (token, _) = await connections.ResolveTokenAsync(user, state.Token, ct);
+            Response.Headers.CacheControl = "no-store";
+            logger.LogInformation("Executor {Worker}: token do GitHub entregue ao git da máquina (repositórios gerenciados)", worker);
+            return Ok(new ExecutorGitCredentialResponse { Token = token, Login = state.Account, Method = state.Method });
         });
 
     private LocalChannelTokens.LocalTicket RequireLocalTicket(LocalChannelTokens tokens, string? token, string? purpose)
