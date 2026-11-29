@@ -127,9 +127,9 @@ case "$CMD" in
   where)
     Q="${1:?informe o repositorio}"
     if use_map; then
-      # Contrato do "repos path": 0 = pasta, 2 = nao esta no mapa, 3 = ambiguo.
+      # Contrato do "repos path": 0 = pasta, 2 = nao esta no mapa, 3 = ambiguo, 4 = o executor esta clonando (0110).
       set +e; bash "$TOOL" repos path "$Q"; rc=$?; set -e
-      [[ $rc -eq 0 || $rc -eq 2 || $rc -eq 3 ]] && exit $rc
+      [[ $rc -eq 0 || $rc -eq 2 || $rc -eq 3 || $rc -eq 4 ]] && exit $rc
     fi
     resolve_module "$Q"; echo
     ;;

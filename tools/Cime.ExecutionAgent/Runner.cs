@@ -60,13 +60,16 @@ public sealed class Runner(AgentConfig config)
             _relay.RunAsync(stopping),
             // 0108: canal local tela ↔ executor (/local/*) no mesmo servidor da tela ao vivo.
             // 0109: + "Meus acessos" (senhas de banco e de ambiente só nesta máquina).
-            new LiveView(config, new LocalChannel([new GitHubLocal(client), new CredentialsLocal(apiBase: ConfigStore.ResolveApiBase(config))],
-                client, config.Name)).RunAsync(stopping),
+            // 0110: + "Repositórios" (clonar agora, atualizar o gerenciado, escolher entre dois clones).
+            new LiveView(config, new LocalChannel([new GitHubLocal(client), new CredentialsLocal(apiBase: ConfigStore.ResolveApiBase(config)),
+                new ReposLocal(client)], client, config.Name)).RunAsync(stopping),
             Every(() => ReportInterval(_state), () => ReportAsync(client, stopping), stopping),
             Every(DoctorEvery, () => DoctorAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(5)),
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),
             PromotionLoopAsync(client, stopping),
-            AwsDeployLoopAsync(client, stopping));
+            AwsDeployLoopAsync(client, stopping),
+            // 0110: clones adiantados (ManagedRepositoriesPrefetch) logo depois de ligar e a cada 6 h — vazio = nada.
+            Every(ManagedPrefetchEvery, () => ManagedPrefetchAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(30)));
 
         var failures = 0;
         while (!stopping.IsCancellationRequested)
@@ -132,6 +135,23 @@ public sealed class Runner(AgentConfig config)
         await Task.WhenAll(_jobs.Values.Select(j => j.Task));
         try { await background; } catch { /* encerrando */ }
         return 0;
+    }
+
+    private static readonly TimeSpan ManagedPrefetchEvery = TimeSpan.FromHours(6);
+
+    /// <summary>0110: clona em segundo plano os repositórios adiantados que faltam no mapa (o da pessoa vence).</summary>
+    private async Task ManagedPrefetchAsync(PrmakeClient client, CancellationToken ct)
+    {
+        if (_revoked || !config.ManagedRepos) return;
+        try
+        {
+            var cloned = await ManagedRepos.PrefetchAsync(client, ct);
+            if (cloned > 0) Log.Info($"repositórios gerenciados: {cloned} clone(s) adiantado(s)");
+        }
+        catch (PrmakeException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            // API ainda sem a 0110
+        }
     }
 
     /// <summary>0080: respostas do especialista ao mesmo tempo (o PRMake confere a mesma regra).</summary>

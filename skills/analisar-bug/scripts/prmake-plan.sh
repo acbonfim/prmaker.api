@@ -1526,12 +1526,15 @@ PY
       BASE_BRANCH="$RULE_BASE"
     fi
     echo "repositorio=$REPO tipo=$KIND fluxo=$FLOW base=$BASE_BRANCH"
-    # 0048: pasta do repositorio pelo mapa da maquina (prmake-skills.sh repos path: 0 pasta, 2 fora do mapa, 3 ambiguo).
+    # 0048: pasta do repositorio pelo mapa da maquina (prmake-skills.sh repos path: 0 pasta, 2 fora do mapa, 3 ambiguo,
+    # 4 = o executor esta clonando — 0110).
     REPO_DIR=""; PATH_RC=0
     if [[ -f "$SKILLS_TOOL" ]]; then REPO_DIR="$(bash "$SKILLS_TOOL" repos path "$REPO" 2>"$TMP/repo-path.err")"; PATH_RC=$?; else PATH_RC=1; fi
     case "$PATH_RC" in
       0) echo "pasta=$REPO_DIR" ;;
       2|3) echo "pasta=PERGUNTAR ($(head -1 "$TMP/repo-path.err" | sed 's/^ERRO: //'))"; sed -n '2,$p' "$TMP/repo-path.err" ;;
+      # 0110: o executor está clonando o repositório (gerenciado, em ~/.prmake/repos) — rode de novo em alguns minutos.
+      4) REPO_DIR=""; echo "pasta=CLONANDO ($(tail -1 "$TMP/repo-path.err" | sed 's/^PRMake: //')) — rode este comando de novo em alguns minutos" ;;
       *) REPO_DIR=""; echo "pasta=? (sem o mapa de repositorios — use revamp-repos.sh where $REPO)" ;;
     esac
     echo "branch-correcao=$FIX"

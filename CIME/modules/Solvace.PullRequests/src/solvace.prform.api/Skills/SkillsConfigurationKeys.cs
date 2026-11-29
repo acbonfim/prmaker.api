@@ -114,6 +114,13 @@ public static class SkillsConfigurationKeys
     /// <summary>0109: servidores de banco conhecidos para "Meus acessos" (JSON: [{alias, label, hosts?}]) — só nomes/hosts; senha só na máquina.</summary>
     public const string DatabaseServers = "DatabaseServers";
 
+    /// <summary>
+    /// 0110: repositórios que o executor clona adiantado (clone parcial em <c>~/.prmake/repos</c>, "gerenciados") depois da
+    /// instalação, para a primeira análise não esperar o clone. Lista (vírgula ou linha); vazia = nenhum. O mapa da pessoa
+    /// (clone próprio) sempre vence.
+    /// </summary>
+    public const string ManagedRepositoriesPrefetch = "ManagedRepositoriesPrefetch";
+
     /// <summary>0100: ambientes da aba AWS (JSON: [{key, label, host, tier?, order}]) — host do CloudFront de cada ambiente; tier fixo vence a descoberta.</summary>
     public const string AwsDeployEnvironments = "AwsDeployEnvironments";
     /// <summary>0100: deploy em andamento no retrato → nova coleta (mesma máquina) daqui a N minutos.</summary>

@@ -18,8 +18,9 @@
 #   prmake-skills.sh mcp [remove]                  registra no Claude Code o MCP remoto do PRMake (0039)
 #   prmake-skills.sh agent [install|update|status|uninstall]
 #                                                  executor do PRMake (0039): roda a analise pela tela, sem terminal
-#   prmake-skills.sh repos [scan [--quiet] | set <repo> <pasta> | unset <repo> | path <repo>]
-#                                                  repositórios desta máquina (0048): mapa remote → pasta em ~/.prmake/repos.json
+#   prmake-skills.sh repos [scan [--quiet] | set <repo> <pasta> | unset <repo> | path <repo> | clone <repo> | fetch [repo]]
+#                                                  repositórios desta máquina (0048): mapa remote → pasta em ~/.prmake/repos.json;
+#                                                  0110: o que falta o executor clona sozinho em ~/.prmake/repos ("gerenciado")
 #   prmake-skills.sh governance [on | off | status | test "<comando>"]
 #                                                  hooks de governança do PRMake (0098) no Claude Code: on (re)instala,
 #                                                  off remove só os nossos, test avalia um comando nas regras
@@ -701,6 +702,8 @@ REPOS_FILE="$PRMAKE_HOME/repos.json"
 RULES_CACHE="$PRMAKE_HOME/.skills-config.json"
 REPOS_PRUNE=(node_modules bin obj Library .prmake-wt dist packages kb-mirror)
 REPOS_CMD="bash ~/.claude/skills/.prmake/prmake-skills.sh repos"
+# 0110: clones gerenciados pelo executor (clone parcial do que falta no mapa) — nunca entram na busca.
+MANAGED_ROOT="$PRMAKE_HOME/repos"
 
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # Caminho como fica gravado: no Windows C:/... (o bash e o executor .NET entendem); sem barra no fim.
@@ -767,7 +770,8 @@ repos_roots() {
     [[ -n "${EDV_SOLVACE_DIR:-}" ]] && list+=("$(dirname "$EDV_SOLVACE_DIR")")
     [[ -n "${REVAMP_DIR:-}" ]] && list+=("$REVAMP_DIR")
     local ws; ws="$(jq -r '.workspace // empty' "$AGENT_HOME/config.json" 2>/dev/null)"; [[ -n "$ws" ]] && list+=("$ws")
-    while IFS= read -r r; do [[ -n "$r" ]] && list+=("$(dirname "$r")"); done < <(repos_map | jq -r '.repos[].path // empty')
+    # 0110: os gerenciados (~/.prmake/repos) não viram raiz da busca — a busca é dos clones da pessoa.
+    while IFS= read -r r; do [[ -n "$r" ]] && list+=("$(dirname "$r")"); done < <(repos_map | jq -r '.repos[] | select(.source != "managed") | .path // empty')
   fi
   # A home (e o que está acima dela) nunca é raiz: seria varrer tudo — o repositório direto na home tem busca própria.
   local home; home="$(cd "$HOME" && pwd -P)"
@@ -789,7 +793,8 @@ repos_find() { # <arquivo de saída>
     done < <(repos_roots)
     # Repositório direto na home (~/edv-solvace).
     find "$HOME" -mindepth 2 -maxdepth 2 -type d -name .git 2>/dev/null
-  } | sed 's#/\.git$##' | awk '!seen[$0]++' > "$out"
+  } | sed 's#/\.git$##' | awk '!seen[$0]++' \
+    | awk -v a="${MANAGED_ROOT%/}/" -v b="$(cd "$MANAGED_ROOT" 2>/dev/null && pwd -P)/" 'index($0, a) != 1 && (b == "/" || index($0, b) != 1)' > "$out"
 }
 
 repos_scan() { # [--quiet]
@@ -824,16 +829,18 @@ repos_scan() { # [--quiet]
     env="$(jq -c --arg n "$name" --arg p "$(norm_path "$d")" --arg k "$kind" '. + [{name:$n, path:$p, kind:$k}]' <<<"$env")"
   done
   while IFS= read -r p; do [[ -n "$p" && ! -d "$p" ]] && gone="$(jq -c --arg p "$p" '. + [$p]' <<<"$gone")"; done \
-    < <(repos_map | jq -r '.repos[] | select(.source == "scan") | .path')
+    < <(repos_map | jq -r '.repos[] | select(.source == "scan" or .source == "managed") | .path')
   # Busca completa: as entradas "scan" antigas saem (são refeitas pelo que foi achado agora). Interrompida pelo tempo:
-  # mantém as antigas cuja pasta ainda existe.
+  # mantém as antigas cuja pasta ainda existe. 0110: gerenciado fica enquanto a pasta existir — e sai quando a busca acha
+  # um clone da pessoa (o mapa dela manda) ou mais de um (ela escolhe).
   repos_map | jq --argjson found "$found" --argjson env "$env" --argjson gone "$gone" --argjson complete "$([[ $timed_out -eq 0 ]] && echo true || echo false)" \
       --arg now "$(date +%Y-%m-%dT%H:%M:%S%z)" --argjson roots "$(repos_roots | jq -R . | jq -s -c .)" '
     def lc: ascii_downcase;
     def pick($n): map(select((.key | lc) == ($n | lc))) | first;
     def drop($n): map(select((.key | lc) != ($n | lc)));
     ((.repos // {}) | to_entries
-      | map(select(.value.source != "scan" or ($complete | not) and (.value.path as $p | $gone | index($p) | not)))) as $kept
+      | map(select((.value.source != "scan" and .value.source != "managed")
+                   or ((.value.source == "managed" or ($complete | not)) and (.value.path as $p | $gone | index($p) | not))))) as $kept
     | (reduce $env[] as $e ($kept;
         pick($e.name) as $cur
         | if ($cur.value.source // "") == "manual" then .
@@ -857,6 +864,7 @@ repos_scan() { # [--quiet]
 repos_summary() {
   [[ -s "$REPOS_FILE" ]] || { echo "sem mapa — rode: $REPOS_CMD scan"; return 1; }
   jq -r '"\(.repos | length) mapeados"
+    + ([.repos[] | select(.source == "managed")] | length | if . > 0 then " (\(.) gerenciado(s) pelo executor)" else "" end)
     + (if (.ambiguous // {} | length) > 0 then ", \(.ambiguous | length) ambíguo(s): \(.ambiguous | keys | join(", "))" else "" end)
     + (if (.missing // [] | length) > 0 then ", sem clone: \(.missing | join(", "))" else "" end)' "$REPOS_FILE"
 }
@@ -869,7 +877,7 @@ repos_show() {
   while IFS=$'\t' read -r name path kind src conf; do
     br="$(git -C "$path" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
     printf '  %-28s %-16s %-22s %s%s\n' "$name" "${kind:--}" "$br" "$path" \
-      "$([[ "$src" == scan && "$conf" != true ]] && echo '  (busca)' || { [[ "$src" == env ]] && echo '  (variável)'; } || true)"
+      "$([[ "$src" == scan && "$conf" != true ]] && echo '  (busca)' || { [[ "$src" == env ]] && echo '  (variável)'; } || { [[ "$src" == managed ]] && echo '  (gerenciado pelo executor)'; } || true)"
   done < <(jq -r '.repos | to_entries[] | [.key, .value.path, (.value.kind // ""), (.value.source // ""), ((.value.confirmed // false) | tostring)] | @tsv' "$REPOS_FILE")
   jq -r '(.ambiguous // {}) | to_entries[] | "  AMBÍGUO \(.key): \(.value | join("  |  "))"' "$REPOS_FILE"
   jq -r '(.missing // []) | if length > 0 then "  sem clone nesta máquina: \(join(", "))" else empty end' "$REPOS_FILE"
@@ -959,8 +967,12 @@ repos_path() { # <repo>
       | ([$e[] | select(.key | ascii_downcase | contains($q))]) as $d
       | (if ($a | length) > 0 then $a elif ($b | length) > 0 then $b elif ($c | length) > 0 then $c else $d end)
       | .[] | .value.path' "$REPOS_FILE")"
-    if [[ -n "$hits" && "$(wc -l <<<"$hits" | tr -d ' ')" == 1 ]]; then printf '%s\n' "$hits"; return 0; fi
-    if [[ -n "$hits" ]]; then echo "ERRO: '$1' casa com mais de um repositório:" >&2; sed 's/^/  /' <<<"$hits" >&2; return 3; fi
+    # 0110: gerenciado cuja pasta sumiu → o executor clona de novo (abaixo); o resto, como antes.
+    if [[ -n "$hits" && "$(wc -l <<<"$hits" | tr -d ' ')" == 1 ]] \
+       && { [[ -d "$hits" ]] || ! jq -e --arg p "$hits" '[.repos[] | select(.source == "managed" and .path == $p)] | length > 0' "$REPOS_FILE" >/dev/null 2>&1; }; then
+      printf '%s\n' "$hits"; return 0
+    fi
+    if [[ -n "$hits" && "$(wc -l <<<"$hits" | tr -d ' ')" != 1 ]]; then echo "ERRO: '$1' casa com mais de um repositório:" >&2; sed 's/^/  /' <<<"$hits" >&2; return 3; fi
     local amb
     amb="$(jq -r --arg q "$q" '(.ambiguous // {}) | to_entries[] | select((.key | ascii_downcase) == $q or (.key | ascii_downcase) == ("revamp-" + $q)) | .value[]' "$REPOS_FILE")"
     if [[ -n "$amb" ]]; then
@@ -974,6 +986,16 @@ repos_path() { # <repo>
     n="$(lc "$(repo_name_of "$d")")"
     [[ "$q" == "$n" || "revamp-$q" == "$n" ]] && { norm_path "$d"; echo; return 0; }
   done
+  # 0110: não está no mapa → o executor clona sozinho (clone parcial em ~/.prmake/repos, "gerenciado") e devolve a pasta.
+  # Executor antigo (sem "repos") ou desligado (PRMAKE_MANAGED_REPOS=0): o erro de sempre.
+  if [[ "${PRMAKE_MANAGED_REPOS:-1}" != 0 && -x "$(agent_bin)" ]]; then
+    local out rc
+    out="$("$(agent_bin)" repos ensure "$1" --wait "${PRMAKE_CLONE_WAIT:-90}" 2>"$TMP/ensure.err")"; rc=$?
+    if [[ $rc -eq 0 && -d "$(tail -1 <<<"$out")" ]]; then tail -1 <<<"$out"; return 0; fi
+    # 3 = mais de um clone (a pessoa escolhe) · 4 = clonando em segundo plano (tente de novo em alguns minutos)
+    if [[ $rc -eq 3 || $rc -eq 4 ]]; then grep -v '^PRMake: .* clonando em ' "$TMP/ensure.err" >&2; return $rc; fi
+    grep '^ERRO' "$TMP/ensure.err" | head -1 >&2
+  fi
   echo "ERRO: repositório '$1' não está no mapa desta máquina — informe a pasta: $REPOS_CMD set $1 <pasta>" >&2
   return 2
 }
@@ -991,6 +1013,70 @@ ensure_repos_map() {
   [[ "$(cat "$TOOL_DIR/.repos-notified" 2>/dev/null)" == "$s" ]] && return 0
   printf '%s' "$s" > "$TOOL_DIR/.repos-notified"
   echo "PRMake: repositórios desta máquina — $s. Confira com: $REPOS_CMD"
+}
+
+# ── 0110: instalação em um comando ───────────────────────────────────────────────────────────────────────────────
+# Terminal de verdade (o "curl | bash" não tem stdin, mas tem /dev/tty): só aí o instalador pergunta alguma coisa.
+has_tty() { [[ "${PRMAKE_NO_PROMPT:-0}" != 1 && -t 1 ]] && { : </dev/tty; } 2>/dev/null; }
+ask_yes() { # <pergunta> — Enter = sim
+  local ans; read -rp "$1 [S/n] " ans </dev/tty || return 1
+  [[ ! "$ans" =~ ^[nN] ]]
+}
+# Executor já instalado E registrado nesta máquina (reinstalar as skills não refaz nada dele).
+agent_registered() { [[ -x "$(agent_bin)" ]] && jq -e '(.token // "") | length > 0' "$AGENT_HOME/config.json" >/dev/null 2>&1; }
+# Comando com prazo (sem o "timeout" do coreutils, que o macOS não tem).
+with_timeout() { # <segundos> <comando...>
+  local t="$1"; shift
+  "$@" & local p=$!
+  ( sleep "$t"; kill "$p" 2>/dev/null ) >/dev/null 2>&1 & local w=$!
+  wait "$p"; local rc=$?
+  kill "$w" 2>/dev/null
+  return $rc
+}
+
+# GitHub no instalador (caminho B da 0108): só quando a integração do GitHub no PRMake está vazia, com terminal e com
+# confirmação. Reaproveita o gh já logado ou faz o login pelo navegador (gh auth login --web, sem mexer no git global); o
+# token vai do executor direto para a API — nunca passa pelo terminal. PRMAKE_GITHUB=0 pula.
+github_offer() {
+  [[ "${PRMAKE_GITHUB:-1}" == 0 ]] && return 0
+  agent_registered || return 0
+  local bin st tk code installed logged login
+  bin="$(agent_bin)"
+  st="$("$bin" github status 2>/dev/null)" || return 0   # executor sem a 0110
+  tk="$(token)" || return 0
+  code="$(curl -s --max-time 30 -o "$TMP/gh-check.json" -w '%{http_code}' -X POST -H "x-api-key: $tk" "$BASE/GitHub/connection/check" 2>/dev/null)"
+  [[ "$code" == 200 ]] || return 0
+  if jq -e '.connected == true' "$TMP/gh-check.json" >/dev/null 2>&1; then
+    say "   GitHub já conectado no PRMake$(jq -r 'if .login then " (@" + .login + ")" else "" end' "$TMP/gh-check.json")"
+    return 0
+  fi
+  installed="$(sed -n 's/^installed=//p' <<<"$st")"; logged="$(sed -n 's/^loggedIn=//p' <<<"$st")"; login="$(sed -n 's/^login=//p' <<<"$st")"
+  if ! has_tty; then
+    say "GitHub: conecte em PRMake → Minhas integrações → GitHub (o executor desta máquina oferece usar o gh)."
+    return 0
+  fi
+  if [[ "$installed" != 1 ]]; then
+    say "GitHub: o gh não está instalado — conecte em PRMake → Minhas integrações → GitHub."
+    return 0
+  fi
+  if [[ "$logged" == 1 ]]; then
+    ask_yes "O GitHub do PRMake está vazio. Usar o GitHub desta máquina${login:+ (@$login, pelo gh)} no PRMake?" || { say "   ok — dá para conectar depois em Minhas integrações → GitHub."; return 0; }
+  else
+    ask_yes "O GitHub do PRMake está vazio. Entrar no GitHub agora pelo navegador (gh auth login) e conectar no PRMake?" || { say "   ok — dá para conectar depois em Minhas integrações → GitHub."; return 0; }
+  fi
+  "$bin" github connect </dev/tty || warn "não conectei o GitHub agora — conecte em PRMake → Minhas integrações → GitHub"
+}
+
+# Login do Claude Code: só orienta (o login é da pessoa, no navegador dela).
+claude_login_hint() {
+  if [[ -z "$CLAUDE_BIN" ]]; then
+    say "Falta o Claude Code nesta máquina: https://code.claude.com/docs/en/setup (depois: rode 'claude' e faça /login)."
+    return 0
+  fi
+  local out; out="$(with_timeout 20 "$CLAUDE_BIN" auth status </dev/null 2>&1)"
+  if [[ $? -ne 0 ]] || grep -qiE 'not logged|no auth' <<<"$out"; then
+    say "Falta o login do Claude Code: abra um terminal novo, rode 'claude' e faça /login com a sua conta (o executor usa esse login)."
+  fi
 }
 
 case "$cmd" in
@@ -1024,12 +1110,34 @@ case "$cmd" in
     say "Procurando os repositórios desta máquina…"
     repos_scan $([[ $QUIET -eq 1 ]] && echo --quiet) && { : > "$TOOL_DIR/.repos-v1"; } || warn "não mapeei os repositórios agora — depois: $REPOS_CMD scan"
     say "Pronto. As skills estão em $SKILLS_DIR e se atualizam sozinhas a cada sessão do Claude Code."
-    if [[ "${PRMAKE_AGENT:-0}" == 1 ]]; then
-      bash "$TOOL_DIR/prmake-skills.sh" agent install
-    elif [[ ! -x "$(agent_bin)" ]]; then
-      say "Dica: para o PRMake rodar a análise sozinho (botão \"Analisar com Claude\", sem abrir o terminal):"
-      say "   bash $TOOL_DIR/prmake-skills.sh agent install"
+    # 0110: o executor vem por padrão (PRMAKE_AGENT=0 pula). PRMAKE_AGENT=1 = o comando antigo, igual a antes (baixa,
+    # registra, liga o serviço). Sem a variável: só instala se ainda não houver executor registrado — reinstalar as skills
+    # não refaz nada dele (ele se atualiza sozinho).
+    rc=0
+    case "${PRMAKE_AGENT:-}" in
+      0)
+        if [[ ! -x "$(agent_bin)" ]]; then
+          say "Dica: para o PRMake rodar a análise sozinho (botão \"Analisar com Claude\", sem abrir o terminal):"
+          say "   bash $TOOL_DIR/prmake-skills.sh agent install"
+        fi ;;
+      1)
+        bash "$TOOL_DIR/prmake-skills.sh" agent install; rc=$? ;;
+      *)
+        if agent_registered; then
+          say "   executor já instalado nesta máquina ($("$(agent_bin)" version 2>/dev/null)) — nada refeito (ele se atualiza sozinho)"
+          agent_doctor_bg
+        else
+          say "Instalando o executor do PRMake (roda a análise pela tela, sem terminal; PRMAKE_AGENT=0 pula)…"
+          bash "$TOOL_DIR/prmake-skills.sh" agent install \
+            || warn "o executor não ficou pronto — veja acima; depois: bash $TOOL_DIR/prmake-skills.sh agent install"
+        fi ;;
+    esac
+    [[ "${PRMAKE_AGENT:-}" == 0 ]] || github_offer
+    claude_login_hint
+    if [[ "${PRMAKE_AGENT:-}" != 0 ]] && agent_registered; then
+      say "Acompanhe em PRMake → Meus executores (diagnóstico e repositórios desta máquina)."
     fi
+    exit $rc
     ;;
 
   update)
@@ -1094,7 +1202,7 @@ case "$cmd" in
     echo "sistema:   $(uname -s 2>/dev/null) (windows=$WINDOWS)  bash $BASH_VERSION"
     echo "HOME:      $HOME"
     echo "skills:    $SKILLS_DIR"
-    for c in curl jq python3 py python unzip rsync git; do ok "$c" "$(type -P "$c" 2>/dev/null || echo '— não encontrado')"; done
+    for c in curl jq python3 py python unzip rsync git gh; do ok "$c" "$(type -P "$c" 2>/dev/null || echo '— não encontrado')"; done
     ok "jq sem CRLF" "$([[ "$(jq -rn '"x"' 2>/dev/null)" == x ]] && echo ok || echo 'NÃO (rode: prmake-skills.sh update)')"
     ok "python3 funciona" "$(python3 -c 'import sys; print(sys.version.split()[0])' 2>/dev/null | tr -d '\r' || echo NÃO)"
     ok "token" "$(token >/dev/null && echo "ok ($TOKEN_FILE)" || echo 'NÃO — rode o instalador da tela Skills')"
@@ -1164,7 +1272,11 @@ case "$cmd" in
       unset) repos_unset "${ARGS[1]:-}" ;;
       path) repos_path "${ARGS[1]:-}" ;;
       summary) repos_summary ;;
-      *) die "uso: prmake-skills.sh repos [show | scan [--quiet] | set <repo> <pasta> | unset <repo> | path <repo> | summary]" ;;
+      # 0110: clone gerenciado pelo executor (clone parcial em ~/.prmake/repos) e o fetch deles
+      clone|fetch)
+        [[ -x "$(agent_bin)" ]] || die "precisa do executor do PRMake (prmake-skills.sh agent install)"
+        "$(agent_bin)" repos "${ARGS[0]}" ${ARGS[1]:+"${ARGS[1]}"} ;;
+      *) die "uso: prmake-skills.sh repos [show | scan [--quiet] | set <repo> <pasta> | unset <repo> | path <repo> | clone <repo> | fetch [repo] | summary]" ;;
     esac
     ;;
 

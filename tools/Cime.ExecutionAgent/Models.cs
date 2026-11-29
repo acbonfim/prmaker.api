@@ -23,6 +23,8 @@ public sealed class AgentConfig
     public int LiveViewPort { get; set; } = 47615;
     /// <summary>0095: origens do PRMake que podem listar as sessões do navegador desta máquina.</summary>
     public List<string> LiveViewOrigins { get; set; } = ["https://app.softhouse.app.br", "http://localhost:4200"];
+    /// <summary>0110: o executor clona sozinho (em ~/.prmake/repos) o repositório que falta no mapa; false desliga nesta máquina.</summary>
+    public bool ManagedRepos { get; set; } = true;
 }
 
 public sealed class RegisterRequest
@@ -276,6 +278,19 @@ public sealed class GitHubTokenRequest
     public string LocalToken { get; set; } = string.Empty;
 }
 
+/// <summary>0110: token do canal local pedido com a api-key da pessoa (instalador: conectar o GitHub pelo gh desta máquina).</summary>
+public sealed class LocalTokenRequest
+{
+    public string Purpose { get; set; } = string.Empty;
+}
+
+public sealed class LocalTokenResponse
+{
+    public string Token { get; set; } = string.Empty;
+    public string? Purpose { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = false,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AgentConfig))]
@@ -306,6 +321,10 @@ public sealed class GitHubTokenRequest
 [JsonSerializable(typeof(LocalTokenVerifyRequest))]
 [JsonSerializable(typeof(LocalTokenVerifyResponse))]
 [JsonSerializable(typeof(GitHubTokenRequest))]
+[JsonSerializable(typeof(LocalTokenRequest))]
+[JsonSerializable(typeof(LocalTokenResponse))]
+[JsonSerializable(typeof(ManagedReposSettings))]
+[JsonSerializable(typeof(GitCredentialResponse))]
 public partial class AgentJson : JsonSerializerContext;
 
 /// <summary>Config com indentação (arquivo editável à mão).</summary>

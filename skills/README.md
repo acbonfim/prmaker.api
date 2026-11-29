@@ -13,8 +13,8 @@ Fonte única das skills (feature 0024). Cada deploy da API publica o conteúdo d
 | `validar-ambiente/` | 0092: validacao em ambiente (sub-tarefa `env-validation`): `scripts/env.sh` acha ambiente/planta/admin (configuracao `ValidationEnvironments` + banco corporativo), abre o Chrome da maquina logado (`env_browser.py`, Playwright no venv; senha so em `~/.claude/solvace-env-credentials.json`, gravada pela pessoa em PRMake → Meus acessos (0109, pelo executor) ou por `prmake-skills.sh env-credentials`) e sobe os prints como evidencia da sub-tarefa; DEMO/producao com gravacoes bloqueadas |
 | `especialista-de-gestao/` | 0099: especialista da **Mesa de gestao** — guardiao de um epico (chave `E<numero>`, mesma conversa/ferramentas `prmake_case_*` do `especialista-do-caso`, escolhido pela fila quando a chave e de epico): consulta, cria (checando duplicado), edita, move e comenta cards no DevOps pelo PRMake (`prmake_devops_*`), gere o epico (`prmake_epic*`), cria/executa itens de gestao sem duplicar; quebra em historias, triagem em lote, resumo semanal, cards parados. Confirma lote > 10 cards; nunca fecha/remove card sem a pessoa decidir |
 | `tarefas-de-gestao/` | 0099: guia dos kinds de gestao que a `executar-item-de-trabalho` delega (`devops-query`, `devops-create`, `devops-update`, `devops-move`, `report`, `duplicates`, `understanding`, `rca-doc`, `pdf`); `scripts/gestao.sh` (→ `gestao.py`, so stdlib): consulta pelo PRMake gravada como arquivo do item, numeros do relatorio, grupos de duplicados, parados por coluna, `save`/`pull` de arquivos do item, PDF pelo servidor e `rca-check` (o `rca_check.py` da `gerar-prmake`) |
-| `_tooling/install.sh` | instalador de um comando para macOS/Linux/Git Bash (servido em `/Skills/install.sh`); instala jq/unzip/python3 que faltarem |
-| `_tooling/install.ps1` | instalador do Windows no PowerShell (servido em `/Skills/install.ps1`): winget para Git/jq/Python e roda o `install.sh` no Git Bash |
+| `_tooling/install.sh` | instalador de um comando para macOS/Linux/Git Bash (servido em `/Skills/install.sh`); instala jq/unzip/python3, o Claude Code e o GitHub CLI (`gh`) que faltarem e o executor (0110) |
+| `_tooling/install.ps1` | instalador do Windows no PowerShell (servido em `/Skills/install.ps1`): winget para Git/jq/Python/gh, o Claude Code pelo instalador oficial e roda o `install.sh` no Git Bash |
 | `_tooling/prmake-skills.sh` | `install` · `update [--quiet] [--force]` · `status` · `doctor` · `repos` · `db-credentials` · `env-credentials` · `governance` (servido em `/Skills/tool`, instalado em `~/.claude/skills/.prmake/`) |
 | `_tooling/prmake-governance.py` | 0098: hook único de governança do Claude Code (servido em `/Skills/tool/governance`, mesma versão da ferramenta) |
 
@@ -29,6 +29,15 @@ curl -fsSL -H "x-api-key: <api-key>" https://api.softhouse.app.br/api/v1/Skills/
 # Windows (PowerShell)
 $env:PRMAKE_TOKEN='<api-key>'; irm -Headers @{'x-api-key'=$env:PRMAKE_TOKEN} https://api.softhouse.app.br/api/v1/Skills/install.ps1 | iex
 ```
+
+**Um comando só (0110)**: o mesmo comando também instala o que faltar do **Claude Code** (instalador oficial:
+`curl -fsSL https://claude.ai/install.sh | bash` / `irm https://claude.ai/install.ps1 | iex`) e do **GitHub CLI** (`gh`:
+Homebrew ou o binário oficial em `~/.local/bin`; winget no Windows), instala e liga o **executor** por padrão
+(`PRMAKE_AGENT=0` pula; quem já tem executor registrado não tem nada refeito — ele se atualiza sozinho; `PRMAKE_AGENT=1` é o
+comando antigo, igual a antes) e, num terminal, quando o GitHub do PRMake está vazio, oferece conectá-lo pelo `gh` desta
+máquina (com confirmação; `gh auth login --web` se não estiver logado — o token vai do executor direto para a API, caminho
+B da 0108; `PRMAKE_GITHUB=0` pula). No fim orienta o login do Claude Code (`claude` → `/login`) se faltar. Nada já configurado
+é refeito sem pedir: login do `gh`, hook, MCP e mapa de repositórios continuam como estão. `PRMAKE_NO_DEPS=1` não instala nada.
 
 Windows (0035): as skills rodam no Git Bash (o shell do Claude Code). A ferramenta cria em `~/bin` os atalhos `python3`
 (o da Microsoft Store não roda) e `jq` (sem CRLF), põe `~/bin` e `PYTHONUTF8=1` no `~/.bashrc`, usa `setup.windows` do
@@ -87,7 +96,8 @@ PDF gerado no servidor (`prmake_pdf` / `gestao.sh pdf`).
 `GET /api/v1/ExecutionWorker/agent/<rid>`), registra a máquina e liga o serviço do usuário — o PRMake passa a rodar a
 `analisar-bug` pela tela ("Analisar com Claude", respostas, "Continuar") sem terminal. O instalador também registra no
 Claude Code o MCP remoto do PRMake (`<api>/mcp`, header `x-api-key`); `prmake-skills.sh mcp` refaz, `mcp remove` tira.
-Instalar já com o executor: `... | PRMAKE_TOKEN=<api-key> PRMAKE_AGENT=1 bash`. Fonte do executor: `tools/Cime.ExecutionAgent`.
+Desde a 0110 o instalador já instala o executor (`PRMAKE_AGENT=0` pula; `PRMAKE_AGENT=1` continua valendo e refaz como
+antes). Fonte do executor: `tools/Cime.ExecutionAgent`.
 
 **Repositórios da máquina (0048)**: cada pessoa clona onde quer — nada de caminho fixo. A ferramenta monta o mapa
 `~/.prmake/repos.json` (nome do repositório pelo `remote origin` → pasta) procurando clones de trabalho dos repositórios
@@ -111,6 +121,25 @@ bash ~/.claude/skills/.prmake/prmake-skills.sh repos path <repo>      # pasta (e
   do executor) — repositórios lá: `repos set` ou `PRMAKE_REPOS_ROOTS`.
 - Usam o mapa: `revamp-repos.sh` (`list`/`where`/`grep`), `prmake-plan.sh branches`/`worktree`, `arch.sh stale` e o
   executor (pasta onde abre o Claude, `--add-dir` dos repositórios fora dela, "Meus executores" e o doctor).
+
+**Repositórios gerenciados (0110)**: a pessoa não precisa clonar nada. Quando o `repos path` não acha o repositório no
+mapa, o executor (1.12.0+) clona sozinho em `~/.prmake/repos/<repo>` com **clone parcial** (`--filter=blob:none`) e põe no
+mapa como `source: "managed"` (gerenciado); antes de cada trabalho de card ele faz `fetch` dos gerenciados (e avança a
+branch limpa). Só clona o que casa com `BranchStrategy.repositories` ou com `ManagedRepositoriesPrefetch` (Skills
+Configurations — clones adiantados em segundo plano depois da instalação; vazio = nenhum).
+
+- **O mapa da pessoa manda**: clone próprio (busca, `repos set`, variável) sempre vence — a busca troca o gerenciado pelo
+  clone da pessoa quando acha um; dois clones dela = ambíguo (ela escolhe, nada é clonado). Os gerenciados nunca entram na
+  busca nem mudam a pasta de trabalho de quem já tinha clones.
+- **Credencial**: primeiro o git da pessoa como está; se não alcançar, só naquele comando o credential helper do executor
+  (`prmake-agent git-credential`: token do `gh` desta máquina ou, sem ele, o do GitHub conectado no PRMake via
+  `ExecutionWorker/git-credential`) — nunca a configuração global do git nem o login do `gh`. Clone feito assim guarda o
+  helper só na configuração local do clone gerenciado (o clone parcial busca arquivos depois).
+- `repos path`: exit 4 = o executor está clonando (tente de novo em alguns minutos); `PRMAKE_MANAGED_REPOS=0` desliga o
+  clone pela ferramenta; `managedRepos: false` no `~/.prmake-agent/config.json` desliga no executor.
+- `repos clone <repo>` / `repos fetch [repo]` fazem na hora; `repos` e o `doctor` mostram os gerenciados; a tela
+  **Meus executores → Repositórios** (canal local, propósito `repos`) mostra origem/pasta/último fetch, clona agora e
+  escolhe entre dois clones.
 
 **Governança (0098)**: o `install`/`update` baixa `prmake-governance.py` para `~/.claude/skills/.prmake/` e registra o
 mesmo comando nos hooks `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` e `Stop` do

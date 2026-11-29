@@ -63,8 +63,14 @@ public static class RepoMap
     }
 
     /// <summary>Pastas do mapa que existem nesta máquina (caminho completo, no formato do sistema).</summary>
-    public static List<string> Folders(RepoMapFile? map) =>
-        map is null ? [] : map.Repos.Select(r => Full(r.Path)).Where(p => p is not null && Directory.Exists(p)).Select(p => p!).Distinct(Comparer).ToList();
+    public static List<string> Folders(RepoMapFile? map) => map is null ? [] : Folders(map.Repos);
+
+    private static List<string> Folders(IEnumerable<RepoMapEntry> repos) =>
+        repos.Select(r => Full(r.Path)).Where(p => p is not null && Directory.Exists(p)).Select(p => p!).Distinct(Comparer).ToList();
+
+    /// <summary>0110: só os clones da pessoa (sem os gerenciados em ~/.prmake/repos) — a pasta de trabalho continua a de antes.</summary>
+    public static List<string> PersonalFolders(RepoMapFile? map) =>
+        map is null ? [] : Folders(map.Repos.Where(r => !ManagedRepos.IsManaged(r)));
 
     /// <summary>Pasta comum aos repositórios do mapa — null se não houver, ou se for a home ou a raiz do disco.</summary>
     public static string? CommonAncestor(IReadOnlyCollection<string> folders)
@@ -147,8 +153,17 @@ public static class RepoMap
             else if (!Directory.Exists(Full(r.Path) ?? r.Path)) w.WriteBoolean("gone", true);
             if (r.Source is { Length: > 0 }) w.WriteString("source", r.Source);
             w.WriteBoolean("confirmed", r.Confirmed);
+            // 0110: gerenciado (clone do executor) e último fetch — a tela mostra a origem e quando atualizou
+            var managed = ManagedRepos.IsManaged(r);
+            if (managed) w.WriteBoolean("managed", true);
+            if (ManagedRepos.LastFetch(r.Path, managed) is { } fetched) w.WriteString("fetchedAt", fetched);
+            if (managed && ManagedRepos.LastError(r.Name) is { } error) w.WriteString("error", error);
             w.WriteEndObject();
         }
+        w.WriteEndArray();
+        w.WriteString("managedRoot", ManagedRepos.NormPath(ManagedRepos.Root));
+        w.WriteStartArray("cloning");
+        foreach (var c in ManagedRepos.CloningNow()) w.WriteStringValue(c);
         w.WriteEndArray();
         if (map.Repos.Count > MaxReported) w.WriteNumber("total", map.Repos.Count);
         w.WriteStartObject("ambiguous");
@@ -193,8 +208,10 @@ public static class RepoMap
         if (map is null) return (false, $"sem mapa — os repositórios desta máquina não foram procurados; rode: {Command} scan");
         var folders = Folders(map);
         var gone = map.Repos.Count - folders.Count;
+        var managed = map.Repos.Count(ManagedRepos.IsManaged);
         var sb = new StringBuilder($"{folders.Count} repositório(s)");
-        if (CommonAncestor(folders) is { } common) sb.Append($" em {common}");
+        if (CommonAncestor(PersonalFolders(map)) is { } common) sb.Append($" em {common}");
+        if (managed > 0) sb.Append($" ({managed} gerenciado(s) pelo executor em {ManagedRepos.Root})");
         var ok = map.Ambiguous.Count == 0 && map.Missing.Count == 0 && gone == 0 && folders.Count > 0;
         if (map.Ambiguous.Count > 0) sb.Append($"; mais de um clone de: {string.Join(", ", map.Ambiguous.Keys)}");
         if (map.Missing.Count > 0) sb.Append($"; sem clone: {string.Join(", ", map.Missing)}");
