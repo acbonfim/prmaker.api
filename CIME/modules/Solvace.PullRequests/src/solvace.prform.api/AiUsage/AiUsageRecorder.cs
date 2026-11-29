@@ -34,7 +34,10 @@ public partial class AiUsageRecorder(IHttpContextAccessor http, IServiceScopeFac
         if (input == 0 && output == 0 && !string.IsNullOrEmpty(response.Error)) return;
 
         var context = http.HttpContext;
-        var cost = AiUsagePricing.Cost(await PricesAsync(cancellationToken), response.Model, input, output);
+        // 0111: pelo executor a ação roda na assinatura do Claude Code da pessoa — tokens sim, custo de API não.
+        var cost = string.Equals(response.Provider, solvace.ai.application.Services.AIRunner.ExecutorProvider, StringComparison.Ordinal)
+            ? null
+            : AiUsagePricing.Cost(await PricesAsync(cancellationToken), response.Model, input, output);
         var (userId, userName) = User(context?.User);
         var (action, route) = Action(context);
         try

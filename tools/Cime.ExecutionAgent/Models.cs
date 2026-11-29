@@ -194,6 +194,8 @@ public sealed class FinishRequest
     public string? Model { get; set; }
     public string? SessionId { get; set; }
     public SessionUsage? SessionUsage { get; set; }
+    /// <summary>0111: texto final do Claude na ação de IA da tela (pedido ai-generate).</summary>
+    public string? ResultText { get; set; }
 }
 
 /// <summary>Consumo acumulado da sessão (mesmo formato do <c>PUT ExecutionPlan/{id}/usage</c> da skill).</summary>

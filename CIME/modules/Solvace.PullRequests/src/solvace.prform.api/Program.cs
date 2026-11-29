@@ -49,6 +49,8 @@ builder.Services.AddSingleton<solvace.prform.Execution.ExecutorTokenIssuer>();
 builder.Services.AddSingleton<solvace.prform.Execution.LocalChannelTokens>(); // 0108: canal local tela ↔ executor (TimeProvider: AddGitHubModule)
 builder.Services.AddSingleton<solvace.prform.Execution.CaseTokenIssuer>();  // 0080: token do Especialista do caso
 builder.Services.AddSingleton<solvace.prform.Execution.BaseAskTokenIssuer>();  // 0102: token da pergunta da Base pelo executor
+// 0111: ações de IA da tela pelo executor de quem pediu (o RoutedAIService do módulo de IA escolhe provedor ou executor).
+builder.Services.AddScoped<solvace.ai.application.Contract.IAIExecutorRunner, solvace.prform.Execution.ExecutorAIRunner>();
 builder.Services.AddSingleton<solvace.prform.Execution.ExecutionAgentCatalog>();
 builder.Services.AddSingleton<solvace.executionplans.application.Contracts.IExecutionAgentInfo>(sp => sp.GetRequiredService<solvace.prform.Execution.ExecutionAgentCatalog>());
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.IExecutionWorkItemSource, solvace.prform.Execution.ExecutionWorkItemSource>();

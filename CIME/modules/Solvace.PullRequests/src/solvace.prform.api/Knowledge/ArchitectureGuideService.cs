@@ -18,7 +18,7 @@ public class ArchitectureGuideRequest
 /// Center ligados, a IA escreve o Guia (seções <c>guia-*</c> em linguagem simples) e propõe nome amigável, frase e
 /// área de negócio. Nada é gravado: o admin revisa e aplica pela tela.
 /// </summary>
-public class ArchitectureGuideService(IAIService ai, IArchitectureApplication architecture, IKnowledgeApplication knowledge, ArchitectureChatService chat)
+public class ArchitectureGuideService(IProviderAIService ai, IArchitectureApplication architecture, IKnowledgeApplication knowledge, ArchitectureChatService chat)
 {
     private const int TechnicalBudget = 45_000;
     private const int PerSection = 12_000;

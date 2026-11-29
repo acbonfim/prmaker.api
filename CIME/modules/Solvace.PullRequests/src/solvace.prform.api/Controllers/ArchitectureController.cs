@@ -153,13 +153,15 @@ public class ArchitectureController(IArchitectureApplication application, solvac
     public async Task<ActionResult<solvace.prform.Knowledge.ArchitectureChatStatus>> AskStatus(
         [FromServices] solvace.prform.application.UserIntegrations.IPluginConfigurationResolver settings,
         [FromServices] solvace.executionplans.application.Contracts.IExecutionQueueApplication queue,
-        [FromServices] solvace.prform.Knowledge.ReverseIndexWarmup warmup, CancellationToken ct)
+        [FromServices] solvace.prform.Knowledge.ReverseIndexWarmup warmup, [FromServices] solvace.ai.application.Services.AIRunnerResolver ai,
+        CancellationToken ct)
     {
         // a tela da Base abriu: o índice da busca fica pronto antes da pergunta
         _ = warmup.WarmAsync();
         var status = await chat.GetStatusAsync(ct);
         // 0102: o Pergunte desta pessoa pode ir para o executor (Minhas integrações); a tela diz qual máquina responde.
-        status.Runner = await solvace.prform.Knowledge.BaseSolvaceRunner.ResolveAsync(settings, ct);
+        // 0111: sem chave de provedor e com executor, o Pergunte vai ao executor sem precisar escolher.
+        status.Runner = await solvace.prform.Knowledge.BaseSolvaceRunner.ResolveAsync(settings, ct, ai);
         if (status.Runner == solvace.prform.Knowledge.BaseSolvaceRunner.Executor)
         {
             var workers = Guid.TryParse(User.FindFirst("ExternalId")?.Value, out var userId)

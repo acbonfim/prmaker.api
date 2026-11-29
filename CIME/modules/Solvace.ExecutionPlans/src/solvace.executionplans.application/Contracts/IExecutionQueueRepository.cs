@@ -36,8 +36,13 @@ public interface IExecutionQueueRepository
     Task<Dictionary<Guid, int>> CountActiveWorkItemsByWorkerAsync(Guid ownerUserId, CancellationToken cancellationToken);
     /// <summary>Há pedido do dono na fila que já pode começar (sem espera marcada)? Uma consulta — o executor pergunta a cada poucos segundos com o relay fora.</summary>
     Task<bool> HasQueuedReadyAsync(Guid ownerUserId, DateTimeOffset now, CancellationToken cancellationToken);
-    /// <summary>0102: quantas perguntas da Base Solvace (pegas/rodando) cada executor do dono tem.</summary>
+    /// <summary>0102: quantas perguntas da Base Solvace (pegas/rodando) cada executor do dono tem. 0111: e ações de IA da tela (mesma pista).</summary>
     Task<Dictionary<Guid, int>> CountActiveBaseAsksByWorkerAsync(Guid ownerUserId, CancellationToken cancellationToken);
+    void AddAiGeneration(AiGeneration generation);
+    /// <summary>0111: ação de IA da tela pelo executor, rastreada.</summary>
+    Task<AiGeneration?> GetAiGenerationAsync(Guid id, CancellationToken cancellationToken);
+    /// <summary>0111: geração do pedido, rastreada.</summary>
+    Task<AiGeneration?> GetAiGenerationByRequestAsync(Guid requestId, CancellationToken cancellationToken);
     void AddBaseQuestion(BaseQuestion question);
     /// <summary>0102: pergunta da Base Solvace, rastreada.</summary>
     Task<BaseQuestion?> GetBaseQuestionAsync(Guid id, CancellationToken cancellationToken);

@@ -160,6 +160,8 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         await _queue.SaveChangesAsync(cancellationToken);
         await NotifyAsync(request, cancellationToken);
         await AttachWorkItemAsync(request, cancellationToken);
+        if (request.Kind == ExecutionRequestKind.AiGenerate)
+            await AfterAiGenerateAsync(request, null, cancellationToken);
         return request.ToResponse();
     }
 
@@ -168,6 +170,8 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         var previous = await RequireRequestAsync(requestId, cancellationToken);
         if (previous.IsActive)
             return await RespondAsync(previous, cancellationToken);
+        if (previous.Kind is ExecutionRequestKind.AiGenerate or ExecutionRequestKind.BaseAsk)
+            throw new DomainException("Este pedido vem de uma ação da tela — refaça a ação (o texto/pergunta não fica guardado).");
         return await CreateAsync(new CreateExecutionRequestRequest
         {
             CardNumber = previous.CardNumber,
@@ -251,7 +255,8 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         }, cancellationToken);
         await TouchWorkerAsync(workerId, now, cancellationToken);
         if (activityChanged) await NotifyActivityAsync(r, cancellationToken);
-        if (r.Kind is ExecutionRequestKind.Specialist or ExecutionRequestKind.BaseAsk || (ExecutionRequestKind.IsWorkItem(r.Kind) && r.PlanId is null))
+        if (r.Kind is ExecutionRequestKind.Specialist or ExecutionRequestKind.BaseAsk or ExecutionRequestKind.AiGenerate
+            || (ExecutionRequestKind.IsWorkItem(r.Kind) && r.PlanId is null))
             return new ExecutionHeartbeatResponse { Action = "continue", RequestStatus = r.Status };
 
         var plan = await FindPlanAsync(r, cancellationToken);
@@ -276,6 +281,9 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
 
         // 0044: o Claude Code informa o custo ACUMULADO da sessão retomada — a base é o acumulado do pedido anterior dela.
         var current = await RequireRequestAsync(requestId, cancellationToken);
+        // 0111: ação de IA da tela — alguém espera na tela: falha não volta para a fila (nem espera o limite da conta).
+        var aiGenerate = current.Kind == ExecutionRequestKind.AiGenerate;
+        if (aiGenerate) request.Retryable = false;
         var sessionId = current.SessionId ?? request.SessionId;
         var previousCost = request.CostUsd is not null && !string.IsNullOrEmpty(sessionId)
             ? await _queue.GetLastSessionCostAsync(sessionId, requestId, cancellationToken)
@@ -287,7 +295,14 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
             if (!x.IsActive || x.WorkerId != workerId) return;
             x.RecordUsage(request.CostUsd, previousCost, request.InputTokens, request.OutputTokens, request.Turns,
                 request.FreshInputTokens, request.CacheReadTokens, request.CacheWriteTokens, request.Model);
-            if (outcome == "failed" && request.RetryAt is { } retryAt)
+            if (outcome == "failed" && request.RetryAt is { } limited && aiGenerate)
+            {
+                // 0111: a máquina espera o limite; a geração falha já, com o motivo (a tela não espera horas).
+                var until = limited < now ? now.AddMinutes(5) : limited > now.AddHours(24) ? now.AddHours(24) : limited;
+                x.Fail(workerId, request.Error ?? $"Limite de uso da conta do Claude atingido — volta às {LocalTime(until)}", request.ExitCode, request.StderrTail, false, now);
+                throttledUntil = until;
+            }
+            else if (outcome == "failed" && request.RetryAt is { } retryAt)
             {
                 // 0041: limite da conta do Claude — espera o reset (no máximo 24 h) sem gastar tentativa.
                 var until = retryAt < now ? now.AddMinutes(5) : retryAt > now.AddHours(24) ? now.AddHours(24) : retryAt;
@@ -309,6 +324,9 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
             await AfterSpecialistAsync(r, request, now, cancellationToken);
         if (r.Kind == ExecutionRequestKind.BaseAsk && r.IsFinished)
             await AfterBaseAskAsync(r, cancellationToken);
+        // 0111: só o texto do executor que pegou o pedido (o Mutate acima ignora outro executor).
+        if (aiGenerate && r.IsFinished)
+            await AfterAiGenerateAsync(r, r.WorkerId == workerId ? request.ResultText : null, cancellationToken);
         await AttachWorkItemAsync(r, cancellationToken);
         return r.ToResponse();
     }
@@ -619,7 +637,8 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         {
             ExecutionLane.Specialist => specialistFree,
             ExecutionLane.WorkItem => workItemFree,
-            ExecutionLane.Base => baseFree,
+            // 0111: a ação de IA da tela só vai para o executor que a conhece.
+            ExecutionLane.Base => baseFree && (r.Kind != ExecutionRequestKind.AiGenerate || SupportsAiGenerate(worker)),
             _ => mainFree
         }).ToList();
         if (queued.Count == 0)
@@ -628,7 +647,7 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         var overBudget = budget is { } b && spent >= b;
         // Respostas do especialista e perguntas da Base primeiro: são curtas e alguém está esperando na tela.
         return (queued.Where(r => r.CanBeClaimedBy(worker, now) && (!overBudget || r.Force))
-            .OrderBy(r => r.Kind is ExecutionRequestKind.Specialist or ExecutionRequestKind.BaseAsk ? 0 : 1).ToList(), budget, spent);
+            .OrderBy(r => r.Kind is ExecutionRequestKind.Specialist or ExecutionRequestKind.BaseAsk or ExecutionRequestKind.AiGenerate ? 0 : 1).ToList(), budget, spent);
     }
 
     private async Task<ExecutionClaimResponse?> TryClaimAsync(ExecutionWorker worker, DateTimeOffset now, CancellationToken cancellationToken)
@@ -640,6 +659,7 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
             {
                 ExecutionRequestKind.Specialist => (SpecialistPhase, false),
                 ExecutionRequestKind.BaseAsk => (request.Deep ? BaseAskDeepPhase : BaseAskPhase, false),
+                ExecutionRequestKind.AiGenerate => (AiGeneratePhase, false),
                 _ when ExecutionRequestKind.IsWorkItem(request.Kind) => (WorkItemPhase, false),
                 _ => await PhaseOfAsync(request, cancellationToken)
             };
@@ -656,6 +676,19 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
                 return null;
             }
             await NotifyAsync(request, cancellationToken);
+            if (request.Kind == ExecutionRequestKind.AiGenerate)
+            {
+                // 0111: sessão nova sempre; o prompt da tela vai pela entrada padrão do Claude (sem ferramentas nem MCP).
+                var text = await AiGeneratePromptAsync(request, cancellationToken);
+                return new ExecutionClaimResponse
+                {
+                    Request = request.ToResponse(),
+                    ResumePrompt = text,
+                    FreshPrompt = text,
+                    RemainingBudgetUsd = budget is { } aiLimit && !request.Force ? Math.Max(0, aiLimit - spent) : null,
+                    Phase = phase
+                };
+            }
             if (request.Kind == ExecutionRequestKind.BaseAsk)
             {
                 // 0102: sessão nova sempre, prompt da pergunta e os anexos dela.
@@ -807,6 +840,16 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
                 return ("updating", $"O Especialista do caso precisa do executor {SpecialistAgentVersion} ou mais novo — ele se atualiza sozinho em até 1 minuto");
             if (able.All(w => (ctx.SpecialistBusy?.GetValueOrDefault(w.Id) ?? 0) >= SpecialistSlots))
                 return ("busy", "O especialista está respondendo em outros cards — esta resposta vem em seguida");
+            return (null, null);
+        }
+        if (r.Kind == ExecutionRequestKind.AiGenerate)
+        {
+            // 0111: pista das perguntas (alguém espera na tela) — só executor que conhece a ação de IA.
+            var able = active.Where(SupportsAiGenerate).ToList();
+            if (able.Count == 0)
+                return ("updating", $"A IA pelo executor precisa da versão {AiGenerateAgentVersion} ou mais nova — ele se atualiza sozinho em até 1 minuto");
+            if (able.All(w => (ctx.BaseBusy?.GetValueOrDefault(w.Id) ?? 0) >= BaseAskSlots))
+                return ("busy", "Sua máquina está gerando outros textos ou respondendo perguntas — este vem em seguida");
             return (null, null);
         }
         if (r.Kind == ExecutionRequestKind.BaseAsk)
@@ -1211,6 +1254,12 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
 
     private async Task NotifyAsync(ExecutionRequest request, CancellationToken cancellationToken)
     {
+        if (request.Kind == ExecutionRequestKind.AiGenerate)
+        {
+            // 0111: quem espera é a própria requisição (consulta o banco); aqui só a tela das máquinas.
+            await NotifyWorkersAsync(request.OwnerUserId, cancellationToken);
+            return;
+        }
         if (request.Kind == ExecutionRequestKind.BaseAsk)
         {
             // 0102: a tela da pergunta ouve execplan:{chave da pergunta}; não há plano nem itens.
@@ -1252,6 +1301,8 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
     /// <summary>0050: atividade nova — a tela atualiza a linha "agora" com o payload (sem refazer o GET).</summary>
     private async Task NotifyActivityAsync(ExecutionRequest request, CancellationToken cancellationToken)
     {
+        if (request.Kind == ExecutionRequestKind.AiGenerate)
+            return;
         if (request.Kind == ExecutionRequestKind.BaseAsk)
         {
             await NotifyBaseAsync(request, ExecutionPlanRealTimeEvents.Actions.Activity, cancellationToken);

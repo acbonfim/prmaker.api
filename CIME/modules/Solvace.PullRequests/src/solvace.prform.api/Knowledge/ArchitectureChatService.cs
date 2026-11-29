@@ -88,7 +88,7 @@ public class ArchitectureAttachmentLimits
 /// Seção grande (documentos da engenharia reversa de milhões de caracteres): a IA recebe o sumário e só os blocos do
 /// assunto da conversa e devolve só os blocos que mudou — a seção inteira estourava o limite do prompt (1 milhão de tokens).
 /// </summary>
-public class ArchitectureChatService(IAIService ai, IArchitectureApplication architecture, IPluginConfigurationResolver resolver)
+public class ArchitectureChatService(IProviderAIService ai, IArchitectureApplication architecture, IPluginConfigurationResolver resolver)
 {
     public const int MaxMessages = 20;
     private const int MaxConversationChars = 30_000;
