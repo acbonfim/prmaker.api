@@ -255,6 +255,27 @@ public sealed class AgentDescriptor
     public List<string> Rids { get; set; } = [];
 }
 
+/// <summary>0108: conferência do token do canal local (POST ExecutionWorker/local-token/verify).</summary>
+public sealed class LocalTokenVerifyRequest
+{
+    public string Token { get; set; } = string.Empty;
+    public string Purpose { get; set; } = string.Empty;
+}
+
+public sealed class LocalTokenVerifyResponse
+{
+    public bool Valid { get; set; }
+    public string? Purpose { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
+/// <summary>0108: token do gh desta máquina entregue à API (POST ExecutionWorker/github-token).</summary>
+public sealed class GitHubTokenRequest
+{
+    public string Token { get; set; } = string.Empty;
+    public string LocalToken { get; set; } = string.Empty;
+}
+
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = false,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AgentConfig))]
@@ -282,6 +303,9 @@ public sealed class AgentDescriptor
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(LocalTokenVerifyRequest))]
+[JsonSerializable(typeof(LocalTokenVerifyResponse))]
+[JsonSerializable(typeof(GitHubTokenRequest))]
 public partial class AgentJson : JsonSerializerContext;
 
 /// <summary>Config com indentação (arquivo editável à mão).</summary>

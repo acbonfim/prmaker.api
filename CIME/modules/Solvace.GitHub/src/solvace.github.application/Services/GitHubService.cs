@@ -41,8 +41,12 @@ public partial class GitHubService : IGitHubService
     private string _token = string.Empty;
     private Uri _apiBase = GitHubClient.GitHubApiUrl;
 
-    public GitHubService(IOptions<GitHubOptions> options, IHttpClientFactory httpClientFactory, IPluginConfigurationResolver configurationResolver, ICacheService cacheService, ILogger<GitHubService> logger)
+    private readonly solvace.github.application.Connection.IGitHubConnectionService? _connections;
+
+    public GitHubService(IOptions<GitHubOptions> options, IHttpClientFactory httpClientFactory, IPluginConfigurationResolver configurationResolver, ICacheService cacheService, ILogger<GitHubService> logger,
+        solvace.github.application.Connection.IGitHubConnectionService? connections = null)
     {
+        _connections = connections;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
         _configurationResolver = configurationResolver;
@@ -67,12 +71,36 @@ public partial class GitHubService : IGitHubService
         // ApiBaseUrl (opcional no plugin): GitHub Enterprise — padrão https://api.github.com/.
         var apiBase = _config.GetConfigurationValue("ApiBaseUrl");
         _apiBase = Uri.TryCreate(apiBase, UriKind.Absolute, out var customBase) ? customBase : GitHubClient.GitHubApiUrl;
+        // 0108: GitHub conectado pelo app OAuth — o token vence em 8 h: renova antes (uma renovação por vez por usuário) e,
+        // se o GitHub ainda responder 401, renova e repete a chamada uma vez. Token colado/gh: nada muda.
+        var renewable = false;
+        if (_connections is not null && _configurationResolver.CurrentUserExternalId is { } user)
+            (token, renewable) = await _connections.ResolveTokenAsync(user, token, cancellationToken);
         _token = token;
 
-        _gitHubClient = new GitHubClient(new ProductHeaderValue("SolvacePRForm"), _apiBase)
+        if (renewable)
         {
-            Credentials = new Credentials(token)
-        };
+            var refresh = new Connection.OAuthRefreshHandler(
+                ct => _connections!.ForceRefreshAsync(_configurationResolver.CurrentUserExternalId!.Value, _token, ct),
+                fresh =>
+                {
+                    _token = fresh;
+                    if (_gitHubClient is not null) _gitHubClient.Credentials = new Credentials(fresh);
+                })
+            {
+                InnerHandler = Octokit.Internal.HttpMessageHandlerFactory.CreateDefault()
+            };
+            _gitHubClient = new GitHubClient(new Octokit.Connection(new ProductHeaderValue("SolvacePRForm"), _apiBase,
+                new Octokit.Internal.InMemoryCredentialStore(new Credentials(token)), new Octokit.Internal.HttpClientAdapter(() => refresh),
+                new Octokit.Internal.SimpleJsonSerializer()));
+        }
+        else
+        {
+            _gitHubClient = new GitHubClient(new ProductHeaderValue("SolvacePRForm"), _apiBase)
+            {
+                Credentials = new Credentials(token)
+            };
+        }
 
         // Caches de repositórios/status separados por token: o que se enxerga depende das permissões dele.
         _tokenScope = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token)))[..16];

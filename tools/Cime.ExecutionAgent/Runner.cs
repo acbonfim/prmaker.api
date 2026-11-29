@@ -58,7 +58,8 @@ public sealed class Runner(AgentConfig config)
         _relay = new RelayListener(client, Wake);
         var background = Task.WhenAll(
             _relay.RunAsync(stopping),
-            new LiveView(config).RunAsync(stopping),
+            // 0108: canal local tela ↔ executor (/local/*) no mesmo servidor da tela ao vivo.
+            new LiveView(config, new LocalChannel([new GitHubLocal(client)], client, config.Name)).RunAsync(stopping),
             Every(() => ReportInterval(_state), () => ReportAsync(client, stopping), stopping),
             Every(DoctorEvery, () => DoctorAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(5)),
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),

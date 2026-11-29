@@ -1,0 +1,55 @@
+# Canal seguro tela ↔ executor local (0108; base da 0109)
+
+O executor (`prmake-agent`) já tinha um servidor HTTP só em `127.0.0.1:47615` (tela ao vivo, 0095). A 0108 acrescenta
+as rotas `/local/*`, genéricas, para a tela pedir ações à máquina de quem está usando o PRMake **sem** que segredo passe
+pelo navegador.
+
+## Fluxo
+
+```
+tela (app.softhouse.app.br)          API (api.softhouse.app.br)                 executor (127.0.0.1:47615)
+  │ POST ExecutionWorker/local-token {purpose:"github"}  (api-key da pessoa)
+  │ ◄── {token, expiresAt (5 min)}
+  │ GET/POST /local/github/status ─────────── X-PRMake-Local-Token: <token> ───────────►│
+  │                                       ◄── POST ExecutionWorker/local-token/verify ──│ (credencial DO EXECUTOR)
+  │                                       ──► 200 só se token.usuário == dono do executor e o propósito confere
+  │ ◄──────────────────────────────────────────────── resposta da ação (sem segredo) ───│
+```
+
+- **Token local** (`LocalChannelTokens`): `SignedTicket` (HMAC-SHA256 com chave derivada do `Auth:Secret`, rótulo
+  `local-channel`) com usuário, propósito, validade (5 min) e nonce. Sem estado no servidor (vale em qualquer instância).
+  Só a api-key da pessoa emite (a credencial de um executor recebe 403).
+- **Conferência** (`POST ExecutionWorker/local-token/verify {token, purpose}`): só com a credencial do executor; o token
+  precisa ser do **dono** do executor (regra 78723) e do mesmo propósito. O executor guarda o "aceito" até o token vencer e
+  o "recusado" por 30 s.
+- **Origem**: só `liveViewOrigins` (config do executor; padrão `https://app.softhouse.app.br` e `http://localhost:4200`),
+  Host `127.0.0.1`/`localhost` (contra DNS rebinding), preflight com `Access-Control-Allow-Private-Network: true`
+  (Chrome 142+: permissão "Local Network Access", pedida uma vez).
+- **Nada sensível** em resposta ou log do executor.
+
+## Rotas
+
+| Rota | Token | Resposta |
+|---|---|---|
+| `GET /local/hello` | não | `{worker, version, protocol: 1, features: ["github", …]}` — 404 = executor anterior à 0108 |
+| `GET\|POST /local/{propósito}/{ação}` | `X-PRMake-Local-Token` do propósito | JSON da ação; `401` sem token, `403` recusado, `404` desconhecido, `{error}` nos erros |
+
+### Propósito `github` (0108)
+
+| Ação | O que faz |
+|---|---|
+| `GET status` | `{installed, version, loggedIn, login, loginFlow?}` do `gh` desta máquina (token nunca sai) |
+| `POST use` | lê `gh auth token` e entrega **direto à API** (`POST ExecutionWorker/github-token {token, localToken}`); a tela recebe só o resultado (login, acesso à organização) |
+| `POST login` | só com o gh **não** logado: `gh auth login --web` não interativo (não configura o git) → `{state, code, url}` |
+| `GET login` | acompanha o login (`waiting` → `done`/`failed`) |
+
+## Como acrescentar um propósito (ex.: 0109 "Meus acessos")
+
+1. Executor: classe que implementa `ILocalFeature` (`Purpose` = nome do propósito; `HandleAsync(LocalRequest)` devolve
+   `LocalResponse.Json(...)`), registrada no `Runner` (`new LocalChannel([new GitHubLocal(client), new …], client, …)`).
+   Suba a `<Version>` do executor.
+2. API: nada a mudar no canal — o propósito é só um nome (`^[a-z][a-z0-9-]{1,31}$`). Se a ação precisar gravar algo no
+   PRMake, crie um endpoint do executor (rota `ExecutionWorker/...`, liberada para a credencial dele) que receba também o
+   `localToken` e confira com `RequireLocalTicket` (como o `github-token`).
+3. Front: `LocalExecutorService.call(purpose, method, action, body)` — pede/renova o token sozinho; `hello()` diz se o
+   executor está aqui e se já conhece o propósito (`features`).

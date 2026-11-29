@@ -16,9 +16,13 @@ namespace Cime.ExecutionAgent;
 /// sessões abertas e transmite a aba em MJPEG (Page.startScreencast) enquanto alguém assiste. Nada sai da máquina nem é
 /// gravado: sem quem assista, a transmissão para. A lista só responde às origens do PRMake (CORS); o vídeo exige o
 /// token da lista (gerado a cada início do executor). HTTP mínimo sobre TcpListener: o HttpListener pede URL ACL no Windows.
+/// 0108: o mesmo servidor atende o canal local tela ↔ executor (<c>/local/*</c>, ver <see cref="LocalChannel"/>).
 /// </summary>
-public sealed class LiveView(AgentConfig config)
+public sealed class LiveView(AgentConfig config, LocalChannel? local = null)
 {
+    /// <summary>0108: corpo máximo de um pedido do canal local (JSON pequeno).</summary>
+    private const int MaxBody = 64 * 1024;
+
     private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(10);
     /// <summary>No máximo ~5 quadros/s por espectador: tela com animação manda 20+ por segundo e não muda nada para quem olha.</summary>
     private static readonly TimeSpan MinFrameGap = TimeSpan.FromMilliseconds(200);
@@ -85,7 +89,7 @@ public sealed class LiveView(AgentConfig config)
             var stream = client.GetStream();
             var request = await ReadRequestAsync(stream, ct);
             if (request is null) return;
-            var (method, target, headers) = request.Value;
+            var (method, target, headers, body) = request.Value;
             var origin = headers.GetValueOrDefault("origin");
             var allowed = origin is not null && config.LiveViewOrigins.Any(o => string.Equals(o.TrimEnd('/'), origin, StringComparison.OrdinalIgnoreCase));
             var cors = allowed ? $"Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n" : string.Empty;
@@ -102,9 +106,27 @@ public sealed class LiveView(AgentConfig config)
             if (method == "OPTIONS")
             {
                 var pre = allowed
-                    ? cors + "Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n"
+                    ? cors + $"Access-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: Content-Type, {LocalChannel.TokenHeader}, *\r\n" +
+                      "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n"
                     : string.Empty;
                 await WriteAsync(stream, allowed ? 204 : 403, null, [], pre, ct);
+                return;
+            }
+            // 0108: canal local — só as origens do PRMake; o token de cada propósito é conferido pelo LocalChannel.
+            if (path.StartsWith("/local/", StringComparison.Ordinal) && local is not null)
+            {
+                if (!allowed)
+                {
+                    await WriteAsync(stream, 403, "text/plain", "origin"u8.ToArray(), string.Empty, ct);
+                    return;
+                }
+                if (method is not ("GET" or "POST"))
+                {
+                    await WriteAsync(stream, 405, "text/plain", "method"u8.ToArray(), cors, ct);
+                    return;
+                }
+                var answer = await local.HandleAsync(method, path, query, headers, body, ct);
+                await WriteAsync(stream, answer.Status, "application/json; charset=utf-8", answer.Body, cors + "Cache-Control: no-store\r\n", ct);
                 return;
             }
             if (method != "GET")
@@ -151,7 +173,7 @@ public sealed class LiveView(AgentConfig config)
         }
     }
 
-    private static async Task<(string Method, string Target, Dictionary<string, string> Headers)?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<(string Method, string Target, Dictionary<string, string> Headers, string Body)?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -173,7 +195,24 @@ public sealed class LiveView(AgentConfig config)
                 foreach (var line in lines.Skip(1))
                     if (line.IndexOf(':') is var i and > 0)
                         headers[line[..i].Trim()] = line[(i + 1)..].Trim();
-                return (first[0].ToUpperInvariant(), first[1], headers);
+                // 0108: corpo (POST do canal local) pelo Content-Length, até MaxBody.
+                var body = string.Empty;
+                if (headers.TryGetValue("content-length", out var cl) && int.TryParse(cl, out var size) && size > 0)
+                {
+                    if (size > MaxBody) return null;
+                    var start = end + 4;
+                    var content = new byte[size];
+                    var have = Math.Min(length - start, size);
+                    Array.Copy(buffer, start, content, 0, have);
+                    while (have < size)
+                    {
+                        var more = await stream.ReadAsync(content.AsMemory(have), timeout.Token);
+                        if (more == 0) return null;
+                        have += more;
+                    }
+                    body = Encoding.UTF8.GetString(content);
+                }
+                return (first[0].ToUpperInvariant(), first[1], headers, body);
             }
             if (length == buffer.Length) return null;
         }
@@ -181,7 +220,11 @@ public sealed class LiveView(AgentConfig config)
 
     private static async Task WriteAsync(NetworkStream stream, int status, string? contentType, byte[] body, string extraHeaders, CancellationToken ct)
     {
-        var reason = status switch { 200 => "OK", 204 => "No Content", 403 => "Forbidden", 404 => "Not Found", _ => "Method Not Allowed" };
+        var reason = status switch
+        {
+            200 => "OK", 204 => "No Content", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found",
+            405 => "Method Not Allowed", 409 => "Conflict", 502 => "Bad Gateway", 503 => "Service Unavailable", _ => "Error"
+        };
         var head = $"HTTP/1.1 {status} {reason}\r\n" +
                    (contentType is null ? string.Empty : $"Content-Type: {contentType}\r\n") +
                    $"Content-Length: {body.Length}\r\n{extraHeaders}Connection: close\r\n\r\n";

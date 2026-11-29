@@ -181,7 +181,7 @@ public sealed class PrmakeException(HttpStatusCode status, string message) : Exc
 }
 
 /// <summary>Cliente da API do PRMake com a credencial do executor (ou a api-key do usuário, no register).</summary>
-public sealed class PrmakeClient : IDisposable
+public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubTokenSink
 {
     private readonly HttpClient _http;
 
@@ -300,6 +300,31 @@ public sealed class PrmakeClient : IDisposable
         await EnsureAsync(response, ct);
         await using var file = File.Create(target);
         await response.Content.CopyToAsync(file, ct);
+    }
+
+    /// <summary>0108: o token local que a tela mandou é do dono deste executor e do propósito? Validade; null = recusado.</summary>
+    public async Task<DateTimeOffset?> VerifyLocalTokenAsync(string token, string purpose, CancellationToken ct)
+    {
+        using var response = await _http.PostAsJsonAsync("ExecutionWorker/local-token/verify",
+            new LocalTokenVerifyRequest { Token = token, Purpose = purpose }, AgentJson.Default.LocalTokenVerifyRequest, ct);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
+            return null;
+        await EnsureAsync(response, ct);
+        var body = await response.Content.ReadFromJsonAsync(AgentJson.Default.LocalTokenVerifyResponse, ct);
+        return body is { Valid: true } ? body.ExpiresAt : null;
+    }
+
+    Task<DateTimeOffset?> ILocalTokenVerifier.VerifyAsync(string token, string purpose, CancellationToken ct) => VerifyLocalTokenAsync(token, purpose, ct);
+
+    /// <summary>0108 (caminho B): token do gh direto para a API; a resposta (sem o token) volta para a tela como veio.</summary>
+    public async Task<LocalResponse> SendGitHubTokenAsync(string token, string localToken, CancellationToken ct)
+    {
+        using var response = await _http.PostAsJsonAsync("ExecutionWorker/github-token",
+            new GitHubTokenRequest { Token = token, LocalToken = localToken }, AgentJson.Default.GitHubTokenRequest, ct);
+        var body = await response.Content.ReadAsByteArrayAsync(ct);
+        if (body.Length == 0 || body[0] != (byte)'{')
+            return LocalResponse.Error((int)response.StatusCode is >= 400 ? (int)response.StatusCode : 502, $"o PRMake respondeu {(int)response.StatusCode}");
+        return new LocalResponse((int)response.StatusCode, body);
     }
 
     /// <summary>GET simples devolvendo o status (para o doctor).</summary>

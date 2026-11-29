@@ -205,6 +205,36 @@ ignorar caixa usam `ToLower()` nos dois lados. Dev local: `docker compose up -d`
   - Falha de migration é **fatal**: o app não sobe e o Cloud Run mantém a revisão anterior servindo.
   - Alternativa "de manual" (padrão ComandaCerta): mover as migrations pra um **job separado no pipeline** (Cloud Run Job) rodando após o deploy. Mais desacoplado, porém mais peças. Para este volume, o lock no startup é suficiente.
 
+## "Conectar com GitHub" (app OAuth, feature 0108) — como ligar
+
+Enquanto o client secret não estiver configurado, o botão **Conectar com GitHub** não aparece em Minhas integrações e
+nada quebra (os caminhos "GitHub desta máquina" e "colar um token" funcionam). O Client ID (`Ov23licNOQeVrVu0uITc`) já
+vem semeado no plugin "Github Configurations" (`OAuthClientId`, campo fixo e oculto — editável em Configurações →
+Integrações → GitHub). O deploy **não** exige o secret: só passe a referenciá-lo depois de criá-lo.
+
+1. **Gerar o secret**: GitHub (conta `acbonfim`) → Settings → Developer settings → OAuth Apps → **PRMake** →
+   *Generate a new client secret*. Copie (aparece uma vez). Confira no app: callback
+   `https://api.softhouse.app.br/api/v1/GitHub/oauth/callback`, "Device Flow" ligado e tokens que expiram.
+2. **Gravar no Secret Manager** (nunca no git, no chat ou no banco): em `deploy/terraform/secrets.auto.tfvars`
+   (gitignorado) acrescente `"github-oauth-client-secret" = "<secret>"` em `secret_values`.
+3. **Mapear no Cloud Run**: em `deploy/terraform/main.tf`, no `service_secret_files.pullrequest.content`, troque a linha
+   do GitHub por
+   `GitHub = { Token = var.secret_values["github-token"], OAuth = { ClientSecret = var.secret_values["github-oauth-client-secret"] } }`
+   (o .NET lê como `GitHub:OAuth:ClientSecret`). `terraform apply` (cria a versão do secret e uma revisão nova da API).
+4. **Aprovação da organização**: a `electradv` restringe apps OAuth — um **owner** precisa aprovar o app PRMake uma vez
+   (Organization → Settings → Third-party access → OAuth application policy → PRMake → *Grant*; ou aprovar o pedido que
+   a pessoa faz pelo link "Pedir a aprovação da organização" da tela). Sem isso a tela avisa "a organização ainda não
+   aprovou o app" e a pessoa pode usar outro caminho.
+5. **Conferir**: `GET /api/v1/GitHub/oauth/status` (logado) responde `enabled: true`; em Minhas integrações → GitHub
+   aparece **Conectar com GitHub**.
+
+Outras chaves (appsettings, já com os valores de produção): `GitHub:OAuth:CallbackUrl` (o callback registrado),
+`GitHub:OAuth:FrontUrl` (para onde a pessoa volta — `https://app.softhouse.app.br`) e `GitHub:OAuth:WebBaseUrl`
+(`https://github.com`). Os tokens do app valem 8 h: a API renova sozinha com o refresh token (uma renovação por vez por
+usuário, advisory lock no Postgres); refresh vencido/revogado deixa a integração em "reconecte". **Desconectar** revoga a
+autorização no GitHub (API de grant com o client secret). Trocar o secret: gere outro no app, atualize o
+`secret_values` e `terraform apply`; os tokens já emitidos continuam valendo.
+
 ## Domínio custom (softhouse.app.br) — Opção A, grátis
 
 Meta do cutover (desligar o MonsterASP):
