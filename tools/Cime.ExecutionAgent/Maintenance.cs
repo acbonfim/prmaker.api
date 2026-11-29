@@ -78,7 +78,7 @@ public static class Doctor
         var sql = Path.Combine(Paths.ClaudeHome, "skills", "analisar-bug", "scripts", "sql-query.sh");
         var creds = Path.Combine(Paths.ClaudeHome, "sqlserver-credentials.json");
         if (!File.Exists(creds))
-            Add("Acesso aos bancos (SQL Server)", false, $"sem credenciais em {creds} — análises que precisam do banco vão parar pedindo acesso", warning: true);
+            Add("Acesso aos bancos (SQL Server)", false, $"sem credenciais em {creds} — cadastre em PRMake → Meus acessos (ou no terminal: prmake-skills.sh db-credentials); análises que precisam do banco vão parar pedindo acesso", warning: true);
         else if (File.Exists(sql) && Shell.Bash() is { } bash)
         {
             foreach (var alias in new[] { "prod", "prod3", "prod4" })

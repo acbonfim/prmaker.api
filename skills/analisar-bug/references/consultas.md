@@ -117,13 +117,16 @@ no Claude Code a regra `Bash(bash ~/.claude/skills/analisar-bug/scripts/sql-quer
 banco do cliente <cliente>** (nao ha credencial de leitura para o servidor <alias> nesta maquina) — sem isso a analise
 fica parada". Oriente:
 1. Pegar a credencial pelo canal oficial (gestor/infra, cofre de senhas) — de preferencia um usuario somente leitura.
-2. **No terminal dele, fora do chat**: `bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials` — pergunta o
-   servidor, o usuario e a senha (sem eco), grava so na maquina dele (`~/.claude/sqlserver-credentials.json`, acesso
-   restrito) e testa a conexao. Voce **nao** roda esse comando (ele recusa sem terminal interativo, de proposito).
+2. **Pela tela (0109)**: na maquina dele, **PRMake → Meus acessos → Bancos** → cadastrar o servidor (alias, host,
+   usuario, senha) e **Testar** — a senha vai da tela direto para o executor daquela maquina e fica so nela
+   (`~/.claude/sqlserver-credentials.json`, acesso restrito); nunca passa pelo PRMake. **Ou no terminal dele, fora do
+   chat**: `bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials` — pergunta o servidor, o usuario e a senha
+   (sem eco), grava no mesmo arquivo e testa a conexao. Voce **nao** roda esse comando (ele recusa sem terminal
+   interativo, de proposito) e **nao** le o arquivo.
 3. Clicar em *Ja resolvi* no PRMake (ou avisar no chat) — e voce testa com `--ping` de novo.
 Junte isso no `block` da `consultar-ambiente`. **Nunca peca a senha no chat, nem num comentario do PRMake.** Se o
 usuario colar uma senha na conversa: nao a use, nao a grave em arquivo e nao a repita; diga que ela ficou exposta,
-que o certo e trocar e cadastrar pelo comando acima. Para ver o que esta configurado sem senhas:
+que o certo e trocar e cadastrar em Meus acessos (ou pelo comando acima). Para ver o que esta configurado sem senhas:
 `prmake-skills.sh db-credentials list`.
 
 **2. Consulte** — sempre com o **caminho literal** e **num comando so** (sem pipe, `&&`, `;` ou variavel antes): e

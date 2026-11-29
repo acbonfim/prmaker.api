@@ -111,6 +111,9 @@ public static class SkillsConfigurationKeys
     /// <summary>0092: ambientes de validação (JSON: {environments: [{key, label, url, user?, kind?, readOnly?, database?}], plantAdminPattern, corporate, defaults}).</summary>
     public const string ValidationEnvironments = "ValidationEnvironments";
 
+    /// <summary>0109: servidores de banco conhecidos para "Meus acessos" (JSON: [{alias, label, hosts?}]) — só nomes/hosts; senha só na máquina.</summary>
+    public const string DatabaseServers = "DatabaseServers";
+
     /// <summary>0100: ambientes da aba AWS (JSON: [{key, label, host, tier?, order}]) — host do CloudFront de cada ambiente; tier fixo vence a descoberta.</summary>
     public const string AwsDeployEnvironments = "AwsDeployEnvironments";
     /// <summary>0100: deploy em andamento no retrato → nova coleta (mesma máquina) daqui a N minutos.</summary>

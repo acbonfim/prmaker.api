@@ -245,7 +245,7 @@ def catalogo(args):
         per_db[db] = {"scope": scope, "objects": {o["id"]: o for o in objs}, "deps": deps}
         print(f"  {db}: {len(objs)} objetos, {len(deps)} dependências", file=sys.stderr)
     if not per_db:
-        die("nenhum banco da DEMO respondeu — VPN ligada? credencial do alias '%s' em ~/.claude/sqlserver-credentials.json? (%s)"
+        die("nenhum banco da DEMO respondeu — VPN ligada? credencial do alias '%s' (PRMake -> Meus acessos -> Bancos, ou prmake-skills.sh db-credentials)? (%s)"
             % (args["host"], "; ".join(problems)), 3)
 
     def is_module_table(name):

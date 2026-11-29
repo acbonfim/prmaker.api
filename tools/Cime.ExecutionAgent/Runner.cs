@@ -59,7 +59,9 @@ public sealed class Runner(AgentConfig config)
         var background = Task.WhenAll(
             _relay.RunAsync(stopping),
             // 0108: canal local tela ↔ executor (/local/*) no mesmo servidor da tela ao vivo.
-            new LiveView(config, new LocalChannel([new GitHubLocal(client)], client, config.Name)).RunAsync(stopping),
+            // 0109: + "Meus acessos" (senhas de banco e de ambiente só nesta máquina).
+            new LiveView(config, new LocalChannel([new GitHubLocal(client), new CredentialsLocal(apiBase: ConfigStore.ResolveApiBase(config))],
+                client, config.Name)).RunAsync(stopping),
             Every(() => ReportInterval(_state), () => ReportAsync(client, stopping), stopping),
             Every(DoctorEvery, () => DoctorAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(5)),
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),

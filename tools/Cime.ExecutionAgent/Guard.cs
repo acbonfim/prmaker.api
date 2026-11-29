@@ -39,7 +39,9 @@ public static class ClaudeSettings
                          "Bash(gh pr merge:*)", "Bash(gh pr review:*)", "Bash(git push --force:*)", "Bash(git push -f:*)",
                          "Bash(git push --force-with-lease:*)", "Bash(rm -rf /:*)", "Bash(rm -rf ~:*)",
                          // 0092: senhas dos ambientes da validação — só o navegador da skill lê (nunca o Claude).
-                         "Read(~/.claude/solvace-env-credentials.json)", "Edit(~/.claude/solvace-env-credentials.json)"
+                         "Read(~/.claude/solvace-env-credentials.json)", "Edit(~/.claude/solvace-env-credentials.json)",
+                         // 0109: senhas dos bancos — só o sql-query da skill lê; quem grava é a pessoa (Meus acessos/terminal).
+                         "Read(~/.claude/sqlserver-credentials.json)", "Edit(~/.claude/sqlserver-credentials.json)"
                      }.Concat(specialist
                          ? ["Read(~/.claude/prmake-token.txt)", "Edit(~/.claude/prmake-token.txt)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr create:*)"]
                          : []))
@@ -86,7 +88,7 @@ public static class ClaudeSettings
             foreach (var a in new[] { "Read", "Grep", "Glob", "mcp__prmake" }) w.WriteStringValue(a);
             w.WriteEndArray();
             w.WriteStartArray("deny");
-            foreach (var d in new[] { "Read(~/.claude/prmake-token.txt)", "Read(~/.claude/solvace-env-credentials.json)" }) w.WriteStringValue(d);
+            foreach (var d in new[] { "Read(~/.claude/prmake-token.txt)", "Read(~/.claude/solvace-env-credentials.json)", "Read(~/.claude/sqlserver-credentials.json)" }) w.WriteStringValue(d);
             w.WriteEndArray();
             w.WriteEndObject();
             w.WriteEndObject();
@@ -255,6 +257,10 @@ public static partial class Guard
     [GeneratedRegex(@"solvace-env-credentials", RegexOptions.IgnoreCase)]
     private static partial Regex EnvCredentials();
 
+    /// <summary>0109: arquivo das senhas dos bancos — só o sql-query.sh da skill lê (a lista sem senha: db-credentials list).</summary>
+    [GeneratedRegex(@"sqlserver-credentials\.json", RegexOptions.IgnoreCase)]
+    private static partial Regex DbCredentials();
+
     /// <summary>Hook PreToolUse: lê o JSON do stdin; exit 2 + stderr bloqueia o comando e diz o motivo ao Claude.</summary>
     public static int Run()
     {
@@ -310,6 +316,8 @@ public static partial class Guard
             return "comando destrutivo";
         if (EnvCredentials().IsMatch(command))
             return "o arquivo de senhas dos ambientes só é lido pelo navegador da validação (env.sh) — nunca abra, copie ou mostre a senha";
+        if (DbCredentials().IsMatch(command))
+            return "o arquivo de senhas dos bancos só é lido pelo sql-query.sh — para saber o que está cadastrado use `prmake-skills.sh db-credentials list` (sem senha); quem cadastra é a pessoa em PRMake → Meus acessos";
         return null;
     }
 }

@@ -76,6 +76,35 @@ public class SkillsController(SkillsCatalog catalog, IConfiguration configuratio
     }
 
     /// <summary>
+    /// 0109: "Meus acessos" — ambientes (<c>ValidationEnvironments</c>) e servidores de banco conhecidos
+    /// (<c>DatabaseServers</c> + bancos dos ambientes + corporativo + referência da engenharia reversa) para a tela oferecer
+    /// numa lista (aceita valor livre). Sem segredo: as senhas ficam só na máquina de cada pessoa (o executor grava).
+    /// </summary>
+    [HttpGet("accesses")]
+    public async Task<ActionResult<object>> Accesses([FromServices] IPluginConfigurationResolver resolver, CancellationToken cancellationToken)
+    {
+        IDictionary<string, string>? values = null;
+        try
+        {
+            var skills = await resolver.GetEffectiveConfigurationAsync(SkillsConfigurationKeys.PluginName, cancellationToken);
+            values = string.IsNullOrWhiteSpace(skills?.Options) ? null : skills.Options.JsonToListOfDictionaries().FirstOrDefault();
+        }
+        catch (Exception e) when (e is InvalidOperationException or PersonalIntegrationRequiredException)
+        {
+            // sem a configuração: os padrões do código
+        }
+        string? V(string key) => values is not null && values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
+        var catalog = AccessCatalog.Build(V(SkillsConfigurationKeys.ValidationEnvironments), V(SkillsConfigurationKeys.DatabaseServers),
+            V(SkillsConfigurationKeys.ReverseEngineeringReferenceDatabase));
+        return Ok(new
+        {
+            environments = catalog.Environments.Select(e => new { key = e.Key, label = e.Label, url = e.Url, user = e.User, readOnly = e.ReadOnly, kind = e.Kind }),
+            databases = catalog.Databases.Select(d => new { alias = d.Alias, label = d.Label, hosts = d.Hosts, source = d.Source }),
+            plantAdminPattern = catalog.PlantAdminPattern
+        });
+    }
+
+    /// <summary>
     /// 0085: "Regras do PRMake" calculadas para o card — fluxo pela área, branch principal, nome de branch por destino
     /// (BranchSuffixByTarget: release-version → hotfix/77434-rv), PRs do fluxo por tipo de repositório, padrões e regras
     /// fixas. <c>Accept: text/markdown</c> (ou <c>?format=md</c>) devolve só o markdown; senão JSON com o markdown e os

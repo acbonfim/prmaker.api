@@ -53,3 +53,19 @@ tela (app.softhouse.app.br)          API (api.softhouse.app.br)                 
    `localToken` e confira com `RequireLocalTicket` (como o `github-token`).
 3. Front: `LocalExecutorService.call(purpose, method, action, body)` — pede/renova o token sozinho; `hello()` diz se o
    executor está aqui e se já conhece o propósito (`features`).
+
+### Propósito `credentials` (0109 — Meus acessos)
+
+Senhas de banco e de ambiente **só nesta máquina**, nos mesmos arquivos do terminal (`~/.claude/sqlserver-credentials.json`
+ou `SQLSERVER_CREDENTIALS`; `~/.claude/solvace-env-credentials.json` ou `PRMAKE_ENV_CREDENTIALS`), gravação atômica com 600.
+A senha só entra (da tela para o executor); nunca volta, nunca vai à API nem ao log.
+
+| Ação | O que faz |
+|---|---|
+| `GET list` | `{machine, databases: {file, exists, valid, mode, restricted, items: [{alias, hosts, user, hasPassword}]}, environments: {…, items: [{env, url, user, hasPassword, savedAt}]}, tools}` |
+| `POST databases/save` | `{alias, originalAlias?, hosts, user, password?}` — senha vazia/ausente mantém a atual; alias novo repetido → 409 |
+| `POST databases/remove` | `{alias}` |
+| `POST databases/test` | `sql-query.sh --host <alias> -d master --ping` → `{result: ok\|network\|auth\|missing\|unavailable\|error, message, detail?}` (detalhe sem a senha) |
+| `POST environments/save` | `{env?, url, user, originalEnv?, originalUser?, password?}` — usuário em minúsculas, `savedAt` quando a senha muda |
+| `POST environments/remove` | `{env, user}` |
+| `POST environments/test` | `env.sh login-check <env> <user> --url <url>` (perfil limpo) → `ok\|auth\|network\|down\|missing\|unavailable\|error` |
