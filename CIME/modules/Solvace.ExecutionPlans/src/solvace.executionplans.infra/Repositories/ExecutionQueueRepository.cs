@@ -27,7 +27,10 @@ public class ExecutionQueueRepository : IExecutionQueueRepository
     // 0080: as consultas "do card" são da pista principal (análise/correção) — o especialista tem as dele.
     private const string Specialist = ExecutionRequestKind.Specialist;
     /// <summary>0085: kinds fora da pista principal (especialista e itens de trabalho) — não contam no "um pedido ativo por card".</summary>
-    private static readonly string[] SideKinds = [ExecutionRequestKind.Specialist, ExecutionRequestKind.WorkItem, ExecutionRequestKind.WorkItemUndo, ExecutionRequestKind.BaseAsk];
+    private static readonly string[] SideKinds = [ExecutionRequestKind.Specialist, ExecutionRequestKind.WorkItem, ExecutionRequestKind.WorkItemUndo, ExecutionRequestKind.BaseAsk,
+        ExecutionRequestKind.AiGenerate];
+    /// <summary>0102/0111: pista das perguntas da Base e das ações de IA da tela.</summary>
+    private static readonly string[] BaseLaneKinds = [ExecutionRequestKind.BaseAsk, ExecutionRequestKind.AiGenerate];
     private static readonly string[] WorkItemKinds = [ExecutionRequestKind.WorkItem, ExecutionRequestKind.WorkItemUndo];
 
     public Task<ExecutionRequest?> GetActiveRequestForCardAsync(string cardNumber, CancellationToken cancellationToken) =>
@@ -125,7 +128,7 @@ public class ExecutionQueueRepository : IExecutionQueueRepository
 
     public async Task<Dictionary<Guid, int>> CountActiveBaseAsksByWorkerAsync(Guid ownerUserId, CancellationToken cancellationToken) =>
         (await _context.Requests.AsNoTracking()
-            .Where(r => r.OwnerUserId == ownerUserId && r.WorkerId != null && r.Kind == ExecutionRequestKind.BaseAsk && Busy.Contains(r.Status))
+            .Where(r => r.OwnerUserId == ownerUserId && r.WorkerId != null && BaseLaneKinds.Contains(r.Kind) && Busy.Contains(r.Status))
             .GroupBy(r => r.WorkerId!.Value)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToListAsync(cancellationToken))
@@ -138,6 +141,14 @@ public class ExecutionQueueRepository : IExecutionQueueRepository
 
     public Task<BaseQuestion?> GetBaseQuestionByRequestAsync(Guid requestId, CancellationToken cancellationToken) =>
         _context.BaseQuestions.FirstOrDefaultAsync(q => q.RequestId == requestId, cancellationToken);
+
+    public void AddAiGeneration(AiGeneration generation) => _context.AiGenerations.Add(generation);
+
+    public Task<AiGeneration?> GetAiGenerationAsync(Guid id, CancellationToken cancellationToken) =>
+        _context.AiGenerations.FirstOrDefaultAsync(g => g.Id == id, cancellationToken);
+
+    public Task<AiGeneration?> GetAiGenerationByRequestAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _context.AiGenerations.FirstOrDefaultAsync(g => g.RequestId == requestId, cancellationToken);
 
     public async Task<Dictionary<Guid, int>> CountActiveWorkItemsByWorkerAsync(Guid ownerUserId, CancellationToken cancellationToken) =>
         (await _context.Requests.AsNoTracking()

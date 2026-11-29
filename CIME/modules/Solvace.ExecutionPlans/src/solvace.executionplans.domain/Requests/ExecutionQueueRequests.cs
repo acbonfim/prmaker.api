@@ -116,6 +116,8 @@ public class FinishExecutionRequestRequest
     public RecordExecutionUsageRequest? SessionUsage { get; set; }
     /// <summary>0041: limite de uso da conta do Claude — o pedido espera até aqui sem gastar tentativa.</summary>
     public DateTimeOffset? RetryAt { get; set; }
+    /// <summary>0111: texto final do Claude (o <c>result</c> do stream-json) — a resposta da ação de IA da tela (pedido ai-generate).</summary>
+    public string? ResultText { get; set; }
 }
 
 public class UpdateExecutionUserSettingsRequest

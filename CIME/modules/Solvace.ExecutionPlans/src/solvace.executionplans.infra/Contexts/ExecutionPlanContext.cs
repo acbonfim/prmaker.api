@@ -53,6 +53,7 @@ public class ExecutionPlanContext : DbContext
     public DbSet<AwsRefresh> AwsRefreshes { get; set; }
     // 0102: perguntas da Base Solvace respondidas pelo executor.
     public DbSet<BaseQuestion> BaseQuestions { get; set; }
+    public DbSet<AiGeneration> AiGenerations { get; set; }
 
     /// <summary>0085: sequência global dos números de item e sub-tarefa (<c>#0000000</c>).</summary>
     public const string WorkItemNumberSequence = "work_item_number_seq";
@@ -386,6 +387,24 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.Answer).HasColumnType("text");
             entity.Property(e => e.Version).IsRowVersion();
             entity.Ignore(e => e.IsAnswered);
+            entity.HasIndex(e => e.Key).IsUnique();
+            entity.HasIndex(e => e.RequestId);
+            entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAt });
+        });
+
+        // 0111: ações de IA da tela geradas pelo executor (o andamento é o do pedido; o prompt sai no fim).
+        modelBuilder.Entity<AiGeneration>(entity =>
+        {
+            entity.ToTable("AiGenerations");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Key).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.OwnerName).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Action).IsRequired().HasMaxLength(AiGeneration.MaxActionLength);
+            entity.Property(e => e.Prompt).HasColumnType("text");
+            entity.Property(e => e.Result).HasColumnType("text");
+            entity.Property(e => e.Version).IsRowVersion();
+            entity.Ignore(e => e.HasResult);
             entity.HasIndex(e => e.Key).IsUnique();
             entity.HasIndex(e => e.RequestId);
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAt });

@@ -11,8 +11,9 @@ namespace solvace.ai.application.Services;
 /// Provider) e a configuração EFETIVA do plugin "{Provider} Plugin" — global, ou a do usuário
 /// quando o plugin é de uso pessoal (feature 0002: cada pessoa com a própria ApiKey). Sem a
 /// integração pessoal configurada → PersonalIntegrationRequiredException (403 no controller).
+/// 0111: é o caminho "provedor" — as ações de IA da tela passam antes pelo <see cref="RoutedAIService"/> (provedor ou executor).
 /// </summary>
-public class PluginAIService : IAIService
+public class PluginAIService : IProviderAIService
 {
     private const string AIConfigurationsPlugin = "AI Configurations";
 

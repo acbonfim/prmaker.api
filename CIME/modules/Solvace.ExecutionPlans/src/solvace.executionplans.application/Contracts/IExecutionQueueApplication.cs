@@ -81,6 +81,16 @@ public interface IExecutionQueueApplication
     Task<BaseQuestion?> GetBaseQuestionForRequestAsync(Guid requestId, CancellationToken cancellationToken);
     Task<bool> IsBaseAskActiveAsync(Guid requestId, CancellationToken cancellationToken);
 
+    // 0111: ações de IA da tela pelo executor (sempre na máquina de quem pediu — card 78723).
+    /// <summary>Executores de quem pediu: tem algum (não revogado)? algum online e ativo agora? (nome da máquina, motivo).</summary>
+    Task<AiExecutorAvailability> GetAiExecutorAvailabilityAsync(Guid userId, CancellationToken cancellationToken);
+    /// <summary>Enfileira a geração na máquina de quem pediu; sem executor online/ativo → <see cref="AiExecutorUnavailableException"/>.</summary>
+    Task<AiGenerationState> RequestAiGenerationAsync(ExecutionActor requester, string prompt, string? action, CancellationToken cancellationToken);
+    /// <summary>Estado leve (2 SQL, sem diagnóstico) — o servidor consulta enquanto a tela espera.</summary>
+    Task<AiGenerationState> GetAiGenerationAsync(Guid generationId, Guid userId, CancellationToken cancellationToken);
+    /// <summary>Desiste da geração (tempo esgotado ou a tela desistiu): cancela o pedido se ainda estiver ativo.</summary>
+    Task CancelAiGenerationAsync(Guid generationId, ExecutionActor actor, string reason, CancellationToken cancellationToken);
+
     // Configurações do usuário
     Task<ExecutionUserSettingsResponse> GetSettingsAsync(Guid userId, CancellationToken cancellationToken);
     Task<ExecutionUserSettingsResponse> UpdateSettingsAsync(Guid userId, UpdateExecutionUserSettingsRequest request, CancellationToken cancellationToken);

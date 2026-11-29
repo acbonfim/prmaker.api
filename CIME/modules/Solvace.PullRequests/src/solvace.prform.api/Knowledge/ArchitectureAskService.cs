@@ -35,7 +35,7 @@ public class ArchitectureAskAttachment
 /// 3) a IA escolhe, entre os candidatos, os trechos que respondem e explica por quê, com uma resposta curta.
 /// Sem IA configurada (plugin AI Configurations), devolve só a busca no conteúdo.
 /// </summary>
-public class ArchitectureAskService(IAIService ai, IArchitectureApplication architecture, ArchitectureChatService chat, IKnowledgeApplication knowledge,
+public class ArchitectureAskService(IProviderAIService ai, IArchitectureApplication architecture, ArchitectureChatService chat, IKnowledgeApplication knowledge,
     IReverseEngineeringApplication reverse, ILogger<ArchitectureAskService> logger)
 {
     private const int DeepBudget = 60_000;

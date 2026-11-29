@@ -46,6 +46,15 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
     /// commit/push, pasta neutra, modelo básico com pouco esforço; vagas próprias.
     /// </summary>
     public bool IsBaseAsk => claim.Request.Kind == "base-ask";
+    /// <summary>
+    /// 0111: ação de IA da tela (descrição do PR, Root Cause, resumos…) — o prompt vem pela entrada padrão, sem ferramentas nem
+    /// MCP, perfil sem hooks, pasta neutra; o texto final volta no fim do pedido. Mesma pista das perguntas da Base.
+    /// </summary>
+    public bool IsAiGenerate => claim.Request.Kind == "ai-generate";
+    /// <summary>0111: alguém espera o texto na tela (o PRMake desiste antes e cancela).</summary>
+    private static readonly TimeSpan AiGenerateTimeout = TimeSpan.FromMinutes(5);
+    /// <summary>0111: o texto devolvido não passa disso (o PRMake guarda até 400 mil caracteres).</summary>
+    private const int MaxResultChars = 400_000;
     /// <summary>0080: uma resposta do especialista não deveria passar disso.</summary>
     private static readonly TimeSpan SpecialistTimeout = TimeSpan.FromMinutes(20);
     /// <summary>0102: alguém está esperando a resposta na tela.</summary>
@@ -72,6 +81,20 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         "--setting-sources", "project", "--settings", settings,
         "--tools", deep ? "Read,Grep,Glob" : "Read", "--disable-slash-commands", "--system-prompt", BaseAskSystemPrompt
     ];
+    /// <summary>0111: prompt de sistema curto da ação de IA da tela (o pedido inteiro vem pela entrada padrão).</summary>
+    public const string AiGenerateSystemPrompt =
+        "Voce gera textos para o PRMake (descricao de PR, Root Cause, resumos, estimativas) no executor, sem ferramentas: siga " +
+        "exatamente as instrucoes do texto recebido e responda SO com o resultado pedido, no formato pedido, sem comentarios antes " +
+        "ou depois. Sem terminal: nao faca perguntas.";
+
+    /// <summary>0111: argumentos da ação de IA da tela — sem ferramentas (<c>--tools ""</c>), sem MCP e sem os settings da pessoa.</summary>
+    public static List<string> AiGenerateArgs(string settings) =>
+    [
+        "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk",
+        "--setting-sources", "project", "--settings", settings,
+        "--tools", "", "--disable-slash-commands", "--system-prompt", AiGenerateSystemPrompt, "--strict-mcp-config"
+    ];
+
     private string? _filesDir;
     public string Card => claim.Request.CardNumber;
     public int? Pid { get; private set; }
@@ -106,7 +129,8 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         _repos = RepoMap.Load()?.Repos ?? [];
         // 0099 (ajustes 2): pedido de épico (E…) roda na pasta neutra da Mesa, sem workspace/repositórios.
         // 0102: a pergunta da Base também roda na pasta neutra (não é card; lê a Base pelo MCP e, a fundo, os repositórios do mapa).
-        var desk = Paths.IsEpicKey(r.CardNumber) || IsBaseAsk;
+        // 0111: a ação de IA da tela também (não lê nada da máquina).
+        var desk = Paths.IsEpicKey(r.CardNumber) || IsBaseAsk || IsAiGenerate;
         if ((IsSpecialist || IsBaseAsk) && string.IsNullOrEmpty(claim.CaseToken))
         {
             await FinishAsync(new FinishRequest { Outcome = "failed", Retryable = false,
@@ -120,9 +144,12 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         var home = desk ? Paths.EnsureDeskRoot() : workspace;
         var cwd = resume && r.SessionCwd is { Length: > 0 } sc && Directory.Exists(sc) ? sc : home;
 
-        var args = new List<string> { "-p", resume ? claim.ResumePrompt : claim.FreshPrompt };
+        // 0111: o prompt da ação de IA vai pela entrada padrão (pode ter os diffs do PR — não cabe na linha de comando do Windows).
+        var args = IsAiGenerate ? new List<string> { "-p" } : new List<string> { "-p", resume ? claim.ResumePrompt : claim.FreshPrompt };
         args.AddRange(resume ? ["--resume", sessionId] : ["--session-id", sessionId]);
-        if (IsBaseAsk)
+        if (IsAiGenerate)
+            args.AddRange(AiGenerateArgs(ClaudeSettings.EnsureBaseAsk()));
+        else if (IsBaseAsk)
             args.AddRange(BaseAskArgs(IsBaseAskDeep, ClaudeSettings.EnsureBaseAsk()));
         else
             args.AddRange(["--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk",
@@ -138,12 +165,12 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         // 0099 (ajustes 2): no épico o workspace só entra se for de verdade (sem código na máquina ele cai na home, que
         // não é liberada); os repositórios do mapa entram como sempre (máquina de PO/gestor não tem mapa).
         // 1.9.1: a pergunta rápida da Base não lê código — sem workspace nem repositórios.
-        var addWorkspace = (!desk || !SamePath(workspace, Paths.Home)) && (!IsBaseAsk || IsBaseAskDeep);
+        var addWorkspace = (!desk || !SamePath(workspace, Paths.Home)) && (!IsBaseAsk || IsBaseAskDeep) && !IsAiGenerate;
         if (addWorkspace && !SamePath(cwd, workspace))
             args.AddRange(["--add-dir", workspace]);
         // 0048: repositórios do mapa fora do workspace (em dontAsk o Claude não lê fora das pastas liberadas).
         // 0110: + a pasta dos gerenciados (~/.prmake/repos): o repositório que o executor clonar no meio da sessão já é legível.
-        if (!IsBaseAsk || IsBaseAskDeep)
+        if ((!IsBaseAsk || IsBaseAskDeep) && !IsAiGenerate)
             foreach (var dir in RepoMap.ExtraDirs(workspace, [.. RepoMap.Folders(RepoMap.Load()), ManagedRepos.EnsureRoot()]))
                 args.AddRange(["--add-dir", dir]);
         // 0047: o PRMake escolhe o modelo pela fase do card (Opus na análise, Sonnet na correção); retomar a mesma sessão
@@ -191,8 +218,10 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         if (_filesDir is not null)
             psi.Environment["PRMAKE_FILES_DIR"] = _filesDir;
         // 1.9.1: as 5 ferramentas da Base já vêm carregadas (sem o turno do ToolSearch).
-        if (IsBaseAsk)
+        if (IsBaseAsk || IsAiGenerate)
             psi.Environment["ENABLE_TOOL_SEARCH"] = "false";
+        if (IsAiGenerate)
+            psi.StandardInputEncoding = new System.Text.UTF8Encoding(false);
 
         Log.Info($"card {r.CardNumber}: {(resume ? $"retomando a sessão {sessionId}" : $"sessão nova {sessionId}")} em {cwd} (pedido {r.Id}, tentativa {r.Attempts}/{r.MaxAttempts})");
 
@@ -207,7 +236,10 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
             return;
         }
         Pid = process.Id;
-        process.StandardInput.Close();
+        if (IsAiGenerate)
+            _ = WritePromptAsync(process, claim.FreshPrompt);
+        else
+            process.StandardInput.Close();
 
         try
         {
@@ -308,6 +340,33 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         await NotifyIfNeededAsync();
     }
 
+    /// <summary>0111: manda o prompt pela entrada padrão e fecha (em segundo plano: a saída já está sendo lida).</summary>
+    private async Task WritePromptAsync(Process process, string prompt)
+    {
+        try
+        {
+            await process.StandardInput.WriteAsync(prompt);
+            await process.StandardInput.FlushAsync();
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"card {Card}: não consegui mandar o prompt ao Claude ({e.Message})");
+        }
+        finally
+        {
+            try { process.StandardInput.Close(); } catch { /* processo já saiu */ }
+        }
+    }
+
+    /// <summary>0111: o texto final do Claude (o <c>result</c> do stream-json), cortado no teto.</summary>
+    public static string? ResultText(JsonElement? result)
+    {
+        if (result is not { } res || !res.TryGetProperty("result", out var r) || r.ValueKind != JsonValueKind.String) return null;
+        var text = r.GetString();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        return text.Length <= MaxResultChars ? text : text[..MaxResultChars];
+    }
+
     private FinishRequest Outcome(Process process)
     {
         var code = SafeExitCode(process);
@@ -360,6 +419,14 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
 
         var subtype = _result?.TryGetProperty("subtype", out var st) == true ? st.GetString() : null;
         var isError = _result?.TryGetProperty("is_error", out var ie) == true && ie.ValueKind == JsonValueKind.True;
+        if (_result is not null && !isError && subtype == "success" && IsAiGenerate)
+        {
+            // 0111: o texto é a resposta da ação de IA; sem texto, falha (a tela mostra o motivo).
+            finish.ResultText = ResultText(_result);
+            return finish.ResultText is null
+                ? With(finish, "failed", null, "O Claude Code terminou sem devolver o texto", false)
+                : With(finish, "done", "Texto gerado", null, false);
+        }
         if (_result is not null && !isError && subtype == "success")
             // 0044: sem o custo no texto — o Claude Code informa o acumulado da sessão; o do pedido aparece à parte na tela.
             return With(finish, "done", $"A sessão encerrou a vez ({finish.Turns ?? 0} turnos)", null, false);
@@ -541,6 +608,7 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         {
             var configured = TimeSpan.FromMinutes(Math.Max(5, config.TimeoutMinutes));
             if (IsBaseAsk && configured > BaseAskTimeout) return BaseAskTimeout;
+            if (IsAiGenerate && configured > AiGenerateTimeout) return AiGenerateTimeout;
             return IsSpecialist && configured > SpecialistTimeout ? SpecialistTimeout : configured;
         }
     }

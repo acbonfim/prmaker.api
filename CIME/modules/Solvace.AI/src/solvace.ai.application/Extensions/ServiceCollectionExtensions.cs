@@ -20,7 +20,10 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
         // Resolvido por chamada (não no DI): usa a configuração efetiva do plugin do provedor,
         // inclusive a ApiKey pessoal do usuário (feature 0002/0003).
-        services.AddScoped<IAIService, PluginAIService>();
+        services.AddScoped<IProviderAIService, PluginAIService>();
+        // 0111: as ações de IA da tela vão ao provedor (chave de API) ou ao executor de quem pediu (IAIExecutorRunner, do host).
+        services.AddScoped<AIRunnerResolver>();
+        services.AddScoped<IAIService, RoutedAIService>();
 
         return services;
     }

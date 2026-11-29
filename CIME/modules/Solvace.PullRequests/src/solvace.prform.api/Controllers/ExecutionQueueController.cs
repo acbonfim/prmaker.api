@@ -145,6 +145,13 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
                 claim.Model = await ModelForAsync(claim.Request.Deep ? DeepSpecialistPhase : ExecutionQueueApplication.SpecialistPhase, settings, logger, ct);
                 return Ok(claim);
             }
+            if (claim.Request.Kind == ExecutionRequestKind.AiGenerate)
+            {
+                // 0111: ação de IA da tela — sem token nem MCP (o texto volta no fim do pedido), modelo básico com pouco esforço.
+                (claim.Model, claim.Effort) = await ExecutorModelAsync(solvace.prform.Skills.SkillsConfigurationKeys.AiExecutorModel,
+                    solvace.prform.Skills.SkillsConfigurationKeys.AiExecutorEffort, "sonnet", "low", settings, logger, ct);
+                return Ok(claim);
+            }
             if (claim.Request.Kind == ExecutionRequestKind.BaseAsk)
             {
                 // 0102: pergunta da Base Solvace — token só das ferramentas da Base, modelo básico com pouco esforço.
@@ -160,22 +167,26 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
     public static readonly IReadOnlySet<string> Efforts = new HashSet<string>(StringComparer.Ordinal) { "low", "medium", "high", "xhigh", "max" };
 
     /// <summary>0102: modelo e esforço das perguntas da Base pelo executor ("Skills Configurations"; padrão sonnet, low / a fundo medium).</summary>
-    private static async Task<(string? Model, string? Effort)> BaseAskModelAsync(bool deep,
+    private static Task<(string? Model, string? Effort)> BaseAskModelAsync(bool deep,
+        solvace.prform.application.UserIntegrations.IPluginConfigurationResolver settings, ILogger logger, CancellationToken ct) =>
+        ExecutorModelAsync(solvace.prform.Skills.SkillsConfigurationKeys.BaseAskExecutorModel,
+            deep ? solvace.prform.Skills.SkillsConfigurationKeys.BaseAskExecutorDeepEffort : solvace.prform.Skills.SkillsConfigurationKeys.BaseAskExecutorEffort,
+            "sonnet", deep ? "medium" : "low", settings, logger, ct);
+
+    /// <summary>0102/0111: modelo e esforço de um pedido rápido do executor pela "Skills Configurations" (chaves e padrões do pedido).</summary>
+    public static async Task<(string? Model, string? Effort)> ExecutorModelAsync(string modelKey, string effortKey, string defaultModel, string defaultEffort,
         solvace.prform.application.UserIntegrations.IPluginConfigurationResolver settings, ILogger logger, CancellationToken ct)
     {
-        string model = "sonnet", effort = deep ? "medium" : "low";
+        string model = defaultModel, effort = defaultEffort;
         try
         {
             var config = await settings.GetEffectiveConfigurationAsync(solvace.prform.Skills.SkillsConfigurationKeys.PluginName, ct);
-            model = solvace.prform.domain.Extensions.PluginConfigurationExtensions
-                .GetConfigurationValueOrDefault(config, solvace.prform.Skills.SkillsConfigurationKeys.BaseAskExecutorModel, model).Trim();
-            effort = solvace.prform.domain.Extensions.PluginConfigurationExtensions
-                .GetConfigurationValueOrDefault(config, deep ? solvace.prform.Skills.SkillsConfigurationKeys.BaseAskExecutorDeepEffort
-                    : solvace.prform.Skills.SkillsConfigurationKeys.BaseAskExecutorEffort, effort).Trim().ToLowerInvariant();
+            model = solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config, modelKey, model).Trim();
+            effort = solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config, effortKey, effort).Trim().ToLowerInvariant();
         }
         catch (Exception e) when (e is InvalidOperationException or solvace.prform.application.UserIntegrations.PersonalIntegrationRequiredException)
         {
-            logger.LogWarning(e, "Sem a configuração do modelo das perguntas da Base — vão os padrões (sonnet, {Effort})", effort);
+            logger.LogWarning(e, "Sem a configuração do modelo ({Key}) — vão os padrões ({Model}, {Effort})", modelKey, model, effort);
         }
         var validModel = model.Length is > 0 and <= 100 && model.All(c => char.IsLetterOrDigit(c) || c is '-' or '.' or '_' or '[' or ']') ? model : null;
         return (validModel, Efforts.Contains(effort) ? effort : null);

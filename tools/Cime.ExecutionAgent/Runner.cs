@@ -88,8 +88,8 @@ public sealed class Runner(AgentConfig config)
             // dos itens de trabalho (vagas próprias, padrão 2). O PRMake só entrega o que cabe em alguma pista livre.
             var specialists = _jobs.Values.Count(j => j.Job.IsSpecialist);
             var workItems = _jobs.Values.Count(j => j.Job.IsWorkItem);
-            // 0102: perguntas da Base Solvace — vagas próprias (alguém espera na tela).
-            var baseAsks = _jobs.Values.Count(j => j.Job.IsBaseAsk);
+            // 0102: perguntas da Base Solvace — vagas próprias (alguém espera na tela). 0111: e as ações de IA da tela.
+            var baseAsks = _jobs.Values.Count(j => j.Job.IsBaseAsk || j.Job.IsAiGenerate);
             var mainFull = _jobs.Count - specialists - workItems - baseAsks >= Math.Max(1, _state.MaxConcurrency);
             var workItemsFull = workItems >= Math.Max(1, _state.WorkItemSlots);
             if (_state.Status != "active" || (mainFull && specialists >= SpecialistSlots && workItemsFull && baseAsks >= BaseAskSlots))

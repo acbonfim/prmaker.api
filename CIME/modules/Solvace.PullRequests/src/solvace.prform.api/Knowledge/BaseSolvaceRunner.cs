@@ -20,16 +20,24 @@ public static class BaseSolvaceRunner
             _ => Provider
         };
 
-    public static async Task<string> ResolveAsync(IPluginConfigurationResolver settings, CancellationToken ct)
+    public static async Task<string> ResolveAsync(IPluginConfigurationResolver settings, CancellationToken ct,
+        solvace.ai.application.Services.AIRunnerResolver? ai = null)
     {
+        var chosen = Provider;
         try
         {
             var config = await settings.GetEffectiveConfigurationAsync(solvace.azure.domain.Options.AIConfigurationKeys.PluginName, ct);
-            return Normalize(solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config, Key, Provider));
+            chosen = Normalize(solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config, Key, Provider));
         }
         catch (Exception e) when (e is InvalidOperationException or PersonalIntegrationRequiredException)
         {
-            return Provider;
+            chosen = Provider;
         }
+        if (chosen == Executor || ai is null)
+            return chosen;
+        // 0111: sem chave de provedor e com a IA da tela pelo executor, o Pergunte também vai ao executor (pelo provedor não
+        // funcionaria); quem tem a chave e escolheu o provedor continua nele.
+        var decision = await ai.ResolveAsync(ct);
+        return decision.IsExecutor && !decision.HasProviderKey ? Executor : chosen;
     }
 }

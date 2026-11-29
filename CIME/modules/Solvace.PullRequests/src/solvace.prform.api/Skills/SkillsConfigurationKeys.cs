@@ -94,6 +94,12 @@ public static class SkillsConfigurationKeys
     public const string BaseAskExecutorEffort = "BaseAskExecutorEffort";
     /// <summary>0102: esforço no "Analisar a fundo" pelo executor (padrão medium).</summary>
     public const string BaseAskExecutorDeepEffort = "BaseAskExecutorDeepEffort";
+    /// <summary>0111: modelo do Claude Code nas ações de IA da tela pelo executor (padrão sonnet).</summary>
+    public const string AiExecutorModel = "AiExecutorModel";
+    /// <summary>0111: esforço (<c>--effort</c>) nas ações de IA da tela pelo executor (padrão low).</summary>
+    public const string AiExecutorEffort = "AiExecutorEffort";
+    /// <summary>0111: quanto a tela espera o texto do executor, em segundos (padrão 180; 30 a 280 — o Cloud Run corta em 300).</summary>
+    public const string AiExecutorTimeoutSeconds = "AiExecutorTimeoutSeconds";
     /// <summary>0085: etapas padrão do plano de análise de User Story (analisar-us; mesmo formato de AnalysisDefaultSteps).</summary>
     public const string UsAnalysisDefaultSteps = "UsAnalysisDefaultSteps";
     /// <summary>0085: sufixo da branch de trabalho por destino (JSON: {"release-version": "-rv", ...}) — hotfix/77434-rv.</summary>

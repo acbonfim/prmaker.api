@@ -27,7 +27,7 @@ public class LearnFromCardRequest
 /// e a IA propõe os aprendizados para a Base Solvace. Nada é gravado: a pessoa revisa e envia para a fila de sugestões.
 /// </summary>
 public partial class ArchitectureLearnService(
-    IAIService ai, IArchitectureApplication architecture, ArchitectureChatService chat, IAzureService azure,
+    IProviderAIService ai, IArchitectureApplication architecture, ArchitectureChatService chat, IAzureService azure,
     IPullRequestApplication pullRequests, ITimelineApplication timeline, IExecutionPlanApplication plans,
     ILogger<ArchitectureLearnService> logger)
 {

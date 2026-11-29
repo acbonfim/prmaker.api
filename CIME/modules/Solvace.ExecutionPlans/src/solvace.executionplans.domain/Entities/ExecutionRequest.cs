@@ -43,7 +43,14 @@ public static class ExecutionRequestKind
     /// </summary>
     public const string BaseAsk = "base-ask";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Analyze, Resume, Specialist, WorkItem, WorkItemUndo, BaseAsk };
+    /// <summary>
+    /// 0111: ação de IA da tela (descrição do PR, Root Cause, resumos, assistente…) gerada pelo Claude Code da máquina de quem
+    /// pediu, sem chave de API — pista das perguntas da Base (alguém espera na tela), card = chave da geração
+    /// (<see cref="AiGeneration.Key"/>). O texto volta no fim do pedido (<c>resultText</c>).
+    /// </summary>
+    public const string AiGenerate = "ai-generate";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Analyze, Resume, Specialist, WorkItem, WorkItemUndo, BaseAsk, AiGenerate };
 
     /// <summary>0085: pedido de item de trabalho (executar ou desfazer).</summary>
     public static bool IsWorkItem(string? kind) => kind is WorkItem or WorkItemUndo;
@@ -56,13 +63,13 @@ public static class ExecutionLane
     public const string Specialist = "specialist";
     /// <summary>0085: itens de trabalho (executar/desfazer) — vagas próprias por máquina, um pedido ativo por item.</summary>
     public const string WorkItem = "work-item";
-    /// <summary>0102: perguntas da Base Solvace — vagas próprias por máquina (alguém está esperando na tela).</summary>
+    /// <summary>0102: perguntas da Base Solvace — vagas próprias por máquina (alguém está esperando na tela). 0111: e as ações de IA da tela.</summary>
     public const string Base = "base";
 
     public static string Of(string kind) => kind switch
     {
         ExecutionRequestKind.Specialist => Specialist,
-        ExecutionRequestKind.BaseAsk => Base,
+        ExecutionRequestKind.BaseAsk or ExecutionRequestKind.AiGenerate => Base,
         _ => ExecutionRequestKind.IsWorkItem(kind) ? WorkItem : Main
     };
 }
@@ -88,6 +95,8 @@ public static class ExecutionRequestSource
     public const string Delivery = "delivery";
     /// <summary>0102: pergunta na Base Solvace (Pergunte) com o executor escolhido em "Minhas integrações".</summary>
     public const string Base = "base";
+    /// <summary>0111: ação de IA da tela pelo executor (AI Configurations → "IA da tela" = executor, ou sem chave de provedor).</summary>
+    public const string Ai = "ai";
 }
 
 /// <summary>
