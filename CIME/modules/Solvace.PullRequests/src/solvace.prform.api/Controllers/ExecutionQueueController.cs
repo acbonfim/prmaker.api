@@ -394,6 +394,72 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
     public Task<ActionResult<ExecutionUserSettingsResponse>> UpdateSettings([FromBody] UpdateExecutionUserSettingsRequest request, CancellationToken ct) =>
         Run<ExecutionUserSettingsResponse>(async () => Ok(await queue.UpdateSettingsAsync(RequireUserId(), request, ct)));
 
+    /// <summary>
+    /// 0108: token curto (5 min) do canal local tela ↔ executor para UM propósito (ex.: <c>github</c>). Só a api-key da
+    /// pessoa pede (nunca a credencial de um executor); o executor desta máquina confere em <c>local-token/verify</c>.
+    /// </summary>
+    [HttpPost("local-token")]
+    public Task<ActionResult<LocalTokenResponse>> IssueLocalToken([FromBody] LocalTokenRequest request, [FromServices] LocalChannelTokens tokens) =>
+        Run<LocalTokenResponse>(() =>
+        {
+            if (ExecutorClaims.WorkerIdOf(User) is not null)
+                throw new ExecutionForbiddenException("O token local é pedido pela tela, com a api-key da pessoa — não pela credencial do executor.");
+            var user = RequireUserId();
+            if (!LocalChannelTokens.IsValidPurpose(request.Purpose))
+                throw new DomainException("Propósito inválido (letras minúsculas, números e hífen).");
+            var (token, expires) = tokens.Issue(user, request.Purpose!);
+            return Task.FromResult<ActionResult>(Ok(new LocalTokenResponse { Token = token, Purpose = request.Purpose!, ExpiresAt = expires }));
+        });
+
+    /// <summary>
+    /// 0108: o executor confere o token que a tela mandou para ele — vale só se for do DONO deste executor (78723) e do
+    /// propósito pedido. 403 = recusado (o executor não atende a tela).
+    /// </summary>
+    [HttpPost("local-token/verify")]
+    public Task<ActionResult<LocalTokenVerifyResponse>> VerifyLocalToken([FromBody] LocalTokenVerifyRequest request, [FromServices] LocalChannelTokens tokens) =>
+        Run<LocalTokenVerifyResponse>(() =>
+        {
+            RequireWorkerId();
+            var ticket = RequireLocalTicket(tokens, request.Token, request.Purpose);
+            return Task.FromResult<ActionResult>(Ok(new LocalTokenVerifyResponse
+            {
+                Valid = true, Purpose = ticket.P, ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(ticket.E)
+            }));
+        });
+
+    /// <summary>
+    /// 0108 (caminho B): o executor entrega o token do gh desta máquina direto à API (nunca pelo navegador), junto com o
+    /// token local de quem pediu na tela. A API confere no GitHub (GET /user) e grava na integração pessoal do dono.
+    /// </summary>
+    [HttpPost("github-token")]
+    public Task<ActionResult<solvace.github.domain.Responses.GitHubConnectionResponse>> GitHubToken([FromBody] ExecutorGitHubTokenRequest request,
+        [FromServices] LocalChannelTokens tokens, [FromServices] solvace.github.application.Connection.IGitHubConnectionService connections,
+        CancellationToken ct) =>
+        Run<solvace.github.domain.Responses.GitHubConnectionResponse>(async () =>
+        {
+            RequireWorkerId();
+            RequireLocalTicket(tokens, request.LocalToken, "github");
+            try
+            {
+                return Ok(await connections.ConnectWithTokenAsync(RequireUserId(), request.Token ?? string.Empty,
+                    solvace.github.application.Connection.GitHubMethods.Gh, ct));
+            }
+            catch (solvace.prform.domain.Entities.DomainException e)
+            {
+                return BadRequest(new { error = e.Message });
+            }
+        });
+
+    private LocalChannelTokens.LocalTicket RequireLocalTicket(LocalChannelTokens tokens, string? token, string? purpose)
+    {
+        var ticket = tokens.Validate(token, purpose)
+                     ?? throw new ExecutionForbiddenException("Token local inválido ou vencido — reabra a tela do PRMake e tente de novo.");
+        // A credencial do executor carrega o ExternalId do dono: o token tem de ser da mesma pessoa.
+        if (ticket.U != RequireUserId())
+            throw new ExecutionForbiddenException("Este executor é de outra pessoa: ele só atende a tela do próprio dono.");
+        return ticket;
+    }
+
     /// <summary>Versão publicada do executor e os sistemas disponíveis.</summary>
     [HttpGet("agent")]
     public ActionResult<object> Agent() => Ok(new { version = agents.LatestVersion, rids = agents.Available() });
@@ -408,4 +474,37 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
         Response.Headers["X-Agent-Version"] = agents.LatestVersion ?? string.Empty;
         return PhysicalFile(path, "application/octet-stream", Path.GetFileName(path));
     }
+}
+
+/// <summary>0108: pedido do token do canal local.</summary>
+public sealed class LocalTokenRequest
+{
+    public string? Purpose { get; set; }
+}
+
+public sealed class LocalTokenResponse
+{
+    public string Token { get; set; } = string.Empty;
+    public string Purpose { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
+public sealed class LocalTokenVerifyRequest
+{
+    public string? Token { get; set; }
+    public string? Purpose { get; set; }
+}
+
+public sealed class LocalTokenVerifyResponse
+{
+    public bool Valid { get; set; }
+    public string Purpose { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
+/// <summary>0108: token do gh entregue pelo executor (+ o token local de quem pediu na tela).</summary>
+public sealed class ExecutorGitHubTokenRequest
+{
+    public string? Token { get; set; }
+    public string? LocalToken { get; set; }
 }

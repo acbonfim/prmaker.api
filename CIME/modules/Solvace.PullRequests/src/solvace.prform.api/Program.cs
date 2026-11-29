@@ -46,6 +46,7 @@ builder.Services.AddScoped<solvace.executionplans.application.Contracts.IWorkDel
 builder.Services.AddScoped<solvace.prform.Execution.WorkDeliverableHooks>();
 // Fila de execução e executores (0039): credencial do executor, binários publicados e a regra automática (WIQL).
 builder.Services.AddSingleton<solvace.prform.Execution.ExecutorTokenIssuer>();
+builder.Services.AddSingleton<solvace.prform.Execution.LocalChannelTokens>(); // 0108: canal local tela ↔ executor (TimeProvider: AddGitHubModule)
 builder.Services.AddSingleton<solvace.prform.Execution.CaseTokenIssuer>();  // 0080: token do Especialista do caso
 builder.Services.AddSingleton<solvace.prform.Execution.BaseAskTokenIssuer>();  // 0102: token da pergunta da Base pelo executor
 builder.Services.AddSingleton<solvace.prform.Execution.ExecutionAgentCatalog>();

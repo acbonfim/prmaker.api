@@ -1,11 +1,15 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using solvace.github.application.Contract;
+using solvace.github.application.Connection;
 using solvace.github.application.Services;
 using solvace.github.domain.Responses;
+using solvace.prform.application.UserIntegrations;
+using solvace.prform.domain.Entities;
 using solvace.prform.Skills;
 
 namespace solvace.prform.Controllers;
@@ -136,4 +140,88 @@ public class GitHubController : ControllerBase
 
         return Ok(BranchSearch.Rank(branches, search, limit, bases, cardBranch, number));
     }
+    // ── 0108: conectar o GitHub (A: app OAuth pela web; B: gh do executor em ExecutionWorker/github-token; C: token colado) ──
+
+    /// <summary>"Conectar com GitHub" está ligado? (Client ID no plugin + client secret no ambiente + GitHub pessoal.)</summary>
+    [HttpGet("oauth/status")]
+    [Authorize]
+    public async Task<ActionResult<GitHubOAuthStatusResponse>> OAuthStatus([FromServices] IGitHubConnectionService connections, CancellationToken cancellationToken) =>
+        Ok(await connections.GetOAuthStatusAsync(cancellationToken));
+
+    /// <summary>URL de autorização no GitHub com <c>state</c> assinado (usuário, 10 min, nonce, caminho de volta no front).</summary>
+    [HttpGet("oauth/start")]
+    [Authorize]
+    public Task<IActionResult> OAuthStart([FromQuery] string? returnPath, [FromServices] IGitHubConnectionService connections,
+        [FromServices] IPluginConfigurationResolver resolver, CancellationToken cancellationToken) =>
+        ForUser(resolver, async user => Ok(await connections.StartOAuthAsync(user, returnPath, cancellationToken)));
+
+    /// <summary>
+    /// Callback do app OAuth (anônimo): confere o <c>state</c> e devolve a pessoa ao front com o código — quem conclui é
+    /// o front, com a api-key de quem está logado (<c>oauth/complete</c>). O client secret nunca sai do servidor.
+    /// </summary>
+    [HttpGet("oauth/callback")]
+    [AllowAnonymous]
+    public IActionResult OAuthCallback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error,
+        [FromServices] IGitHubConnectionService connections)
+    {
+        var target = connections.CallbackRedirect(code, state, error);
+        if (!Uri.TryCreate(target, UriKind.Absolute, out _))
+            return Content("<p>PRMake: o retorno do GitHub não está configurado neste servidor (GitHub:OAuth:FrontUrl). Volte ao PRMake e use outro caminho.</p>",
+                "text/html; charset=utf-8");
+        return Redirect(target);
+    }
+
+    /// <summary>Conclui o OAuth: confere que o <c>state</c> é de quem está logado, troca o código pelo token e grava.</summary>
+    [HttpPost("oauth/complete")]
+    [Authorize]
+    public Task<IActionResult> OAuthComplete([FromBody] GitHubOAuthCompleteRequest request, [FromServices] IGitHubConnectionService connections,
+        [FromServices] IPluginConfigurationResolver resolver, CancellationToken cancellationToken) =>
+        ForUser(resolver, async user => Ok(await connections.CompleteOAuthAsync(user, request.Code ?? string.Empty, request.State ?? string.Empty, cancellationToken)));
+
+    /// <summary>Confere o token atual (login + acesso à organização) e registra — também para quem colou o token.</summary>
+    [HttpPost("connection/check")]
+    [Authorize]
+    public Task<IActionResult> CheckConnection([FromServices] IGitHubConnectionService connections, [FromServices] IPluginConfigurationResolver resolver,
+        CancellationToken cancellationToken) =>
+        ForUser(resolver, async user => Ok(await connections.CheckAsync(user, cancellationToken)));
+
+    /// <summary>Desconecta: revoga a autorização do app OAuth no GitHub (só no caminho A) e limpa o token da integração.</summary>
+    [HttpDelete("connection")]
+    [Authorize]
+    public Task<IActionResult> Disconnect([FromServices] IGitHubConnectionService connections, [FromServices] IPluginConfigurationResolver resolver,
+        CancellationToken cancellationToken) =>
+        ForUser(resolver, async user =>
+        {
+            await connections.DisconnectAsync(user, cancellationToken);
+            return NoContent();
+        });
+
+    private async Task<IActionResult> ForUser(IPluginConfigurationResolver resolver, Func<Guid, Task<IActionResult>> action)
+    {
+        if (resolver.CurrentUserExternalId is not { } user)
+            return Unauthorized(new { error = "Usuário não identificado" });
+        try
+        {
+            return await action(user);
+        }
+        catch (DomainException e)
+        {
+            return BadRequest(new { error = e.Message });
+        }
+        catch (TimeoutException e)
+        {
+            return Conflict(new { error = e.Message });
+        }
+        catch (InvalidOperationException e)
+        {
+            // Chave de criptografia das integrações ausente no servidor: nada é gravado.
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = e.Message });
+        }
+    }
+}
+
+public sealed class GitHubOAuthCompleteRequest
+{
+    public string? Code { get; set; }
+    public string? State { get; set; }
 }

@@ -14,6 +14,34 @@ public class UserIntegrationResponse
 
     public List<UserIntegrationFieldResponse> Fields { get; set; } = new();
     public DateTimeOffset? UpdatedAt { get; set; }
+
+    /// <summary>0108: como o segredo foi obtido (ex.: GitHub pelo OAuth, pelo gh desta máquina ou token colado); null = sem registro.</summary>
+    public UserIntegrationConnectionResponse? Connection { get; set; }
+}
+
+/// <summary>0108: resumo não sensível da conexão de uma integração pessoal (nada de token aqui).</summary>
+public class UserIntegrationConnectionResponse
+{
+    /// <summary><c>oauth</c> (GitHub pela web) | <c>gh</c> (GitHub desta máquina, pelo executor) | <c>token</c> (colado).</summary>
+    public string Method { get; set; } = "token";
+
+    /// <summary>Conta no serviço (ex.: login do GitHub).</summary>
+    public string? Account { get; set; }
+
+    /// <summary><c>ok</c> | <c>reconnect</c> (a renovação falhou de vez: conecte de novo).</summary>
+    public string Status { get; set; } = "ok";
+
+    /// <summary>Validade do token atual (OAuth com tokens que expiram); null = não expira.</summary>
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    /// <summary>O servidor renova sozinho (tem refresh token).</summary>
+    public bool Renewable { get; set; }
+
+    /// <summary>Acesso à organização configurada: <c>ok</c> | <c>restricted</c> (app não aprovado) | <c>sso</c> | <c>none</c> | <c>unknown</c>.</summary>
+    public string? Access { get; set; }
+    public string? AccessMessage { get; set; }
+    public string? Organization { get; set; }
+    public DateTimeOffset? CheckedAt { get; set; }
 }
 
 public class UserIntegrationFieldResponse

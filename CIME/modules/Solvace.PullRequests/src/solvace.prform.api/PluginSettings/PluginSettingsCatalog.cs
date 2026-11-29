@@ -696,6 +696,11 @@ public static class PluginSettingsCatalog
             Label = "Token do GitHub", Help = "GitHub → Settings → Developer settings → Tokens (classic), escopo repo; autorize o SSO da organização. Em uso pessoal, cada pessoa usa o seu." },
         new() { Section = "integracoes", Group = "github", Plugin = GitHub, Key = "ApiBaseUrl", Type = SettingTypes.Text, ReadBy = Api, Advanced = true,
             Label = "Endereço da API", Help = "Só para GitHub Enterprise. Vazio = https://api.github.com/." },
+        new() { Section = "integracoes", Group = "github", Plugin = GitHub, Key = "OAuthClientId", Type = SettingTypes.Text, ReadBy = Api, Advanced = true,
+            Label = "Client ID do app OAuth", Help = "\"Conectar com GitHub\" em Minhas integrações (0108). O client secret fica só no servidor (GitHub:OAuth:ClientSecret, Secret Manager); sem ele o botão não aparece.",
+            Default = "Ov23licNOQeVrVu0uITc" },
+        new() { Section = "integracoes", Group = "github", Plugin = GitHub, Key = "OAuthScopes", Type = SettingTypes.Text, ReadBy = Api, Advanced = true,
+            Label = "Escopos do app OAuth", Help = "Pedidos ao conectar com GitHub, separados por espaço.", Default = "repo read:org" },
         new() { Section = "integracoes", Group = "github", Plugin = GitHub, Key = "Branch", Type = SettingTypes.Text, ReadBy = [], Obsolete = true,
             Label = "Branch (obsoleta)", Help = "Não é lida pelo código. Pode remover." },
 

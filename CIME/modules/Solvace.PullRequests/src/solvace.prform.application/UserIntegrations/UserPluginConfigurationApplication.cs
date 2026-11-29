@@ -43,6 +43,78 @@ public interface IUserPluginConfigurationApplication
     /// UseGlobalDefault — feature 0011).
     /// </summary>
     Dictionary<string, string> BuildEffectiveValues(Plugin plugin, IReadOnlyDictionary<string, string> userValues);
+
+    /// <summary>
+    /// 0108: grava valores vindos do servidor (ex.: a conexão do GitHub pelo OAuth ou pelo gh do executor) — campos do
+    /// usuário do modelo e chaves internas <see cref="UserIntegrationInternalKeys.Prefix"/> (fora do formulário). null
+    /// remove a chave; sensíveis vão criptografados. <paramref name="replaceInternal"/> apaga as internas antes.
+    /// </summary>
+    Task SetSystemValuesAsync(Guid userExternalId, int pluginId, IReadOnlyDictionary<string, string?> values, bool replaceInternal,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 0108: roda <paramref name="action"/> com um lock por usuário e assunto válido em todas as instâncias (advisory lock
+    /// de sessão do PostgreSQL, espera com prazo) — ex.: uma renovação do token do GitHub por vez por usuário.
+    /// </summary>
+    Task<T> WithUserLockAsync<T>(Guid userExternalId, string scope, Func<Task<T>> action, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// 0108: chaves internas de uma integração pessoal — gravadas pelo servidor junto com os valores do usuário, nunca pelo
+/// formulário, e fora do modelo do plugin (não contam para "configurado" nem viram campo). Ex.: como o token do GitHub foi
+/// obtido (<c>oauth</c> | <c>gh</c> | <c>token</c>), o login, a validade e o refresh token (sensível, criptografado).
+/// Salvar pelo formulário um campo sensível novo (ou apagá-lo) descarta todas: elas descreviam o segredo anterior.
+/// </summary>
+public static class UserIntegrationInternalKeys
+{
+    public const string Prefix = "__";
+    public const string Method = "__method";
+    public const string Account = "__account";
+    public const string Status = "__status";
+    public const string ExpiresAt = "__expiresAt";
+    public const string RefreshToken = "__refreshToken";
+    public const string RefreshExpiresAt = "__refreshExpiresAt";
+    public const string Access = "__access";
+    public const string AccessMessage = "__accessMessage";
+    public const string Organization = "__organization";
+    public const string CheckedAt = "__checkedAt";
+
+    public static bool IsInternal(string key) => key.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Valores a gravar ao salvar pelo formulário: as chaves internas guardadas continuam, salvo quando o pedido troca ou
+    /// apaga um campo sensível (<paramref name="sensitiveChanged"/>).
+    /// </summary>
+    public static void Preserve(IReadOnlyDictionary<string, string> stored, IDictionary<string, string> result, bool sensitiveChanged)
+    {
+        if (sensitiveChanged)
+            return;
+        foreach (var (k, v) in stored)
+            if (IsInternal(k) && !string.IsNullOrEmpty(v))
+                result[k] = v;
+    }
+
+    /// <summary>Resumo não sensível da conexão para a tela (null = integração sem chaves internas, ex.: token colado antes da 0108).</summary>
+    public static UserIntegrationConnectionResponse? ToConnection(IReadOnlyDictionary<string, string> values)
+    {
+        string? V(string k) => values.TryGetValue(k, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
+        DateTimeOffset? D(string k) => DateTimeOffset.TryParse(V(k), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+        if (V(Method) is not { } method)
+            return null;
+        return new UserIntegrationConnectionResponse
+        {
+            Method = method,
+            Account = V(Account),
+            Status = V(Status) ?? "ok",
+            ExpiresAt = D(ExpiresAt),
+            Renewable = V(RefreshToken) is not null,
+            Access = V(Access),
+            AccessMessage = V(AccessMessage),
+            Organization = V(Organization),
+            CheckedAt = D(CheckedAt)
+        };
+    }
 }
 
 /// <summary>
@@ -155,6 +227,10 @@ public class UserPluginConfigurationApplication : IUserPluginConfigurationApplic
                 : value;
         }
 
+        // 0108: o que o servidor guardou sobre como o segredo foi obtido continua — a não ser que o segredo mude agora.
+        var sensitiveChanged = incoming.Any(kv => kv.Value is not null && SensitiveFieldPolicy.IsSensitive(kv.Key));
+        UserIntegrationInternalKeys.Preserve(stored, result, sensitiveChanged);
+
         var json = JsonConvert.SerializeObject(result);
         if (entity is null)
         {
@@ -215,6 +291,87 @@ public class UserPluginConfigurationApplication : IUserPluginConfigurationApplic
 
         _cacheService.Set(key, values, UserCacheMinutes);
         return values;
+    }
+
+    public async Task SetSystemValuesAsync(Guid userExternalId, int pluginId, IReadOnlyDictionary<string, string?> values, bool replaceInternal,
+        CancellationToken cancellationToken)
+    {
+        if (userExternalId == Guid.Empty)
+            throw new DomainException("Usuário não identificado");
+        var plugin = (await GetPersonalPluginsAsync(cancellationToken)).FirstOrDefault(p => p.Id == pluginId)
+                     ?? throw new DomainException($"Plugin {pluginId} não é de uso pessoal ou não existe");
+        var templateKeys = TemplateKeys(plugin);
+
+        var entity = await _context.UserPluginConfigurations
+            .FirstOrDefaultAsync(x => x.PluginId == pluginId && x.UserExternalId == userExternalId, cancellationToken);
+        var stored = Deserialize(entity?.Options);
+        if (replaceInternal)
+            foreach (var key in stored.Keys.Where(UserIntegrationInternalKeys.IsInternal).ToList())
+                stored.Remove(key);
+
+        var context = ProtectionContext(pluginId, userExternalId);
+        foreach (var (rawKey, value) in values)
+        {
+            var key = templateKeys.FirstOrDefault(k => string.Equals(k, rawKey, StringComparison.OrdinalIgnoreCase)) ?? rawKey;
+            if (!UserIntegrationInternalKeys.IsInternal(key) && !(templateKeys.Contains(key) && plugin.IsUserField(key)))
+                throw new DomainException($"Campo '{rawKey}' não é do usuário no plugin {plugin.Description}");
+            if (string.IsNullOrEmpty(value))
+                stored.Remove(key);
+            else
+                stored[key] = SensitiveFieldPolicy.IsSensitive(key) ? _secretProtector.Protect(value, context) : value;
+        }
+
+        var json = JsonConvert.SerializeObject(stored);
+        if (entity is null)
+            await _context.UserPluginConfigurations.AddAsync(new UserPluginConfiguration(pluginId, userExternalId, json), cancellationToken);
+        else
+            entity.SetOptions(json);
+        await _context.SaveChangesAsync(cancellationToken);
+        _cacheService.Remove(CacheKey(userExternalId));
+    }
+
+    public async Task<T> WithUserLockAsync<T>(Guid userExternalId, string scope, Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        // Chave numérica do advisory lock: 8 bytes do SHA-256 de "assunto:usuário" (colisão só serializa à toa).
+        var key = BitConverter.ToInt64(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{scope}:{userExternalId:D}")), 0);
+        var connection = _context.Database.GetDbConnection();
+        var opened = connection.State != System.Data.ConnectionState.Open;
+        if (opened)
+            await _context.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            var deadline = DateTime.UtcNow + UserLockTimeout;
+            while (!await TryAdvisoryLockAsync(connection, key, cancellationToken))
+            {
+                if (DateTime.UtcNow >= deadline)
+                    throw new TimeoutException($"Outra operação '{scope}' deste usuário ainda está em andamento.");
+                await Task.Delay(200, cancellationToken);
+            }
+            try
+            {
+                return await action();
+            }
+            finally
+            {
+                await using var unlock = connection.CreateCommand();
+                unlock.CommandText = $"SELECT pg_advisory_unlock({key})";
+                await unlock.ExecuteScalarAsync(CancellationToken.None);
+            }
+        }
+        finally
+        {
+            if (opened)
+                await _context.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static readonly TimeSpan UserLockTimeout = TimeSpan.FromSeconds(20);
+
+    private static async Task<bool> TryAdvisoryLockAsync(System.Data.Common.DbConnection connection, long key, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT pg_try_advisory_lock({key})";
+        return await command.ExecuteScalarAsync(cancellationToken) is true;
     }
 
     public bool IsConfigured(Plugin plugin, IReadOnlyDictionary<string, string> userValues) =>
@@ -305,7 +462,8 @@ public class UserPluginConfigurationApplication : IUserPluginConfigurationApplic
             Configured = IsConfigured(plugin, mine),
             Optional = plugin.IsOptional,
             Fields = fields,
-            UpdatedAt = values.UpdatedAt.TryGetValue(plugin.Id, out var updated) ? updated : null
+            UpdatedAt = values.UpdatedAt.TryGetValue(plugin.Id, out var updated) ? updated : null,
+            Connection = UserIntegrationInternalKeys.ToConnection(mine)
         };
     }
 
