@@ -37,6 +37,11 @@ public interface IGovernanceRepository
     Task<bool> SignalKeyExistsAsync(string key, CancellationToken ct = default);
     void AddSignal(GovernanceLessonSignal signal);
 
+    // 0112: ajustes das skills.
+    Task<List<GovernanceSkillOverride>> GetSkillOverridesAsync(CancellationToken ct = default);
+    Task<GovernanceSkillOverride?> GetSkillOverrideAsync(long id, CancellationToken ct = default);
+    void AddSkillOverride(GovernanceSkillOverride item);
+
     void AddEvents(IEnumerable<GovernanceEvent> events);
     Task<(int Total, List<GovernanceEvent> Items)> QueryEventsAsync(GovernanceEventFilter filter, CancellationToken ct = default);
     Task<int> PurgeEventsAsync(DateTimeOffset before, CancellationToken ct = default);

@@ -139,4 +139,13 @@ public static class SkillsConfigurationKeys
     /// {"user-story": {type, description, acceptanceCriteria}, "bug": {type, description, reproSteps}}; priority/severity opcionais).
     /// </summary>
     public const string DeskStoryFieldMap = "DeskStoryFieldMap";
+
+    /// <summary>
+    /// 0112: orientações a mais (Governança → Ações inteligentes) acrescentadas no pedido de cada especialista e do Pergunte
+    /// pelo executor/provedor. Vazio = só as instruções de sempre (o prompt do código e a skill).
+    /// </summary>
+    public const string SpecialistCaseInstructions = "SpecialistCaseInstructions";
+    public const string SpecialistDeskInstructions = "SpecialistDeskInstructions";
+    public const string SpecialistPrmakeInstructions = "SpecialistPrmakeInstructions";
+    public const string BaseAskInstructions = "BaseAskInstructions";
 }

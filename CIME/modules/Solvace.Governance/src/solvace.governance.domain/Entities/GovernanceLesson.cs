@@ -126,6 +126,9 @@ public partial class GovernanceLesson
 
     public string SimilarityText => $"{Trigger} {Text}";
 
+    /// <summary>0112: o texto libera o que as regras fixas proíbem? (vale para lições e para ajustes de skill)</summary>
+    public static bool LoosensFixedRules(string text) => LoosensFixedRule().IsMatch(Fold(text));
+
     private static readonly HashSet<string> Stop = new(StringComparer.Ordinal)
     {
         "que", "para", "com", "sem", "uma", "por", "nao", "nunca", "sempre", "quando", "mais", "como", "isso", "esta", "este", "essa",

@@ -459,6 +459,8 @@ public partial class PrmakeMcpTools(
     public Task<string> Card(string card, [Description("Quantos comentarios (do mais recente), padrao 10")] int comments = 10,
         CancellationToken ct = default) => Safe(async () =>
     {
+        if (solvace.executionplans.domain.Entities.PrmakeKey.Is(card))
+            throw new McpException("PRMAKE é a conversa da Governança, não um card do DevOps.");
         if (solvace.executionplans.domain.Entities.EpicKey.IsEpic(card))
             throw new McpException($"{card.Trim()} é um épico da Mesa de gestão, não um card do DevOps — detalhe com prmake_epic; cards do épico com prmake_devops_card_get(id).");
         AzureCardFullResponse? full;

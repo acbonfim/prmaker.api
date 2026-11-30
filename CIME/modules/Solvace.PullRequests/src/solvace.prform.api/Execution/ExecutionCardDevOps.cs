@@ -45,7 +45,7 @@ public class ExecutionCardDevOps(
 
     public async Task<string?> MoveToDevTestInQaAsync(string cardNumber, CancellationToken cancellationToken)
     {
-        if (EpicKey.IsEpic(cardNumber)) return EpicMessage(cardNumber);
+        if (!OwnerKey.IsCard(cardNumber)) return EpicMessage(cardNumber);
         try
         {
             await runner.RunAsync(cardNumber, a => a.MoveToDevTestInQaAsync(cardNumber, cancellationToken), User, cancellationToken);
@@ -66,13 +66,13 @@ public class ExecutionCardDevOps(
     }
 
     public Task<int> UpsertCommentAsync(string cardNumber, string html, int? commentId, CancellationToken cancellationToken) =>
-        EpicKey.IsEpic(cardNumber)
+        !OwnerKey.IsCard(cardNumber)
             ? throw new InvalidOperationException(EpicMessage(cardNumber))
             : azure.UpsertCommentAsync(cardNumber.Trim(), html, commentId, cancellationToken);
 
     public async Task<CardEffort?> GetEffortAsync(string cardNumber, CancellationToken cancellationToken)
     {
-        if (EpicKey.IsEpic(cardNumber)) return null;
+        if (!OwnerKey.IsCard(cardNumber)) return null;
         try
         {
             var e = await runner.EffortAsync(cardNumber.Trim(), cancellationToken);
@@ -113,7 +113,7 @@ public class ExecutionCardDevOps(
     private async Task<(bool Ok, string Message)> RunAsync(string cardNumber, Func<IDevOpsActionsService, Task<solvace.azure.domain.Models.DevOpsActionResponse>> action,
         CancellationToken cancellationToken)
     {
-        if (EpicKey.IsEpic(cardNumber)) return (false, EpicMessage(cardNumber));
+        if (!OwnerKey.IsCard(cardNumber)) return (false, EpicMessage(cardNumber));
         try
         {
             var result = await runner.RunAsync(cardNumber.Trim(), action, User, cancellationToken);
@@ -139,8 +139,9 @@ public class ExecutionCardDevOps(
         decimal.TryParse(value?.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
 
     /// <summary>0099: a chave de épico (E123) não é card do DevOps — ação de card não se aplica.</summary>
-    private static string EpicMessage(string key) =>
-        $"{key.Trim()} é um épico da Mesa de gestão, não um card do DevOps — use o número de um card do épico.";
+    private static string EpicMessage(string key) => PrmakeKey.Is(key)
+        ? "PRMAKE é a conversa da Governança, não um card do DevOps — use o número de um card."
+        : $"{key.Trim()} é um épico da Mesa de gestão, não um card do DevOps — use o número de um card do épico.";
 
     private ClaimsPrincipal User => http.HttpContext?.User ?? new ClaimsPrincipal(new ClaimsIdentity());
 

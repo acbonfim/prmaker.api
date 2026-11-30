@@ -128,6 +128,7 @@ builder.Services.AddMcpServer(o =>
     .WithTools<solvace.prform.Execution.EpicMonitorMcpTools>()
     // 0106: lições aprendidas (gravar/reforçar, sinais de erro) e o review dos PRs (ler, responder, pedir nova revisão).
     .WithTools<solvace.prform.Execution.LessonsMcpTools>()
+    .WithTools<solvace.prform.Execution.GovernanceConfigMcpTools>()  // 0112: skills/ações/ferramentas sem deploy (Especialista do PRMake)
     // 0096: mudanças do plano pelo Especialista do caso (pausa/retoma o tratamento, ator "a pedido de", cartão da ação).
     .WithRequestFilters(f =>
     {
@@ -143,6 +144,12 @@ builder.Services.AddScoped<solvace.prform.Execution.SpecialistActions>();
 builder.Services.AddScoped<solvace.prform.Execution.WorkItemPdfService>();
 // Skills do Claude Code publicadas pelo PRMake (0024): pasta skills/ copiada para a imagem.
 builder.Services.AddSingleton<solvace.prform.Skills.SkillsCatalog>();
+// 0112: skills vigentes (deploy + ajustes da governança sem deploy).
+builder.Services.AddSingleton<solvace.prform.Skills.ISkillOverlay, solvace.prform.Skills.SkillOverlayProvider>();
+builder.Services.AddSingleton<solvace.prform.Skills.SkillsService>();
+builder.Services.AddScoped<solvace.prform.Governance.SkillsGovernanceService>();
+builder.Services.AddScoped<solvace.prform.Governance.SmartActionsService>();
+builder.Services.AddScoped<solvace.executionplans.application.Contracts.IPrmakeGovernanceContext, solvace.prform.Governance.PrmakeGovernanceContext>();
 // Base de conhecimento Solvace (0033): configuração do KC vem do plugin "Knowledge Center Configurations".
 builder.Services.AddScoped<solvace.knowledge.application.Contracts.IKnowledgeSettingsProvider, solvace.prform.Knowledge.PluginKnowledgeSettingsProvider>();
 builder.Services.AddScoped<solvace.knowledge.application.Contracts.IReverseAccess, solvace.prform.Knowledge.HttpReverseAccess>();  // 0097: engenharia reversa lida por todo usuário autenticado (0074: só admin)

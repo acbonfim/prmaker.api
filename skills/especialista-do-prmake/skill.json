@@ -1,0 +1,12 @@
+{
+  "requires": [
+    "curl",
+    "jq"
+  ],
+  "optional": [
+    "python3"
+  ],
+  "depends": [
+    "especialista-do-caso"
+  ]
+}

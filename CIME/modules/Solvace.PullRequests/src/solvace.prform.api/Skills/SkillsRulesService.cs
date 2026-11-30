@@ -86,7 +86,8 @@ public class SkillsRulesService(
     ILogger<SkillsRulesService> logger,
     solvace.governance.application.Contracts.IGovernancePolicyProvider governance,
     solvace.governance.application.IGovernanceStandardsApplication standards,
-    solvace.governance.application.IGovernanceLessonsApplication lessons) : IPrmakeRulesProvider
+    solvace.governance.application.IGovernanceLessonsApplication lessons,
+    SkillsService skillsService) : IPrmakeRulesProvider
 {
     private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(2);
 
@@ -131,6 +132,9 @@ public class SkillsRulesService(
         }
     }
 
+    /// <summary>0112: "tipo" da conversa do Especialista do PRMake nas regras (não é card do DevOps).</summary>
+    public const string PrmakeWorkItemType = "PRMake (Governança)";
+
     /// <summary>0099: "tipo" do épico da Mesa de gestão nas regras (não é card do DevOps).</summary>
     public const string EpicWorkItemType = "Épico (Mesa de gestão)";
 
@@ -138,6 +142,9 @@ public class SkillsRulesService(
     {
         var settings = await SettingsAsync(cancellationToken);
         // 0099: chave de épico (E123) — sem DevOps, branch nem fluxo: regras de gestão.
+        if (PrmakeKey.Is(card))
+            return new CardRules(card, PrmakeWorkItemType, false, null, null, null, null, string.Empty, string.Empty,
+                new Dictionary<string, string>(), [], null, null, string.Empty, string.Empty, string.Empty, settings, null);
         if (EpicKey.IsEpic(card))
             return new CardRules(card, EpicWorkItemType, false, null, null, null, null, string.Empty, string.Empty,
                 new Dictionary<string, string>(), [], null, null, string.Empty, string.Empty, string.Empty, settings, null);
@@ -351,11 +358,36 @@ public class SkillsRulesService(
         var v = (card ?? string.Empty).Trim();
         if (v.StartsWith("AB#", StringComparison.OrdinalIgnoreCase)) v = v[3..];
         v = v.TrimStart('#').Trim();
+        if (PrmakeKey.Is(v)) return PrmakeKey.Value; // 0112: conversa do Especialista do PRMake
         return EpicKey.Normalize(v) ?? v; // 0099: e12 → E12
     }
 
     /// <summary>0099: o card é a chave de um épico da Mesa de gestão?</summary>
     public static bool IsEpic(CardRules r) => EpicKey.IsEpic(r.Card);
+
+    /// <summary>0112: a "card" é a conversa do Especialista do PRMake?</summary>
+    public static bool IsPrmake(CardRules r) => PrmakeKey.Is(r.Card);
+
+    private static readonly string[] PrmakeRules =
+    [
+        "Você ajusta o PRMake para todos: skills (`prmake_gov_skill_save`), prompts das ações inteligentes (`prmake_gov_setting_save`) e ferramentas do especialista (`prmake_gov_tool_save`/`prmake_gov_kind_save`). Grave só o que a pessoa pediu, depois de mostrar o que muda (prévia) e ela confirmar.",
+        "Ajuste de skill: prefira `append` (acrescentar) a `replace` (substituir a seção inteira); orientação que vale para várias skills = `add` com a lista de skills. Nunca libere o que as regras fixas proíbem (mesclar/aprovar PR, senha, gravar fora do PRMake) — o PRMake recusa.",
+        "Toda gravação vira revisão com motivo e quem pediu; para desfazer, `prmake_gov_skill_revert` (revisão anterior ou desligar) ou grave o valor anterior do histórico (`prmake_gov_history`).",
+        "Gravar exige o papel admin de quem pediu; ler (skills, ações, ferramentas, regras) qualquer pessoa pode.",
+        "Nunca mesclar PR nem mexer em código do PRMake: o que precisa de deploy vira sugestão escrita (o que mudar e onde), não gravação."
+    ];
+
+    /// <summary>0112: regras da conversa do Especialista do PRMake (Governança).</summary>
+    public static string PrmakeMarkdown(CardRules r)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Regras do PRMake — Especialista do PRMake (Governança)");
+        sb.AppendLine();
+        sb.AppendLine($"`{r.Card}` é a conversa da Governança, não um card do DevOps: sem branch, PR, plano nem estado de card.");
+        sb.AppendLine().AppendLine("## Regras do especialista do PRMake");
+        foreach (var rule in PrmakeRules) sb.AppendLine($"- {rule}");
+        return sb.ToString();
+    }
 
     private static readonly string[] ManagementRules =
     [
@@ -461,18 +493,30 @@ public class SkillsRulesService(
         }
     }
 
-    /// <summary>0106: lições aprendidas da skill + sinais de erro abertos do card (best-effort: falhou, segue sem).</summary>
+    /// <summary>
+    /// 0106: lições aprendidas da skill + sinais de erro abertos do card (best-effort: falhou, segue sem). 0112: antes delas, as
+    /// orientações da governança da skill (ajustes sem deploy) — quem já está com a sessão aberta segue a regra nova.
+    /// </summary>
     public async Task<string> LessonsMarkdownAsync(string? skill, string? cardNumber, int max, CancellationToken cancellationToken)
     {
+        var orientations = string.Empty;
+        try
+        {
+            orientations = await skillsService.OrientationsMarkdownAsync(skill, cancellationToken);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Orientações da governança indisponíveis para a skill {Skill}", skill);
+        }
         try
         {
             var card = NormalizeCard(cardNumber);
-            return await lessons.MarkdownAsync(string.IsNullOrWhiteSpace(skill) ? null : skill.Trim(), card.Length == 0 ? null : card, max, cancellationToken);
+            return orientations + await lessons.MarkdownAsync(string.IsNullOrWhiteSpace(skill) ? null : skill.Trim(), card.Length == 0 ? null : card, max, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogWarning(e, "Lições indisponíveis para o card {Card}", cardNumber);
-            return string.Empty;
+            return orientations;
         }
     }
 
@@ -500,6 +544,7 @@ public class SkillsRulesService(
     public static string Markdown(CardRules r, IReadOnlyList<RepositoryBranchPlan>? repositories = null)
     {
         if (IsEpic(r)) return ManagementMarkdown(r);
+        if (IsPrmake(r)) return PrmakeMarkdown(r);
         var sb = new StringBuilder();
         sb.AppendLine($"# Regras do PRMake — card {r.Card}");
         sb.AppendLine();
@@ -562,6 +607,7 @@ public class SkillsRulesService(
     public static string SummaryMarkdown(CardRules r)
     {
         if (IsEpic(r)) return ManagementSummaryMarkdown(r);
+        if (IsPrmake(r)) return "- `PRMAKE` é a conversa da Governança (não é card): grave só o pedido, com prévia e confirmação; regras completas: prmake_rules.\n";
         var sb = new StringBuilder();
         sb.AppendLine($"- Tipo: {TypeText(r)} · área: {r.AreaPath ?? "?"} · fluxo: {(r.Flow is null ? "não identificado (perguntar)" : $"`{r.Flow}`")}");
         sb.AppendLine($"- Branch principal: `{r.MainBranch}`. Por destino: " +

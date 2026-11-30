@@ -63,8 +63,18 @@ public class WorkItemToolsService(
         return defaults;
     }
 
-    private static JsonArray Templates(IReadOnlyDictionary<string, string> settings) =>
-        ParseArray(Value(settings, SkillsConfigurationKeys.WorkItemTemplates));
+    /// <summary>Modelos que valem: 0112 — a ferramenta desligada na Governança (<c>disabled: true</c>) some do catálogo e não roda.</summary>
+    private static JsonArray Templates(IReadOnlyDictionary<string, string> settings)
+    {
+        var all = ParseArray(Value(settings, SkillsConfigurationKeys.WorkItemTemplates));
+        foreach (var off in all.OfType<JsonObject>().Where(IsDisabled).ToList())
+            all.Remove(off);
+        return all;
+    }
+
+    /// <summary>0112: <c>disabled: true</c> (ou "true") no modelo.</summary>
+    public static bool IsDisabled(JsonObject template) =>
+        template["disabled"] is JsonValue v && (v.TryGetValue<bool>(out var b) ? b : string.Equals(v.ToString(), "true", StringComparison.OrdinalIgnoreCase));
 
     // ── Contexto ─────────────────────────────────────────────────────────────────────────────────
 
@@ -262,7 +272,7 @@ public class WorkItemToolsService(
 
     /// <summary>Tipo do dono para o <c>when.type</c> dos modelos: <c>epic</c> (0099, chave E…), <c>user-story</c>, <c>bug</c> ou null (não lido).</summary>
     public static string? TypeKey(CardRules r) =>
-        SkillsRulesService.IsEpic(r) ? "epic" : r.WorkItemType is null ? null : r.IsUserStory ? "user-story" : "bug";
+        SkillsRulesService.IsEpic(r) ? "epic" : SkillsRulesService.IsPrmake(r) ? "prmake" : r.WorkItemType is null ? null : r.IsUserStory ? "user-story" : "bug";
 
     private static string Value(IReadOnlyDictionary<string, string> settings, string key) =>
         settings.TryGetValue(key, out var v) ? v : string.Empty;

@@ -119,7 +119,7 @@ public sealed partial class HomeCardsService(
         {
             if (string.IsNullOrWhiteSpace(card) || at is null) return;
             // 0099: chave de épico (E123) é da Mesa de gestão, não um card da Bancada.
-            if (solvace.executionplans.domain.Entities.EpicKey.IsEpic(card)) return;
+            if (!solvace.executionplans.domain.Entities.OwnerKey.IsCard(card)) return; // 0112: nem a conversa PRMAKE
             if (!result.TryGetValue(card, out var current) || at.Value > current)
                 result[card] = at.Value;
         }
