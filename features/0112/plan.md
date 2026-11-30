@@ -36,7 +36,7 @@ dos fixes #253/#258/#259).
     - `SpecialistCaseInstructions`, `SpecialistDeskInstructions`, `SpecialistPrmakeInstructions` — acrescentadas no
       claim ao prompt do especialista;
     - `BaseAskInstructions` — no Pergunte pelo executor e pelo provedor.
-  - "AI Configurations": `TextRegeneratePrompt` (Textos gerados → gerar de novo) e `HandoverPrompt` (pedido da passagem de
+  - "AI Configurations": `TextRegenerateRules` (Textos gerados → gerar de novo) e `HandoverInstructions` (pedido da passagem de
     conhecimento), lidos pelo front.
 - **Ferramentas**: continuam em `WorkItemTemplates`/`WorkItemTaskKinds` ("Skills Configurations"); a governança edita
   **uma** ferramenta/tipo (troca o elemento do array e grava pelo `PluginSettingsService` com `expected`), valida a forma
