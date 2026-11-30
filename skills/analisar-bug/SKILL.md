@@ -192,8 +192,8 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   periodo e, num grupo de producao, um mes leva varios minutos (no 79158 a analise ficou ~25 min parada em buscas de
   11 meses e de 30 dias por um nome, e a tela so dizia "Executando comando"). Por isso:
   - **janela curta**: o dia do relato/print ±1 dia (no maximo 7 dias); nunca "desde o inicio do ano";
-  - **um termo por busca, com teto**: `timeout 90 aws logs filter-log-events ... --max-items 50` (sem `timeout`
-    na maquina: `perl -e 'alarm 90; exec @ARGV' aws ...`); para contar/agrupar, Logs Insights (`aws logs start-query`
+  - **um termo por busca, com teto**: `perl -e 'alarm 90; exec @ARGV' aws logs filter-log-events ... --max-items 50` (o Mac nao
+    tem `timeout`; o perl existe no Mac e no Git Bash); para contar/agrupar, Logs Insights (`aws logs start-query`
     com `| limit 50` + `get-query-results`, desistindo em 90 s);
   - **antes** de buscar, `prmake_log` (kind `progress`) dizendo o grupo, o periodo e o que procura;
   - estourou o teto ou veio vazio → **nao amplie a janela nem repita com variacoes do termo**: registre "logs nao
