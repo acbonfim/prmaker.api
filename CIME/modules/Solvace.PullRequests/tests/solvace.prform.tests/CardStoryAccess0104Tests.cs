@@ -5,7 +5,7 @@ using Xunit;
 
 namespace solvace.prform.tests;
 
-/// <summary>0104: o Especialista do caso de um card escreve só rascunhos nos épicos do card; converter é da Mesa de gestão.</summary>
+/// <summary>0104: o Especialista do caso de um card escreve só rascunhos (em qualquer épico desde o 79158); converter é da Mesa de gestão.</summary>
 public class CardStoryAccess0104Tests
 {
     private static EpicResponse Epic(bool allow = true, params (string Card, string Role)[] cards) => new()
@@ -23,7 +23,6 @@ public class CardStoryAccess0104Tests
     {
         var a = CardStoryAccess.Of(Epic(true, ("79000", EpicCardRole.Created), ("79047", role)), "#79047");
         Assert.True(a.InEpic);
-        Assert.True(a.Writer);
         Assert.Null(a.WriteDenied);
         Assert.Contains("rascunhos", a.Note);
     }
@@ -37,20 +36,20 @@ public class CardStoryAccess0104Tests
     }
 
     [Fact]
-    public void Mentioned_card_reads_but_does_not_write()
+    public void Mentioned_card_writes_drafts()
     {
         var a = CardStoryAccess.Of(Epic(true, ("79047", EpicCardRole.Mentioned)), "79047");
         Assert.True(a.InEpic);
-        Assert.False(a.Writer);
-        Assert.Contains("so foi citado", a.WriteDenied);
+        Assert.Null(a.WriteDenied);
     }
 
     [Fact]
-    public void Card_outside_the_epic_is_not_in_it()
+    public void Card_outside_the_epic_writes_drafts_79158()
     {
-        var a = CardStoryAccess.Of(Epic(true, ("79000", EpicCardRole.Created)), "79047");
+        var a = CardStoryAccess.Of(Epic(true, ("79000", EpicCardRole.Created)), "79158");
         Assert.False(a.InEpic);
-        Assert.False(a.Writer);
+        Assert.Null(a.WriteDenied);
+        Assert.Contains("nao permite rascunhos", CardStoryAccess.Of(Epic(false), "79158").WriteDenied);
     }
 
     [Theory]

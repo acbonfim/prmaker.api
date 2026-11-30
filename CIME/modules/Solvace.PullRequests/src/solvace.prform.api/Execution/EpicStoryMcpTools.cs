@@ -39,8 +39,8 @@ public class EpicStoryMcpTools(
     [Description("Historias e bugs escritos no PRMake dentro do epico (aba Historias da Mesa): #n, tipo (user-story|bug), titulo, status " +
                  "(draft|ready|converted|discarded), card do DevOps quando ja convertida, card de origem (sourceCard), prioridade, severidade, " +
                  "tags, campos. status = filtro (vazio = todas menos descartadas; all = todas). withText=true traz descricao/criterios/passos. " +
-                 "Antes de escrever uma historia, confira aqui se ja existe. Especialista do caso de um card: so epicos em que o card esta " +
-                 "(prmake_epics(card: <card>)).")]
+                 "Antes de escrever uma historia, confira aqui se ja existe. Especialista do caso de um card: qualquer epico (o card nao " +
+                 "precisa estar nele; prmake_epics(card: <card>) mostra os epicos do card).")]
     public Task<string> List(
         [Description("Numero do epico (#n) ou a chave E<n>")] string epic,
         string? status = null,
@@ -77,8 +77,8 @@ public class EpicStoryMcpTools(
                  "reproSteps numerados com o resultado esperado x obtido. priority 1-4 (1 = mais alta), severity no texto do picklist do DevOps " +
                  "(ex.: '2 - High', so Bug), tags (lista), fields = {referenceName: valor} (System.AreaPath, System.IterationPath, " +
                  "System.AssignedTo — confira com prmake_devops_meta). status = draft | ready | discarded. Na edicao, campos nao enviados ficam " +
-                 "como estao. Convertida nao se edita (edite o card no DevOps). Especialista do caso de um CARD: so em epico em que o card " +
-                 "esta (criado ou vinculado) com rascunhos pelos cards permitidos (allowCardStoryDrafts); cria e edita SO rascunho (draft) " +
+                 "como estao. Convertida nao se edita (edite o card no DevOps). Especialista do caso de um CARD: em qualquer epico com " +
+                 "rascunhos pelos cards permitidos (allowCardStoryDrafts) — o card nao precisa estar no epico; cria e edita SO rascunho (draft) " +
                  "e so os que o proprio card criou.")]
     public Task<string> Save(
         [Description("Numero do epico (#n) ou a chave E<n>")] string epic,
@@ -152,9 +152,6 @@ public class EpicStoryMcpTools(
         CancellationToken ct = default) => Safe(async () =>
     {
         var story = await stories.GetAsync(number, ct);
-        var access = await AccessAsync(story.EpicNumber, ct);
-        if (access is { Writer: false })
-            throw new McpException(access.NotWriter);
         // 0104: converter em card é da Mesa de gestão — quem pediu (ou quem chama) precisa do papel admin/management.
         var (who, roles) = await profile.RequesterAsync(User, ct);
         if (CardStoryAccess.ConvertDenied(roles, who) is { } noRole)
@@ -176,8 +173,8 @@ public class EpicStoryMcpTools(
     private static string Link(long epic, long story) => $"auth/desk?epic={epic}&tab=stories&story={story}";
 
     /// <summary>
-    /// Com o token do caso: o épico do caso (chave <c>E…</c>) sem restrição; o caso de um CARD só nos épicos em que o card está
-    /// (0104 — ler sempre; escrever conforme <see cref="CardStoryAccess"/>). Fora do token do caso: null (sem restrição).
+    /// Com o token do caso: o épico do caso (chave <c>E…</c>) sem restrição; o caso de um CARD em qualquer épico (79158 — ler
+    /// sempre; escrever conforme <see cref="CardStoryAccess"/>). Fora do token do caso: null (sem restrição).
     /// </summary>
     private async Task<CardStoryAccess?> AccessAsync(long epic, CancellationToken ct)
     {
@@ -188,10 +185,7 @@ public class EpicStoryMcpTools(
                 throw new McpException("O Especialista do epico so mexe nas historias do proprio epico.");
             return null;
         }
-        var access = CardStoryAccess.Of(await epics.GetAsync(epic, ct), own);
-        if (!access.InEpic)
-            throw new McpException($"O card {access.Card} nao esta no epico #{epic} — historias so nos epicos do card (prmake_epics(card: {access.Card})).");
-        return access;
+        return CardStoryAccess.Of(await epics.GetAsync(epic, ct), own);
     }
 
     private async Task<ExecutionActor> ActorAsync(CancellationToken ct)

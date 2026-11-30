@@ -4,42 +4,34 @@ using solvace.executionplans.domain.Responses;
 namespace solvace.prform.Execution;
 
 /// <summary>
-/// 0104: o que o Especialista do caso de um CARD pode fazer nas histórias de um épico em que o card está. Ler: o card estar no
-/// épico (qualquer papel). Escrever: o card estar como <c>created</c>/<c>linked</c> (só citado não basta) e o épico permitir
-/// rascunhos pelos cards (<see cref="EpicSummary.AllowCardStoryDrafts"/>) — e só RASCUNHO, só os que o próprio card criou.
+/// 0104: o que o Especialista do caso de um CARD pode fazer nas histórias de um épico. Ler: qualquer épico. Escrever: o épico
+/// permitir rascunhos pelos cards (<see cref="EpicSummary.AllowCardStoryDrafts"/>) — e só RASCUNHO, só os que o próprio card
+/// criou. Desde o card 79158 o card não precisa estar no épico (a história nasce de um caso que ainda não é do épico).
 /// Converter em card: só quem tem o papel da Mesa (<see cref="ConvertDenied"/>), em qualquer token.
 /// </summary>
 public sealed class CardStoryAccess
 {
     public required string Card { get; init; }
     public required long Epic { get; init; }
+    /// <summary>Card no épico (qualquer papel) — só informativo: escrever não depende disso (79158).</summary>
     public bool InEpic { get; init; }
-    /// <summary>Card no épico como <c>created</c> ou <c>linked</c>.</summary>
-    public bool Writer { get; init; }
     public bool Allowed { get; init; }
 
     public static CardStoryAccess Of(EpicResponse epic, string card)
     {
         var c = (card ?? string.Empty).Trim().TrimStart('#');
-        var role = epic.Cards.FirstOrDefault(x => x.Card == c)?.Role;
         return new CardStoryAccess
         {
             Card = c,
             Epic = epic.Number,
-            InEpic = role is not null,
-            Writer = role is EpicCardRole.Created or EpicCardRole.Linked,
+            InEpic = epic.Cards.Any(x => x.Card == c),
             Allowed = epic.AllowCardStoryDrafts
         };
     }
 
-    public string NotWriter =>
-        $"O card {Card} so foi citado no epico #{Epic} — para escrever historias aqui ele precisa estar no epico (criado ou vinculado). " +
-        "Peca a quem cuida do epico na Mesa de gestao para vincular o card.";
-
     /// <summary>Motivo para não escrever (null = pode escrever rascunho).</summary>
     public string? WriteDenied =>
-        !Writer ? NotWriter
-        : !Allowed ? $"O epico #{Epic} nao permite rascunhos de historias pelos cards (opcao desligada na Mesa de gestao). " +
+        !Allowed ? $"O epico #{Epic} nao permite rascunhos de historias pelos cards (opcao desligada na Mesa de gestao). " +
                      "Peca a quem cuida do epico para ligar a opcao ou escrever a historia pela Mesa."
         : null;
 
