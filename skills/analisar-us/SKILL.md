@@ -53,6 +53,10 @@ regra fixa); sinal de erro aberto → licao com `signal` ou `prmake_lesson_signa
 solto no plano**. Destino com PR ja mesclado e commits novos → a **mesma** branch do destino pela regra
 (`feature/<card>-dev`...) + PR novo.
 
+**Logs da AWS: busca curta e com teto (card 79158)**: como na `analisar-bug` (regra de mesmo nome) — janela de no
+maximo 7 dias, um termo por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50` (ou Logs Insights com `limit`), `prmake_log`
+antes de buscar e, sem resultado, nada de ampliar a janela: "logs nao conclusivos" e siga pelo banco/codigo.
+
 **Texto que o usuario final le = termo do Multilingual (0107, card 79047)**: como na `analisar-bug` (regra de mesmo
 nome) — a US que cria ou muda mensagem, rotulo, aviso, e-mail ou texto de tela ja sai da analise com os **termos
 existentes** sugeridos (`bash $MLG search "<o que a tela precisa dizer>"`, exatamente como cadastrados, com o EN), numa

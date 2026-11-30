@@ -74,6 +74,9 @@ CARD_DIR=~/.prmake/cards/<card>                             # cache do card (dad
    termo (EN)"); nenhum serve → `wait` com o texto proposto para a aprovacao do time do produto. A descricao da
    sub-tarefa ja traz o termo escolhido pela pessoa? Use-o como esta. Sem acesso ao Multilingual (exit 3/4): diga no
    `result` que nao conferiu — grep no codigo nao prova o cadastro.
+11. **Logs da AWS: busca curta e com teto (card 79158).** Como na `analisar-bug`: janela de no maximo 7 dias, um termo
+   por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50` (ou Logs Insights com `limit`), `prmake_log` antes de buscar; sem
+   resultado, diga no `result` "logs nao conclusivos (grupo, periodo)" — nunca amplie a janela nem repita com variacoes.
 
 ## Governanca (0098)
 

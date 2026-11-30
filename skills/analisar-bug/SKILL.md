@@ -188,6 +188,16 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   do commit: `bash $MLG check --repo "$WT" --base origin/<base>` — `NAO CADASTRADO` → troque pelo sugerido (o mesmo
   sentido) ou `ask`. Sem credencial/VPN (exit 3/4): diga na analise que **nao conferiu** o Multilingual e pergunte — o
   grep do codigo nao prova que o termo esta cadastrado (no 79047 "Acesso negado." estava no codigo e nao no Multilingual).
+- **Logs da AWS: busca curta e com teto (card 79158)**: `aws logs filter-log-events` pagina **todos** os streams do
+  periodo e, num grupo de producao, um mes leva varios minutos (no 79158 a analise ficou ~25 min parada em buscas de
+  11 meses e de 30 dias por um nome, e a tela so dizia "Executando comando"). Por isso:
+  - **janela curta**: o dia do relato/print ±1 dia (no maximo 7 dias); nunca "desde o inicio do ano";
+  - **um termo por busca, com teto**: `perl -e 'alarm 90; exec @ARGV' aws logs filter-log-events ... --max-items 50` (o Mac nao
+    tem `timeout`; o perl existe no Mac e no Git Bash); para contar/agrupar, Logs Insights (`aws logs start-query`
+    com `| limit 50` + `get-query-results`, desistindo em 90 s);
+  - **antes** de buscar, `prmake_log` (kind `progress`) dizendo o grupo, o periodo e o que procura;
+  - estourou o teto ou veio vazio → **nao amplie a janela nem repita com variacoes do termo**: registre "logs nao
+    conclusivos (grupo, periodo)" e siga pelo banco/codigo (a replica do usuario se confere no banco, nao no log).
 - **Arquivos do card sempre no plano (0046/0049), cada um na sua fase (0050)**: todo script, analise e **texto do
   chamado** que o usuario precisa ver vai para os arquivos do plano — **no plano da fase certa**:
   - **Analise** (`phase: "analysis"`): so as **consultas somente leitura** que levaram ao problema

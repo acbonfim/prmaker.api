@@ -129,6 +129,9 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    **aprovacao do time do produto**. Nunca afirme que um termo existe pelo grep do codigo (no 79047 "Acesso negado." estava
    no codigo e nao no Multilingual) nem concatene texto fixo ao termo. Sem acesso (exit 3/4): diga que nao conferiu o
    Multilingual e peca para a pessoa confirmar.
+19. **Logs da AWS: busca curta e com teto (card 79158).** Como na `analisar-bug`: janela de no maximo 7 dias, um termo
+   por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50` (ou Logs Insights com `limit`); sem resultado, "logs nao conclusivos"
+   — nunca amplie a janela nem repita com variacoes (a conversa e rapida: busca longa trava a sua vez).
 
 ## Governanca (0098)
 
