@@ -27,7 +27,7 @@ public class GovernanceConfigMcpTools(
     SmartActionsService actions,
     IHttpContextAccessor http)
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // ── leitura ─────────────────────────────────────────────────────────────────────────────
 

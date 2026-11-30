@@ -165,7 +165,9 @@ public class Skills0112Tests
         var seeds = string.Join("\n", Directory.GetFiles(migrations, "*.cs").Select(File.ReadAllText));
         foreach (var p in SmartActionsCatalog.Actions.SelectMany(a => a.Points))
         {
-            if (p.Kind == SmartPointKind.Tool) Assert.Contains($"\"key\": \"{p.Tool}\"", seeds);
+            // Modelo de ferramenta (o tipo de item também tem "key", seguido de "label").
+            if (p.Kind == SmartPointKind.Tool)
+                Assert.Matches(new System.Text.RegularExpressions.Regex($"\"key\":\\s*\"{System.Text.RegularExpressions.Regex.Escape(p.Tool!)}\",\\s*\"(?!label)"), seeds);
             if (p.Kind == SmartPointKind.Kind) Assert.Contains($"\"kind\": \"{p.TaskKind}\"", seeds);
         }
     }

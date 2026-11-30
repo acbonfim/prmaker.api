@@ -136,7 +136,7 @@ public static class SmartActionsCatalog
                 Section("gerar-prmake", "2b. Regras de negocio (Knowledge Center) — antes de escrever o RCA", "Regras de negócio antes do RCA"),
                 Section("tarefas-de-gestao", "`rca-doc` — RCA em documento", "RCA em documento (Mesa de gestão)"),
                 Tool("fechamento-rca-us", "Ferramenta: fechamento da US de RCA"),
-                Tool("rca", "Ferramenta: RCA (Mesa de gestão)")
+                Tool("rca-pdf", "Ferramenta: RCA em PDF (Mesa de gestão)")
             ]),
         new("summary", "textos", "Resumo não técnico", "Resumo em linguagem simples (PT-BR + EN-US) postado na discussion do card.",
             [RunsScreen, RunsSkill, RunsExecutor],
