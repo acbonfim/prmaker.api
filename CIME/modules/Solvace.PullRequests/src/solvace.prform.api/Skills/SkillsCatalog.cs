@@ -19,7 +19,7 @@ public partial class SkillsCatalog
     private const string ToolingFolder = "_tooling";
     private readonly Lazy<Loaded> _loaded;
 
-    private record SkillEntry(SkillInfo Info, byte[] Package);
+    private record SkillEntry(SkillInfo Info, byte[] Package, IReadOnlyDictionary<string, byte[]> Files);
     private record Loaded(IReadOnlyDictionary<string, SkillEntry> Skills, string ToolTemplate, string InstallTemplate,
         string InstallPowerShellTemplate, string ToolVersion, string GovernanceTemplate = "");
 
@@ -33,6 +33,31 @@ public partial class SkillsCatalog
     public IReadOnlyList<SkillInfo> List() => _loaded.Value.Skills.Values.Select(s => s.Info).OrderBy(s => s.Name).ToList();
 
     public byte[]? Package(string name) => _loaded.Value.Skills.TryGetValue(name, out var s) ? s.Package : null;
+
+    /// <summary>0112: arquivos da skill no deploy (caminho relativo → bytes), na ordem do pacote. Null = skill não existe.</summary>
+    public IReadOnlyDictionary<string, byte[]>? Files(string name) => _loaded.Value.Skills.TryGetValue(name, out var s) ? s.Files : null;
+
+    /// <summary>0112: a skill como está no deploy (sem os ajustes da governança).</summary>
+    public SkillInfo? Info(string name) => _loaded.Value.Skills.TryGetValue(name, out var s) ? s.Info : null;
+
+    /// <summary>0112: monta o .zip da skill (mesmo formato do pacote do deploy) a partir dos arquivos.</summary>
+    public static byte[] Zip(IEnumerable<KeyValuePair<string, byte[]>> files)
+    {
+        using var zipBuffer = new MemoryStream();
+        using (var zip = new ZipArchive(zipBuffer, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (rel, bytes) in files)
+                AddEntry(zip, rel, bytes);
+        return zipBuffer.ToArray();
+    }
+
+    private static void AddEntry(ZipArchive zip, string rel, byte[] bytes)
+    {
+        var entry = zip.CreateEntry(rel, CompressionLevel.Optimal);
+        // Scripts executáveis ao extrair (unzip respeita os bits unix do external attributes).
+        entry.ExternalAttributes = (rel.EndsWith(".sh") || rel.EndsWith(".py") ? 0b111_101_101 : 0b110_100_100) << 16;
+        using var stream = entry.Open();
+        stream.Write(bytes);
+    }
 
     /// <summary>Ferramenta prmake-skills.sh com a URL da API e a versão já preenchidas.</summary>
     public string Tool(string apiBase) =>
@@ -85,28 +110,20 @@ public partial class SkillsCatalog
                 .ToList();
 
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using var zipBuffer = new MemoryStream();
+            var contents = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             long size = 0;
-            using (var zip = new ZipArchive(zipBuffer, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var rel in files)
             {
-                foreach (var rel in files)
-                {
-                    var bytes = File.ReadAllBytes(Path.Combine(dir, rel));
-                    hash.AppendData(Encoding.UTF8.GetBytes(rel + "\0"));
-                    hash.AppendData(bytes);
-                    size += bytes.LongLength;
-
-                    var entry = zip.CreateEntry(rel, CompressionLevel.Optimal);
-                    // Scripts executáveis ao extrair (unzip respeita os bits unix do external attributes).
-                    entry.ExternalAttributes = (rel.EndsWith(".sh") || rel.EndsWith(".py") ? 0b111_101_101 : 0b110_100_100) << 16;
-                    using var stream = entry.Open();
-                    stream.Write(bytes);
-                }
+                var bytes = File.ReadAllBytes(Path.Combine(dir, rel));
+                hash.AppendData(Encoding.UTF8.GetBytes(rel + "\0"));
+                hash.AppendData(bytes);
+                size += bytes.LongLength;
+                contents[rel] = bytes;
             }
 
             var version = Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
             var description = ReadDescription(Path.Combine(dir, "SKILL.md"));
-            skills[name] = new SkillEntry(new SkillInfo(name, description, version, files.Count, size), zipBuffer.ToArray());
+            skills[name] = new SkillEntry(new SkillInfo(name, description, version, files.Count, size), Zip(contents), contents);
         }
 
         var tooling = Path.Combine(root, ToolingFolder);

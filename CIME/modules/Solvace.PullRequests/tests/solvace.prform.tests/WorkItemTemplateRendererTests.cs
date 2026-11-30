@@ -415,7 +415,7 @@ public class WorkItemTemplateRendererTests
         var rules = new SkillsRulesService(resolver, azure, new MemoryCache(new MemoryCacheOptions()), NullLogger<SkillsRulesService>.Instance,
             Stub<solvace.governance.application.Contracts.IGovernancePolicyProvider>((_, _) => null),
             Stub<solvace.governance.application.IGovernanceStandardsApplication>((_, _) => null),
-            Stub<solvace.governance.application.IGovernanceLessonsApplication>((_, _) => null));
+            Stub<solvace.governance.application.IGovernanceLessonsApplication>((_, _) => null), Skills0112Tests.Service());
         var github = Stub<IPullRequestGithubApplication>((m, _) => m.Name == nameof(IPullRequestGithubApplication.ListByCard)
             ? Task.FromResult<IReadOnlyList<PullRequestGithubResponse>>(prs) : null);
         var planApp = Stub<IExecutionPlanApplication>((m, _) => m.Name switch

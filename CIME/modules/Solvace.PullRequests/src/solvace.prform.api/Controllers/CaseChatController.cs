@@ -20,6 +20,7 @@ namespace solvace.prform.Controllers;
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
 [Authorize]
+[TypeFilter(typeof(PrmakeChatAccessFilter))]
 public class CaseChatController(CaseChatApplication chat, IExecutionQueueApplication queue,
     solvace.timeline.application.Contracts.IUserRepository users) : ExecutionControllerBase(users)
 {

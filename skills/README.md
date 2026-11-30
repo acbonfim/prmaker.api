@@ -12,6 +12,7 @@ Fonte única das skills (feature 0024). Cada deploy da API publica o conteúdo d
 | `especialista-do-caso/`, `base-solvace/`, `engenharia-reversa/` | especialista do caso (0080), Base Solvace e engenharia reversa |
 | `validar-ambiente/` | 0092: validacao em ambiente (sub-tarefa `env-validation`): `scripts/env.sh` acha ambiente/planta/admin (configuracao `ValidationEnvironments` + banco corporativo), abre o Chrome da maquina logado (`env_browser.py`, Playwright no venv; senha so em `~/.claude/solvace-env-credentials.json`, gravada pela pessoa em PRMake → Meus acessos (0109, pelo executor) ou por `prmake-skills.sh env-credentials`) e sobe os prints como evidencia da sub-tarefa; DEMO/producao com gravacoes bloqueadas |
 | `especialista-de-gestao/` | 0099: especialista da **Mesa de gestao** — guardiao de um epico (chave `E<numero>`, mesma conversa/ferramentas `prmake_case_*` do `especialista-do-caso`, escolhido pela fila quando a chave e de epico): consulta, cria (checando duplicado), edita, move e comenta cards no DevOps pelo PRMake (`prmake_devops_*`), gere o epico (`prmake_epic*`), cria/executa itens de gestao sem duplicar; quebra em historias, triagem em lote, resumo semanal, cards parados. Confirma lote > 10 cards; nunca fecha/remove card sem a pessoa decidir |
+| `especialista-do-prmake/` | 0112: **Especialista do PRMake** — a conversa da Governanca (chave `PRMAKE`, so administradores, mesma conversa/ferramentas `prmake_case_*`): conhece o PRMake (`references/prmake.md`), le skills/acoes/ferramentas (`prmake_gov_*`) e, a pedido, grava ajustes sem deploy (secoes e orientacoes das skills, prompts das acoes inteligentes, ferramentas e tipos de sub-tarefa) — sempre com previa e confirmacao, com motivo e revisao |
 | `tarefas-de-gestao/` | 0099: guia dos kinds de gestao que a `executar-item-de-trabalho` delega (`devops-query`, `devops-create`, `devops-update`, `devops-move`, `report`, `duplicates`, `understanding`, `rca-doc`, `pdf`); `scripts/gestao.sh` (→ `gestao.py`, so stdlib): consulta pelo PRMake gravada como arquivo do item, numeros do relatorio, grupos de duplicados, parados por coluna, `save`/`pull` de arquivos do item, PDF pelo servidor e `rca-check` (o `rca_check.py` da `gerar-prmake`) |
 | `_tooling/install.sh` | instalador de um comando para macOS/Linux/Git Bash (servido em `/Skills/install.sh`); instala jq/unzip/python3, o Claude Code e o GitHub CLI (`gh`) que faltarem e o executor (0110) |
 | `_tooling/install.ps1` | instalador do Windows no PowerShell (servido em `/Skills/install.ps1`): winget para Git/jq/Python/gh, o Claude Code pelo instalador oficial e roda o `install.sh` no Git Bash |
@@ -90,6 +91,11 @@ PRMake (`prmake_devops_card_create/update/move`, integracao pessoal de quem age)
 PDF gerado no servidor (`prmake_pdf` / `gestao.sh pdf`).
 
 **Mudar uma skill** = mudar aqui e fazer o deploy da API. A versão de cada skill é o hash do conteúdo (muda sozinha).
+**0112 — ajuste sem deploy:** na Governança (aba Skills, ou pedindo ao Especialista do PRMake) uma seção de um `.md` pode
+ser substituída ou complementada, ou ganhar uma orientação nova (inclusive em várias skills). O ajuste fica no banco
+(`governance.GovernanceSkillOverrides`, com revisões); o pacote servido sai com ele e a versão vira o hash do deploy + os
+ajustes — o SessionStart e o executor instalam a nova. Sessões abertas recebem "Orientações da governança" no
+`prmake_rules`/`Skills/rules?skill=`. Deploy que muda a seção não apaga o ajuste (seção sumida vira orientação no fim).
 `skill.json`: `requires` (comandos necessários) e `setup` (`check`/`run`, ex.: o `.venv` do `python-tds` da `analisar-bug`).
 
 **Executor e MCP (0039)**: `prmake-skills.sh agent install` baixa o executor (`prmake-agent`, binário publicado pela API em

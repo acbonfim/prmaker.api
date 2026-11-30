@@ -120,6 +120,9 @@ public partial class ExecutionQueueApplication
         // 0099: chave de épico (E123) = Mesa de gestão — skill especialista-de-gestao (cards seguem com especialista-do-caso).
         if (EpicKey.IsEpic(r.CardNumber))
             return ManagementSpecialistPrompt(r, fresh);
+        // 0112: PRMAKE = conversa da Governança — skill especialista-do-prmake.
+        if (PrmakeKey.Is(r.CardNumber))
+            return PrmakeSpecialistPrompt(r, fresh);
         var start = fresh
             ? $"Voce e o Especialista do caso do card {r.CardNumber} no PRMake. Leia as instrucoes com " +
               "`cat ~/.claude/skills/especialista-do-caso/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. " +
@@ -170,6 +173,35 @@ public partial class ExecutionQueueApplication
                "Veja \"Perfil de quem pediu\" no contexto: perfil management (PO / gestor de problemas) = sem git, gh, codigo, banco do " +
                "cliente nem CLI da AWS — use Base Solvace, engenharia reversa, ferramentas do PRMake, prmake_epic_monitor, prmake_aws_status " +
                "e validar-ambiente." + DeskDeep(r.Deep) +
+               "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
+    }
+
+    /// <summary>0112: skill do Especialista do PRMake (instala/atualiza antes de ler o SKILL.md).</summary>
+    public const string PrmakeSkillsCommand = "bash ~/.claude/skills/.prmake/prmake-skills.sh update --quiet especialista-do-prmake";
+
+    /// <summary>
+    /// 0112: prompt do Especialista do PRMake (Governança) — conhece o PRMake, lê skills/ações/ferramentas e, a pedido de um
+    /// administrador, grava ajustes sem deploy (sempre com prévia e confirmação).
+    /// </summary>
+    private static string PrmakeSpecialistPrompt(ExecutionRequest r, bool fresh)
+    {
+        var key = r.CardNumber;
+        var start = fresh
+            ? $"Voce e o Especialista do PRMake (conversa {key} da Governanca — {key} NAO e um card do DevOps). " +
+              $"Primeiro garanta a skill: `{PrmakeSkillsCommand}` (Bash). Depois leia as instrucoes com " +
+              "`cat ~/.claude/skills/especialista-do-prmake/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. " +
+              $"Comece por prmake_case_context (card {key}) e responda as mensagens novas (prmake_case_messages) com prmake_case_reply."
+            : $"Mensagens novas na conversa {key} da Governanca ({r.RequestedBy} escreveu). Leia com prmake_case_messages (card {key}) " +
+              "e responda com prmake_case_reply, conforme a skill especialista-do-prmake (se nao lembrar das regras, " +
+              $"`{PrmakeSkillsCommand}` e `cat ~/.claude/skills/especialista-do-prmake/SKILL.md`).";
+        return start +
+               "\n\nVoce conhece o PRMake como ninguem: leia antes de responder (prmake_gov_skills, prmake_gov_skill, prmake_gov_actions, " +
+               "prmake_gov_tools, prmake_gov_history, prmake_rules). O que a pessoa PEDE para mudar voce grava pelo PRMake (prmake_gov_*), " +
+               "valendo para todos sem deploy — sempre mostrando antes o que muda (prmake_gov_skill_preview) e pedindo a confirmacao como " +
+               "escolha clicavel; so grava depois do sim. Nunca libere o que as regras fixas proibem; o que precisa de codigo/deploy vira " +
+               "sugestao escrita." + (r.Deep
+                   ? "\n\nPediram para INVESTIGAR A FUNDO: confirme nas skills, nas configuracoes e (se estiver na maquina) no codigo do PRMake, sem pressa."
+                   : "\n\nResposta rapida: o que a pessoa precisa saber agora, com o minimo de leituras.") +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
 

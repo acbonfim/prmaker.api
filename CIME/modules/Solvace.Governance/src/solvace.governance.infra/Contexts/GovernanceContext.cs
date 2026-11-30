@@ -22,6 +22,7 @@ public class GovernanceContext : DbContext
     public DbSet<GovernanceStandardDraft> StandardDrafts { get; set; }
     public DbSet<GovernanceLesson> Lessons { get; set; }
     public DbSet<GovernanceLessonSignal> LessonSignals { get; set; }
+    public DbSet<GovernanceSkillOverride> SkillOverrides { get; set; }
 
     public const string Schema = "governance";
 
@@ -165,6 +166,29 @@ public class GovernanceContext : DbContext
             e.Property(x => x.ResolvedBy).HasMaxLength(200);
             e.Ignore(x => x.Code);
             e.HasIndex(x => new { x.Card, x.Status });
+        });
+
+        // 0112: ajustes das skills sem deploy (texto/seção por skill, com histórico de revisões).
+        modelBuilder.Entity<GovernanceSkillOverride>(e =>
+        {
+            e.ToTable("GovernanceSkillOverrides");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.Skills).HasColumnType("jsonb").HasConversion(JsonConverter<List<string>>(), JsonComparer<List<string>>());
+            e.Property(x => x.File).HasMaxLength(160).IsRequired();
+            e.Property(x => x.Heading).HasMaxLength(GovernanceSkillOverride.MaxHeading).IsRequired();
+            e.Property(x => x.Mode).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Text).HasMaxLength(GovernanceSkillOverride.MaxText).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(GovernanceSkillOverride.MaxReason);
+            e.Property(x => x.Origin).HasMaxLength(20).IsRequired();
+            e.Property(x => x.CreatedBy).HasMaxLength(200).IsRequired();
+            e.Property(x => x.UpdatedBy).HasMaxLength(200).IsRequired();
+            e.Property(x => x.History).HasColumnType("jsonb").HasConversion(JsonConverter<List<SkillOverrideRevision>>(), JsonComparer<List<SkillOverrideRevision>>());
+            e.Ignore(x => x.Code);
+            e.Ignore(x => x.Patch);
+            e.Ignore(x => x.IsActive);
+            e.HasIndex(x => x.Status);
         });
 
         modelBuilder.Entity<GovernanceSettings>(e =>

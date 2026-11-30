@@ -22,19 +22,22 @@ namespace solvace.prform.Controllers;
 [Authorize]
 public class SkillsController(SkillsCatalog catalog, IConfiguration configuration) : ControllerBase
 {
-    /// <summary>Skills publicadas (nome, descrição, versão) e a versão da ferramenta de atualização.</summary>
+    /// <summary>
+    /// Skills publicadas (nome, descrição, versão) e a versão da ferramenta de atualização. 0112: versão vigente — a do
+    /// deploy com os ajustes da governança (muda quando um ajuste muda; o SessionStart instala a nova).
+    /// </summary>
     [HttpGet]
-    public ActionResult<object> List() => Ok(new { toolVersion = catalog.ToolVersion, skills = catalog.List() });
+    public async Task<ActionResult<object>> List([FromServices] SkillsService skills, CancellationToken ct) =>
+        Ok(new { toolVersion = catalog.ToolVersion, skills = await skills.ListAsync(ct) });
 
-    /// <summary>Pacote .zip de uma skill (sem .venv).</summary>
+    /// <summary>Pacote .zip de uma skill (sem .venv). 0112: já com os ajustes da governança nos .md.</summary>
     [HttpGet("{name}/package")]
-    public ActionResult Package([FromRoute] string name)
+    public async Task<ActionResult> Package([FromRoute] string name, [FromServices] SkillsService skills, CancellationToken ct)
     {
-        var package = catalog.Package(name);
-        if (package is null)
+        if (await skills.PackageAsync(name, ct) is not { } package)
             return NotFound(new { error = $"Skill '{name}' não encontrada." });
-        var version = catalog.List().First(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)).Version;
-        return File(package, "application/zip", $"{name}-{version}.zip");
+        var canonical = catalog.Info(name)!.Name;
+        return File(package.Zip, "application/zip", $"{canonical}-{package.Version}.zip");
     }
 
     /// <summary>Ferramenta prmake-skills.sh (install/update/status).</summary>

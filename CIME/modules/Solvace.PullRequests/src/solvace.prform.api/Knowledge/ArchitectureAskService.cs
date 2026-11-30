@@ -36,8 +36,29 @@ public class ArchitectureAskAttachment
 /// Sem IA configurada (plugin AI Configurations), devolve só a busca no conteúdo.
 /// </summary>
 public class ArchitectureAskService(IProviderAIService ai, IArchitectureApplication architecture, ArchitectureChatService chat, IKnowledgeApplication knowledge,
-    IReverseEngineeringApplication reverse, ILogger<ArchitectureAskService> logger)
+    IReverseEngineeringApplication reverse, ILogger<ArchitectureAskService> logger,
+    solvace.prform.application.UserIntegrations.IPluginConfigurationResolver? settings = null)
 {
+    /// <summary>0112: <c>BaseAskInstructions</c> como bloco no fim do pedido da resposta (vazio/indisponível = nada).</summary>
+    private async Task<string> ExtraInstructionsAsync(CancellationToken ct)
+    {
+        if (settings is null) return string.Empty;
+        try
+        {
+            var config = await settings.GetEffectiveConfigurationAsync(solvace.prform.Skills.SkillsConfigurationKeys.PluginName, ct);
+            var text = solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config,
+                solvace.prform.Skills.SkillsConfigurationKeys.BaseAskInstructions, string.Empty);
+            return string.IsNullOrWhiteSpace(text)
+                ? string.Empty
+                : "\n\nOrientações a mais da Governança do PRMake (seguem o mesmo formato de resposta pedido acima):\n" + text.Trim();
+        }
+        catch (Exception e) when (e is InvalidOperationException or solvace.prform.application.UserIntegrations.PersonalIntegrationRequiredException)
+        {
+            logger.LogWarning(e, "Sem as orientações a mais do Pergunte");
+            return string.Empty;
+        }
+    }
+
     private const int DeepBudget = 60_000;
     private const int DeepPerSection = 14_000;
     private const int DeepSections = 10;
@@ -146,7 +167,10 @@ public class ArchitectureAskService(IProviderAIService ai, IArchitectureApplicat
             }
 
             // 5) a IA escreve a resposta para quem usa o sistema
-            var second = await ai.GenerateContentAsync(ArchitectureAskPrompts.Answer(q, intent, sources, MaxResults, ArchitectureAskPrompts.AttachmentContext(seen, attached.Attachments)), cancellationToken);
+            // 0112: orientações a mais do Pergunte (Governança → Ações inteligentes), sem mudar o formato da resposta.
+            var answerPrompt = ArchitectureAskPrompts.Answer(q, intent, sources, MaxResults, ArchitectureAskPrompts.AttachmentContext(seen, attached.Attachments))
+                               + await ExtraInstructionsAsync(cancellationToken);
+            var second = await ai.GenerateContentAsync(answerPrompt, cancellationToken);
             if (second is null || !string.IsNullOrWhiteSpace(second.Error) || string.IsNullOrWhiteSpace(second.Content))
                 throw new InvalidOperationException(second?.Error ?? "O provedor de IA não respondeu.");
             var answer = ArchitectureAskPrompts.ParseAnswer(second.Content) ?? throw new InvalidOperationException("a resposta veio fora do formato");

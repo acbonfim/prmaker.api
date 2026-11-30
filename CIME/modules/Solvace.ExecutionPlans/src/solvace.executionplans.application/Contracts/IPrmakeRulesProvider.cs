@@ -41,3 +41,12 @@ public class WorkItemTypeInvalidException(string type, IReadOnlyList<string> opt
     public string Type { get; } = type;
     public IReadOnlyList<string> Options { get; } = options;
 }
+
+/// <summary>
+/// 0112: resumo da Governança para o contexto do Especialista do PRMake (skills e versões, ajustes recentes, ações
+/// personalizadas, modo da governança) — implementado no host.
+/// </summary>
+public interface IPrmakeGovernanceContext
+{
+    Task<string> MarkdownAsync(CancellationToken cancellationToken);
+}

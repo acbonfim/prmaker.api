@@ -455,3 +455,26 @@ public class EpicCard
         return c;
     }
 }
+
+/// <summary>
+/// 0112: chave da conversa do <b>Especialista do PRMake</b> (Governança) — <c>PRMAKE</c>. Como o <c>E123</c> do épico, vai como
+/// <c>CardNumber</c> na conversa, na fila e nos itens; não é card do DevOps (<see cref="OwnerKey.IsCard"/>).
+/// </summary>
+public static class PrmakeKey
+{
+    public const string Value = "PRMAKE";
+
+    /// <summary>A chave é a da conversa do PRMake? (<c>PRMAKE</c>, <c>prmake</c>, <c>#PRMAKE</c>)</summary>
+    public static bool Is(string? key) =>
+        string.Equals((key ?? string.Empty).Trim().TrimStart('#').Trim(), Value, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>0112: dono de conversa/itens que não é card do DevOps — épico (<c>E123</c>) ou o PRMake (<c>PRMAKE</c>).</summary>
+public static class OwnerKey
+{
+    /// <summary>É card do DevOps? (nem épico nem PRMAKE)</summary>
+    public static bool IsCard(string? key) => !EpicKey.IsEpic(key) && !PrmakeKey.Is(key);
+
+    /// <summary>Chave normalizada do dono: épico (<c>E12</c>), <c>PRMAKE</c> ou o próprio texto.</summary>
+    public static string Normalize(string key) => PrmakeKey.Is(key) ? PrmakeKey.Value : EpicKey.Normalize(key) ?? key;
+}

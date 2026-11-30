@@ -39,6 +39,8 @@ public class DevOpsActionRunner(IDevOpsActionsService actions, ITimelineApplicat
     /// </summary>
     public static void EnsureCard(string? cardNumber)
     {
+        if (solvace.executionplans.domain.Entities.PrmakeKey.Is(cardNumber))
+            throw new InvalidOperationException("PRMAKE é a conversa da Governança, não um card do DevOps — use o número de um card.");
         if (solvace.executionplans.domain.Entities.EpicKey.IsEpic(cardNumber))
             throw new InvalidOperationException($"{cardNumber!.Trim()} é um épico da Mesa de gestão, não um card do DevOps — use o número de um card do épico.");
     }

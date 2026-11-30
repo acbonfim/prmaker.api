@@ -43,7 +43,8 @@ public class CaseChat
         var c = (card ?? string.Empty).Trim().TrimStart('#');
         if (c.Length is 0 or > 100)
             throw new DomainException("Card inválido.");
-        return c;
+        // 0112: a conversa do Especialista do PRMake é uma só, qualquer que seja a caixa.
+        return PrmakeKey.Is(c) ? PrmakeKey.Value : c;
     }
 
     /// <param name="requestedAt">Quando o pedido do executor foi criado: sessão de pedido anterior à limpeza não volta.</param>

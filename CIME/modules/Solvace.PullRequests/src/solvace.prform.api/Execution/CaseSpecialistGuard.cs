@@ -126,7 +126,9 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
         // 0099 (ajustes 2): histórias/bugs do épico (rascunho como quem pediu; conversão com a integração do DevOps de quem pediu).
         "prmake_epic_story_save", "prmake_epic_story_convert",
         // 0106: análise inicial do padrão (máquina de quem pediu) e o review do PR (responder, pedir nova revisão) como quem pediu.
-        "prmake_analysis_start", "prmake_pr_review_reply", "prmake_pr_request_review"
+        "prmake_analysis_start", "prmake_pr_review_reply", "prmake_pr_request_review",
+        // 0112: ajustes das skills, ações e ferramentas pela Governança (só admin; o Especialista do PRMake grava a pedido).
+        "prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save"
     };
 
     /// <summary>

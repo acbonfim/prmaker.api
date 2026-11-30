@@ -25,12 +25,14 @@ public sealed class EpicKeyCardFilter : IActionFilter
             return;
         foreach (var name in names)
         {
-            if (context.RouteData.Values.TryGetValue(name, out var value) && value?.ToString() is { } card && EpicKey.IsEpic(card))
+            if (context.RouteData.Values.TryGetValue(name, out var value) && value?.ToString() is { } card && !OwnerKey.IsCard(card))
             {
                 context.Result = new NotFoundObjectResult(new
                 {
-                    code = "epic",
-                    error = $"{card.Trim()} é um épico da Mesa de gestão, não um card do DevOps."
+                    code = PrmakeKey.Is(card) ? "prmake" : "epic",
+                    error = PrmakeKey.Is(card)
+                        ? "PRMAKE é a conversa da Governança, não um card do DevOps."
+                        : $"{card.Trim()} é um épico da Mesa de gestão, não um card do DevOps."
                 });
                 return;
             }

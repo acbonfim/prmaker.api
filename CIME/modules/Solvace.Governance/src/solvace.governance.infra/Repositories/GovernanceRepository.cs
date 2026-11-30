@@ -63,6 +63,14 @@ public class GovernanceRepository(GovernanceContext db) : IGovernanceRepository
 
     public void AddLesson(GovernanceLesson lesson) => db.Lessons.Add(lesson);
 
+    public Task<List<GovernanceSkillOverride>> GetSkillOverridesAsync(CancellationToken ct = default) =>
+        db.SkillOverrides.OrderBy(x => x.Id).ToListAsync(ct);
+
+    public Task<GovernanceSkillOverride?> GetSkillOverrideAsync(long id, CancellationToken ct = default) =>
+        db.SkillOverrides.FirstOrDefaultAsync(x => x.Id == id, ct);
+
+    public void AddSkillOverride(GovernanceSkillOverride item) => db.SkillOverrides.Add(item);
+
     public Task<List<GovernanceLessonSignal>> GetSignalsAsync(string? card, string? status, int take, CancellationToken ct = default)
     {
         var q = db.LessonSignals.AsQueryable();

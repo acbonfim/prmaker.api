@@ -42,4 +42,15 @@ public static class AIConfigurationKeys
     /// Vazio = as opções padrão, tiradas das resoluções reais (feature 0028).
     /// </summary>
     public const string BugClassificationPresets = "BugClassificationPresets";
+
+    /// <summary>
+    /// 0112: regras do "Gerar de novo com IA" dos Textos gerados (lidas pela tela). Vazio = as regras do código.
+    /// </summary>
+    public const string TextRegenerateRules = "TextRegenerateRules";
+
+    /// <summary>
+    /// 0112: instruções do pedido da passagem de conhecimento (o que vem antes do modelo e dos dados; lidas pela tela).
+    /// Vazio = as instruções do código.
+    /// </summary>
+    public const string HandoverInstructions = "HandoverInstructions";
 }

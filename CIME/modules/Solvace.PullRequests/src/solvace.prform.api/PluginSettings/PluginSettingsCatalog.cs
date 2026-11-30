@@ -110,7 +110,9 @@ public static class PluginSettingsCatalog
             new("devops", "Resumo no DevOps", "Resumo não técnico postado na discussion do card."),
             new("handover", "Passagem de conhecimento", "Modelo do formulário de handover."),
             new("provedor", "Instruções do provedor", "Instruções fixas enviadas em toda chamada de IA (system prompt)."),
-            new("teams", "Mensagem do Teams", "Título e corpo do pedido de aprovação de PR no Teams.")
+            new("teams", "Mensagem do Teams", "Título e corpo do pedido de aprovação de PR no Teams."),
+            new("especialistas", "Especialistas e Pergunte", "Orientações a mais que entram no pedido de cada especialista e do Pergunte (0112)."),
+            new("textos", "Textos gerados", "Regras do \"Gerar de novo com IA\" dos Textos gerados do card (0112).")
         ]),
         new("engenharia-reversa", "Engenharia reversa", "manage_search", "Aprovação, cobertura, geração e fontes da engenharia reversa (Base Solvace).",
         [
@@ -630,6 +632,21 @@ public static class PluginSettingsCatalog
             ] },
         new() { Section = "prompts", Group = "handover", Plugin = Ai, Key = "TemplatePassagemConhecimento", Type = SettingTypes.Prompt, ReadBy = FeSk,
             Label = "Modelo da passagem de conhecimento", Help = "Formulário (markdown) que a tela e a skill gerar-handover preenchem com os dados do card." },
+        // 0112: prompts que eram fixos no código — vazio = o texto de sempre (Governança → Ações inteligentes).
+        new() { Section = "prompts", Group = "handover", Plugin = Ai, Key = AIConfigurationKeys.HandoverInstructions, Type = SettingTypes.Prompt, ReadBy = Fe,
+            Label = "Instruções da passagem de conhecimento", Default = solvace.prform.Governance.SmartActionDefaults.HandoverInstructions,
+            Help = "O que a IA da tela recebe antes do modelo e dos dados do card ao gerar a passagem de conhecimento. Vazio = o padrão." },
+        new() { Section = "prompts", Group = "textos", Plugin = Ai, Key = AIConfigurationKeys.TextRegenerateRules, Type = SettingTypes.Prompt, ReadBy = Fe,
+            Label = "Regras do \"Gerar de novo com IA\"", Default = solvace.prform.Governance.SmartActionDefaults.TextRegenerateRules,
+            Help = "Regras (markdown, uma por linha) que a IA segue ao reescrever um texto do card. Vazio = o padrão." },
+        new() { Section = "prompts", Group = "especialistas", Plugin = Skills, Key = SkillsConfigurationKeys.SpecialistCaseInstructions, Type = SettingTypes.Prompt, ReadBy = Api,
+            Label = "Especialista do caso: orientações a mais", Help = "Entram no pedido de cada resposta do especialista do card, depois das instruções de sempre. Vazio = nenhuma." },
+        new() { Section = "prompts", Group = "especialistas", Plugin = Skills, Key = SkillsConfigurationKeys.SpecialistDeskInstructions, Type = SettingTypes.Prompt, ReadBy = Api,
+            Label = "Especialista de gestão: orientações a mais", Help = "Entram no pedido do especialista dos épicos (Mesa de gestão). Vazio = nenhuma." },
+        new() { Section = "prompts", Group = "especialistas", Plugin = Skills, Key = SkillsConfigurationKeys.SpecialistPrmakeInstructions, Type = SettingTypes.Prompt, ReadBy = Api,
+            Label = "Especialista do PRMake: orientações a mais", Help = "Entram no pedido do Especialista do PRMake (Governança). Vazio = nenhuma." },
+        new() { Section = "prompts", Group = "especialistas", Plugin = Skills, Key = SkillsConfigurationKeys.BaseAskInstructions, Type = SettingTypes.Prompt, ReadBy = Api,
+            Label = "Pergunte da Base Solvace: orientações a mais", Help = "Entram nas respostas do Pergunte (pelo executor e pelo provedor). Vazio = nenhuma." },
         new() { Section = "prompts", Group = "provedor", Plugin = Claude, Key = "SystemInstruction", Type = SettingTypes.Prompt, ReadBy = Api,
             Label = "Instruções fixas do Claude", Help = "Enviadas como system prompt em toda chamada. Vazio = nenhuma." },
         new() { Section = "prompts", Group = "provedor", Plugin = Gemini, Key = "SystemInstruction", Type = SettingTypes.Prompt, ReadBy = Api,

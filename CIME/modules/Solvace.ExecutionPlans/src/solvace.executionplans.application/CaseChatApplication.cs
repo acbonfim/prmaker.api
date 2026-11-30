@@ -28,7 +28,8 @@ public class CaseChatApplication(
     IRealTimeNotifier realTime,
     IPrmakeRulesProvider? rules = null,
     IWorkItemApplication? workItems = null,
-    IEpicApplication? epics = null)
+    IEpicApplication? epics = null,
+    IPrmakeGovernanceContext? governance = null)
 {
     public const string SpecialistName = "Especialista do caso";
     private const int DefaultPageSize = 200;
@@ -121,7 +122,8 @@ public class CaseChatApplication(
         await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Message, number = message.Number, userId = actor.UserId },
             cancellationToken);
 
-        var people = (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
+        // 0112: na conversa do Especialista do PRMake toda mensagem é um pedido a ele (mesmo com vários admins na conversa).
+        var people = PrmakeKey.Is(card) ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
         if (message.AsksSpecialist(people))
             await AskSpecialistAsync(card, actor, message.Deep, cancellationToken);
         return message.ToResponse(files);
@@ -696,7 +698,27 @@ public class CaseChatApplication(
         var sb = new StringBuilder();
         // 0099: chave de épico (E123) = caso da Mesa de gestão — o épico no lugar dos planos do card (épico não tem plano).
         var epic = EpicKey.TryParse(card, out var epicNumber) && epics is not null;
-        if (epic)
+        // 0112: conversa da Governança — skills, ações e ferramentas no lugar de card/plano.
+        var prmake = PrmakeKey.Is(card);
+        if (prmake)
+        {
+            card = PrmakeKey.Value;
+            sb.AppendLine("# Especialista do PRMake — conversa da Governança");
+            sb.AppendLine("Esta conversa é a da Governança do PRMake (não um card do DevOps): sem branch, PR, plano nem estado de card. " +
+                          "Aqui as pessoas (administradores) pedem ajustes nas skills, nas ações inteligentes e nas ferramentas do especialista.");
+            if (governance is not null)
+            {
+                try
+                {
+                    sb.AppendLine().Append(await governance.MarkdownAsync(cancellationToken));
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    sb.AppendLine().AppendLine($"(não consegui montar o resumo da governança: {e.Message} — use prmake_gov_skills / prmake_gov_actions)");
+                }
+            }
+        }
+        else if (epic)
         {
             card = EpicKey.Of(epicNumber);
             sb.AppendLine($"# Caso {card} — épico da Mesa de gestão");
@@ -713,8 +735,8 @@ public class CaseChatApplication(
         }
         else
             sb.AppendLine($"# Caso {card}");
-        List<ExecutionPlanSummaryResponse> summaries = epic ? [] : await planApp.GetByCardAsync(card, cancellationToken);
-        if (summaries.Count == 0 && !epic)
+        List<ExecutionPlanSummaryResponse> summaries = epic || prmake ? [] : await planApp.GetByCardAsync(card, cancellationToken);
+        if (summaries.Count == 0 && !epic && !prmake)
             sb.AppendLine().AppendLine("O card ainda não tem plano de execução (nenhuma análise registrada no PRMake).");
 
         foreach (var phase in new[] { ExecutionPhase.Analysis, ExecutionPhase.Correction })
@@ -765,15 +787,15 @@ public class CaseChatApplication(
         {
             sb.AppendLine().AppendLine(epic ? "## Regras de gestão do PRMake (resumo)" : "## Regras do PRMake (resumo)");
             sb.Append(rulesText);
-            sb.AppendLine(epic
+            sb.AppendLine(epic || prmake
                 ? "Regras completas em prmake_rules (card " + card + ")."
                 : "Nunca invente nome de branch, base ou destino: use estas regras (completas em prmake_rules).");
         }
         // 0106: lições aprendidas do especialista e sinais de erro abertos deste card (vira lição na mesma vez).
-        if (rules is not null && await rules.LessonsMarkdownAsync(epic ? "especialista-de-gestao" : "especialista-do-caso", card, 15, cancellationToken)
+        if (rules is not null && await rules.LessonsMarkdownAsync(prmake ? "especialista-do-prmake" : epic ? "especialista-de-gestao" : "especialista-do-caso", card, 15, cancellationToken)
                 is { Length: > 0 } lessonsText)
             sb.Append(lessonsText);
-        if (workItems is not null)
+        if (workItems is not null && !prmake)
         {
             sb.AppendLine().AppendLine("## Itens de trabalho");
             string? itemsText = null;
@@ -992,6 +1014,9 @@ public class CaseChatApplication(
 
     private async Task<List<string>> KnowsAsync(string card, CancellationToken cancellationToken)
     {
+        // 0112: o Especialista do PRMake conhece as skills, as ações inteligentes, as ferramentas e a governança.
+        if (PrmakeKey.Is(card))
+            return ["Skills (versão vigente)", "Ações inteligentes", "Ferramentas do especialista", "Governança", "Código do PRMake (se estiver na máquina)"];
         // 0099: no épico o especialista conhece o épico, os cards e o board do DevOps (não há card nem plano).
         if (EpicKey.IsEpic(card))
             return ["Épico + cards", "Board do DevOps", "Itens de trabalho", "Base Solvace", "Banco (só leitura)"];

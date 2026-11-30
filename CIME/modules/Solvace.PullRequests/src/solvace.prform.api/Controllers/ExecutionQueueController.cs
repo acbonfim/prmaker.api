@@ -143,6 +143,8 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
                 // 0080: o especialista roda com o token do caso (só lê e conversa) e o modelo dele.
                 claim.CaseToken = caseTokens.Issue(User, claim.Request.Id, claim.Request.CardNumber);
                 claim.Model = await ModelForAsync(claim.Request.Deep ? DeepSpecialistPhase : ExecutionQueueApplication.SpecialistPhase, settings, logger, ct);
+                // 0112: orientações a mais de cada especialista (Governança → Ações inteligentes).
+                await AppendInstructionsAsync(claim, SpecialistInstructionsKey(claim.Request.CardNumber), settings, logger, ct);
                 return Ok(claim);
             }
             if (claim.Request.Kind == ExecutionRequestKind.AiGenerate)
@@ -157,11 +159,40 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
                 // 0102: pergunta da Base Solvace — token só das ferramentas da Base, modelo básico com pouco esforço.
                 (claim.Model, claim.Effort) = await BaseAskModelAsync(claim.Request.Deep, settings, logger, ct);
                 claim.CaseToken = baseTokens.Issue(User, claim.Request.Id, claim.Model);
+                await AppendInstructionsAsync(claim, solvace.prform.Skills.SkillsConfigurationKeys.BaseAskInstructions, settings, logger, ct);
                 return Ok(claim);
             }
             claim.Model = await ModelForAsync(claim.Phase, settings, logger, ct);
             return Ok(claim);
         });
+
+    /// <summary>0112: chave das orientações a mais do especialista pela conversa (card, épico ou PRMAKE).</summary>
+    public static string SpecialistInstructionsKey(string card) =>
+        PrmakeKey.Is(card) ? solvace.prform.Skills.SkillsConfigurationKeys.SpecialistPrmakeInstructions
+        : EpicKey.IsEpic(card) ? solvace.prform.Skills.SkillsConfigurationKeys.SpecialistDeskInstructions
+        : solvace.prform.Skills.SkillsConfigurationKeys.SpecialistCaseInstructions;
+
+    /// <summary>0112: bloco das orientações a mais no fim do pedido (vazio = nada).</summary>
+    public static string InstructionsBlock(string? text) => string.IsNullOrWhiteSpace(text)
+        ? string.Empty
+        : "\n\nOrientacoes a mais da Governanca do PRMake (valem sobre o resto quando conflitarem; nao liberam o que as regras fixas proibem):\n" + text.Trim();
+
+    private static async Task AppendInstructionsAsync(ExecutionClaimResponse claim, string key,
+        solvace.prform.application.UserIntegrations.IPluginConfigurationResolver settings, ILogger logger, CancellationToken ct)
+    {
+        try
+        {
+            var config = await settings.GetEffectiveConfigurationAsync(solvace.prform.Skills.SkillsConfigurationKeys.PluginName, ct);
+            var block = InstructionsBlock(solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config, key, string.Empty));
+            if (block.Length == 0) return;
+            claim.FreshPrompt += block;
+            claim.ResumePrompt += block;
+        }
+        catch (Exception e) when (e is InvalidOperationException or solvace.prform.application.UserIntegrations.PersonalIntegrationRequiredException)
+        {
+            logger.LogWarning(e, "Sem as orientações a mais ({Key}) — o pedido segue com as de sempre", key);
+        }
+    }
 
     /// <summary>0102: efforts que o Claude Code aceita em <c>--effort</c>.</summary>
     public static readonly IReadOnlySet<string> Efforts = new HashSet<string>(StringComparer.Ordinal) { "low", "medium", "high", "xhigh", "max" };
