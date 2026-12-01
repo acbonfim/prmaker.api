@@ -56,6 +56,27 @@ public static class GovernanceDefaults
                 Patterns = [@"\b(sqlcmd|psql|mysql|sql-query\.(sh|py)|mongosh?)\b"],
                 AllOf = [@"\b(insert\s+into|update\s+\S+\s+set|delete\s+from|drop\s+(table|database|schema)|truncate\s+|alter\s+table|merge\s+into|exec(ute)?\s+sp_)"]
             }),
+        // 2026-12-01 (card 79104): erro encontrado num item do DynamoDB pode ser corrigido pontualmente pelo Claude — só aquele
+        // item, com backup antes, condição e conferência depois. Em massa e operação na tabela continuam proibidos.
+        new("dynamodb-no-bulk", "DynamoDB: nada em massa nem na tabela", "dados", GovernanceEffect.Block, 55,
+            "No DynamoDB só vale a correção pontual de um item (update-item/put-item/delete-item na chave do erro encontrado) — " +
+            "nada em lote, em laço, a partir de scan/query, nem operação na tabela.",
+            "Barra batch-write/transact-write, operações de tabela/backup/TTL e escrita em laço ou a partir de scan/query.",
+            new RuleMatch
+            {
+                Tools = ["Bash"],
+                Patterns =
+                [
+                    @"\baws\s+dynamodb\s+(batch-write-item|transact-write-items|delete-table|create-table|update-table|restore-table\S*|import-table|delete-backup|update-time-to-live|update-continuous-backups|update-contributor-insights|update-kinesis-streaming-destination|(put|delete)-resource-policy|create-global-table|update-global-table\S*|execute-statement|batch-execute-statement|execute-transaction)\b",
+                    @"\baws\s+dynamodb\s+(scan|query)\b[^;&]*\|[^;&]*\b(update-item|put-item|delete-item)\b",
+                    @"\b(for|while|xargs|parallel)\b[^\n]*\baws\s+dynamodb\s+(update-item|put-item|delete-item)\b"
+                ]
+            }),
+        new("dynamodb-pointwise", "DynamoDB: correção pontual", "dados", GovernanceEffect.Warn, 56,
+            "Correção pontual no DynamoDB: só o item do erro encontrado, com o backup (get-item) gravado como evidência antes, " +
+            "--condition-expression conferindo o valor lido e get-item depois para conferir.",
+            "Avisa (e registra na trilha) toda escrita de um item no DynamoDB — permitida só para corrigir o erro encontrado no card.",
+            new RuleMatch { Tools = ["Bash"], Patterns = [@"\baws\s+dynamodb\s+(update-item|put-item|delete-item)\b"] }),
         new("no-cognito-writes", "Cognito somente leitura", "dados", GovernanceEffect.Block, 60,
             "Alteração no Cognito não é permitida.",
             "Barra comandos aws cognito-idp que criam, alteram ou apagam.",

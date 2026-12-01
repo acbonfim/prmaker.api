@@ -25,6 +25,17 @@ CARD_DIR=~/.prmake/cards/<card>                             # cache do card (dad
   desatualizada ou comando que falta: espere a pessoa com "A skill <nome> desta maquina esta desatualizada. Para atualizar,
   rode no terminal: `bash ~/.claude/skills/.prmake/prmake-skills.sh update --force <nome>` e depois clique em Ja resolvi."
   **Nunca** edite nem sugira editar arquivos de `~/.claude/skills` (a governanca barra).
+0b. **Correcao pontual no DynamoDB (autorizada em 2026-12-01, card 79104) — SO quando a analise encontrou o erro num item
+   salvo no DynamoDB** (ex.: filtro avancado salvo com data invalida). E a unica escrita em dado de producao que o Claude faz;
+   banco SQL continua por script via chamado. Passo a passo, sem pular:
+   1. `aws dynamodb get-item` na **chave do erro** (tabela e chave da analise) → grave o JSON como evidencia
+      (`backup-dynamodb-<card>-<tabela>.json`, kind `data`) e o desfazer no `undo` da sub-tarefa (`put-item` com o backup).
+   2. Corrija **so esse item**: `update-item` (prefira `REMOVE`/`SET` so do atributo errado), `put-item` ou `delete-item`, sempre com
+      `--condition-expression` conferindo o valor lido. Nunca `batch-write-item`, `transact-write-items`, PartiQL, laco
+      (`for`/`xargs`), escrita a partir de `scan`/`query` nem operacao na tabela — a governanca barra.
+   3. `get-item` de novo e confira; com acesso a tela, print do antes/depois.
+   4. Sem permissao de escrita nesta maquina: espere a pessoa ("Já resolvi") — nunca procure outra credencial. Erro em varios
+      itens nao e pontual: script via chamado.
 1. **Toda gravacao pelo PRMake** (MCP ou `prmake-plan.sh`): PR, card no DevOps, Timeline, status das sub-tarefas.
    Nada de PAT nem API direta do GitHub/DevOps. `git` local (worktree, commit, push da branch de trabalho) e permitido.
 2. **Nunca mescle nem aprove PR.** A sub-tarefa de PR conclui quando o PR esta **aberto**; o merge e humano.
