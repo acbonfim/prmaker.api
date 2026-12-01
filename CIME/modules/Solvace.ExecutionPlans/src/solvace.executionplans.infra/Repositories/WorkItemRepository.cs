@@ -73,7 +73,11 @@ public class WorkItemRepository(ExecutionPlanContext context) : IWorkItemReposit
     {
         var items = await context.WorkItems.AsNoTracking()
             .Where(i => i.ScheduledAt != null && i.ScheduledAt <= now
-                        && (i.Status == WorkItemStatus.Pending || i.Status == WorkItemStatus.Failed))
+                        && (i.Status == WorkItemStatus.Pending || i.Status == WorkItemStatus.Failed
+                            // 0114: recorrente — inclusive rodando/esperando (a ocorrência vira "pulada").
+                            || i.RecurrenceUnit != null && i.RecurrenceEndedAt == null
+                               && i.Status != WorkItemStatus.Completed && i.Status != WorkItemStatus.Cancelled
+                               && i.Status != WorkItemStatus.Reverted && i.Status != WorkItemStatus.Reverting))
             .OrderBy(i => i.ScheduledAt)
             .Select(i => i.Number)
             .Take(limit)
@@ -89,6 +93,17 @@ public class WorkItemRepository(ExecutionPlanContext context) : IWorkItemReposit
             .Take(limit)
             .ToListAsync(cancellationToken);
         return (items, tasks);
+    }
+
+    public async Task<(List<WorkItemRun> Runs, bool More)> ListRunsAsync(Guid workItemId, int limit, CancellationToken cancellationToken)
+    {
+        var runs = await context.WorkItemRuns.AsNoTracking()
+            .Where(r => r.WorkItemId == workItemId)
+            .OrderByDescending(r => r.Id)
+            .Take(limit + 1)
+            .ToListAsync(cancellationToken);
+        var more = runs.Count > limit;
+        return (more ? runs.Take(limit).ToList() : runs, more);
     }
 
     public Task<List<WorkItem>> GetByPlanAsync(Guid planId, CancellationToken cancellationToken) =>

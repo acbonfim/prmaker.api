@@ -18,6 +18,12 @@ public class CreateFromTemplateRequest
     public string? Type { get; set; }
     public bool AllowDuplicate { get; set; }
     public string? DuplicateReason { get; set; }
+    /// <summary>0103: item agendado (ISO-8601; sem fuso = Brasília). 0114: com recorrência, a primeira execução.</summary>
+    public string? ScheduledAt { get; set; }
+    /// <summary>0103: em espera sem data.</summary>
+    public bool Parked { get; set; }
+    /// <summary>0114: item recorrente (Ferramentas).</summary>
+    public WorkRecurrenceInput? Recurrence { get; set; }
 }
 
 /// <summary>

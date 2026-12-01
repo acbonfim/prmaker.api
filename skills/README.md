@@ -64,6 +64,13 @@ Rodada 5: o `especialista-do-caso` **executa** as acoes que a pessoa pede (Timel
 criar/cancelar/executar item) com a integracao de quem pediu — nunca o plano; item com `sql-script` ganha sozinho as
 sub-tarefas do chamado (o `executar-item-de-trabalho` grava o chamado completo com `prmake_work_item_file`, kind `ticket`).
 
+**Itens recorrentes (0114)**: so na Mesa de gestao (especialista de gestao, card `E<n>`), pelas Ferramentas ou criando o
+item a mao na Bancada — `recurrence {unit: minute|hour|day|week|month, every, days?, until?, maxRuns?}` no
+`prmake_work_item_create`/`prmake_tool_run` (o MCP recusa fora do epico). Entre as execucoes o item fica `recurring`
+(laranja); cada execucao recomeca as sub-tarefas e, ao terminar, vira uma linha do historico (`GET WorkItems/{n}/runs`,
+`prmake_work_recurrence history`); `skip-next` cancela so a proxima, `stop` encerra. Ocorrencia com a anterior ainda rodando
+fica pulada (sem rodar por cima); o tique e o mesmo do agendamento.
+
 **Agendamento (0103)**: item ou sub-tarefa pode esperar uma hora (`prmake_work_schedule(card, number, set|park|clear|run-now,
 at?)`; `at` ISO com offset — sem offset = Brasilia — ou `+2h30m`/`+1d`, ate 60 dias). Na hora o PRMake roda sozinho, na
 maquina de quem agendou; sub-tarefa agendada segura so ela e as dependentes (vale no espelho do plano: `scheduledAt` na

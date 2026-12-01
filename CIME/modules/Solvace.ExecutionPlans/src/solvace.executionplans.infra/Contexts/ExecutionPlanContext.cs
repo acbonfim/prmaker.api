@@ -36,6 +36,7 @@ public class ExecutionPlanContext : DbContext
     public DbSet<WorkItem> WorkItems { get; set; }
     public DbSet<WorkItemTask> WorkItemTasks { get; set; }
     public DbSet<WorkItemLog> WorkItemLogs { get; set; }
+    public DbSet<WorkItemRun> WorkItemRuns { get; set; }
     public DbSet<WorkItemFile> WorkItemFiles { get; set; }
     public DbSet<WorkItemFileContent> WorkItemFileContents { get; set; }
     public DbSet<WorkItemDeliverable> WorkItemDeliverables { get; set; }
@@ -555,9 +556,22 @@ public class ExecutionPlanContext : DbContext
             entity.Ignore(e => e.AwaitsSchedule);
             entity.Ignore(e => e.NextTaskScheduleAt);
             entity.Ignore(e => e.ScheduleBlock);
+            // 0114: recorrência do item e a execução em andamento.
+            entity.Property(e => e.RecurrenceUnit).HasMaxLength(10);
+            entity.Property(e => e.RecurrenceDays).HasMaxLength(40);
+            entity.Property(e => e.RecurrenceRunCount).HasDefaultValue(0);
+            entity.Property(e => e.RecurrenceEvery).HasDefaultValue(0);
+            entity.Property(e => e.RecurrenceEndedBy).HasMaxLength(200);
+            entity.Property(e => e.RunTrigger).HasMaxLength(20);
+            entity.Property(e => e.RunActor).HasMaxLength(WorkItemRun.MaxActorLength);
+            entity.Ignore(e => e.Recurrence);
+            entity.Ignore(e => e.IsRecurring);
+            entity.Ignore(e => e.RunOpen);
+            entity.Ignore(e => e.RecurrenceLabel);
 
             entity.HasMany(e => e.Tasks).WithOne().HasForeignKey(t => t.WorkItemId).OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(e => e.Logs).WithOne().HasForeignKey(l => l.WorkItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.Runs).WithOne().HasForeignKey(r => r.WorkItemId).OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(e => e.Number).IsUnique();
             entity.HasIndex(e => e.CardNumber);
@@ -603,6 +617,22 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.Actor).IsRequired().HasMaxLength(WorkItemLog.MaxActorLength);
             entity.Property(e => e.Kind).IsRequired().HasMaxLength(WorkItemLog.MaxKindLength);
             entity.Property(e => e.Text).IsRequired().HasMaxLength(WorkItemLog.MaxTextLength);
+
+            entity.HasIndex(e => new { e.WorkItemId, e.Id });
+        });
+
+        // 0114: histórico de execuções do item recorrente (só inserido).
+        modelBuilder.Entity<WorkItemRun>(entity =>
+        {
+            entity.ToTable("WorkItemRuns");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).UseIdentityByDefaultColumn();
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Trigger).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Actor).IsRequired().HasMaxLength(WorkItemRun.MaxActorLength);
+            entity.Property(e => e.Summary).HasMaxLength(WorkItemRun.MaxSummaryLength);
+            entity.Property(e => e.TasksJson).HasColumnName("Tasks").IsRequired().HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
+            entity.Ignore(e => e.Tasks);
 
             entity.HasIndex(e => new { e.WorkItemId, e.Id });
         });

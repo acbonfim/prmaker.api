@@ -53,6 +53,8 @@ public class WorkItemResponse
     public DateTimeOffset? NextScheduledAt { get; set; }
     /// <summary>0103: por que o item não pode ser agendado agora (null = pode).</summary>
     public string? ScheduleBlock { get; set; }
+    /// <summary>0114: regra de recorrência (null = item comum).</summary>
+    public WorkRecurrenceResponse? Recurrence { get; set; }
 
     public static WorkItemResponse From(WorkItem item, string? planPhase = null, string? activity = null) => new()
     {
@@ -90,6 +92,110 @@ public class WorkItemResponse
         Parked = item.Parked,
         NextScheduledAt = item.NextTaskScheduleAt,
         ScheduleBlock = item.ScheduleBlock,
+        Recurrence = WorkRecurrenceResponse.From(item),
+    };
+}
+
+/// <summary>0114: recorrência do item.</summary>
+public class WorkRecurrenceResponse
+{
+    public string Unit { get; set; } = WorkRecurrenceUnit.Day;
+    public int Every { get; set; }
+    public List<string> Days { get; set; } = [];
+    public DateTimeOffset? Until { get; set; }
+    public int? MaxRuns { get; set; }
+    /// <summary>"Todo dia às 08:00 (Brasília)".</summary>
+    public string Label { get; set; } = string.Empty;
+    /// <summary>Primeira execução (âncora).</summary>
+    public DateTimeOffset? FirstAt { get; set; }
+    /// <summary>Execuções já iniciadas.</summary>
+    public int Runs { get; set; }
+    /// <summary>Próxima execução (null = encerrada ou nenhuma).</summary>
+    public DateTimeOffset? NextAt { get; set; }
+    /// <summary>Recorrência valendo.</summary>
+    public bool Active { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public string? EndedBy { get; set; }
+    /// <summary>Execução em andamento: começou neste horário.</summary>
+    public DateTimeOffset? RunStartedAt { get; set; }
+
+    public static WorkRecurrenceResponse? From(WorkItem item)
+    {
+        if (item.Recurrence is not { } rule) return null;
+        return new WorkRecurrenceResponse
+        {
+            Unit = rule.Unit,
+            Every = rule.Every,
+            Days = rule.Days.Select(WorkRecurrence.DayCode).ToList(),
+            Until = rule.Until,
+            MaxRuns = rule.MaxRuns,
+            Label = item.RecurrenceLabel ?? string.Empty,
+            FirstAt = item.RecurrenceAnchor,
+            Runs = item.RecurrenceRunCount,
+            NextAt = item.IsRecurring ? item.ScheduledAt : null,
+            Active = item.IsRecurring,
+            EndedAt = item.RecurrenceEndedAt,
+            EndedBy = item.RecurrenceEndedBy,
+            RunStartedAt = item.RunStartedAt,
+        };
+    }
+}
+
+/// <summary>0114: <c>GET WorkItems/{number}/runs</c> — próxima execução, a em andamento e as terminadas (mais recentes primeiro).</summary>
+public class WorkItemRunsResponse
+{
+    public long Number { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Status { get; set; } = WorkItemStatus.Pending;
+    public WorkRecurrenceResponse? Recurrence { get; set; }
+    /// <summary>Próxima execução marcada (null = nenhuma).</summary>
+    public DateTimeOffset? NextAt { get; set; }
+    public WorkItemRunResponse? Current { get; set; }
+    public List<WorkItemRunResponse> Runs { get; set; } = [];
+    /// <summary>Há mais execuções antigas além das devolvidas.</summary>
+    public bool More { get; set; }
+}
+
+public class WorkItemRunResponse
+{
+    public long? Id { get; set; }
+    /// <summary>Número da execução (0 = ocorrência pulada/cancelada, que não rodou).</summary>
+    public int Sequence { get; set; }
+    /// <summary>running | waiting | completed | failed | skipped | cancelled.</summary>
+    public string Status { get; set; } = WorkItemRunStatus.Completed;
+    public string Trigger { get; set; } = WorkItemRunTrigger.Schedule;
+    public DateTimeOffset? ScheduledFor { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public string? Actor { get; set; }
+    public string? Summary { get; set; }
+    public List<WorkItemRunTask> Tasks { get; set; } = [];
+
+    public static WorkItemRunResponse From(WorkItemRun run) => new()
+    {
+        Id = run.Id,
+        Sequence = run.Sequence,
+        Status = run.Status,
+        Trigger = run.Trigger,
+        ScheduledFor = run.ScheduledFor,
+        StartedAt = run.StartedAt,
+        FinishedAt = run.FinishedAt,
+        Actor = run.Actor,
+        Summary = run.Summary,
+        Tasks = run.Tasks.ToList(),
+    };
+
+    /// <summary>A execução em andamento (ainda no item).</summary>
+    public static WorkItemRunResponse? Current(WorkItem item) => item.RunStartedAt is not { } started ? null : new()
+    {
+        Sequence = item.RecurrenceRunCount,
+        Status = item.Status == WorkItemStatus.Waiting ? "waiting" : "running",
+        Trigger = item.RunTrigger ?? WorkItemRunTrigger.Schedule,
+        ScheduledFor = item.RunScheduledFor,
+        StartedAt = started,
+        Actor = item.RunActor,
+        Summary = $"{item.Tasks.Count(t => WorkTaskStatus.IsDone(t.Status))} de {item.Tasks.Count(t => t.Status is not (WorkTaskStatus.Cancelled or WorkTaskStatus.Reverted))} sub-tarefa(s) feitas até agora.",
+        Tasks = item.OrderedTasks.Select(t => new WorkItemRunTask { Number = t.Number, Title = t.Title, Kind = t.Kind, Status = t.Status, Result = WorkItem.Clean(t.Result, WorkItemRun.MaxTaskResultLength) }).ToList(),
     };
 }
 

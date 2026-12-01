@@ -97,7 +97,9 @@ public partial class WorkItem
     }
 
     /// <summary>Pode editar: item pendente com todas as sub-tarefas pendentes.</summary>
-    public bool Editable => Status == WorkItemStatus.Pending && Tasks.All(t => t.Status == WorkTaskStatus.Pending);
+    public bool Editable => Status == WorkItemStatus.Pending && Tasks.All(t => t.Status == WorkTaskStatus.Pending)
+                            // 0114: recorrente parado entre execuções — a próxima já roda com o item editado.
+                            || Status == WorkItemStatus.Recurring && !RunOpen && ActiveRequestId is null;
 
     public IEnumerable<WorkItemTask> OrderedTasks => Tasks.OrderBy(t => t.Order);
 
@@ -276,7 +278,7 @@ public partial class WorkItem
         if (WorkItemStatus.IsClosed(Status) || Status == WorkItemStatus.Reverting)
             throw new DomainException($"O item #{Number} está {Status} — não dá para executar.");
         ActiveRequestId = requestId ?? ActiveRequestId;
-        if (Status is WorkItemStatus.Pending or WorkItemStatus.Failed)
+        if (Status is WorkItemStatus.Pending or WorkItemStatus.Failed or WorkItemStatus.Recurring)
             Status = WorkItemStatus.Queued;
         UpdatedAt = now;
         AddLog(null, actor, WorkItemLogKind.Request, requestId is null ? "Execução pedida (retomando o plano)." : "Execução pedida (na fila).", now);
@@ -329,6 +331,12 @@ public partial class WorkItem
             AddLog(null, "Fila", WorkItemLogKind.Request, $"Pedido de execução {requestStatus}.", now);
             if (unfinished is not null)
                 AddLog(null, "Fila", WorkItemLogKind.Status, unfinished, now);
+            // 0114: a execução do item recorrente terminou sem concluir (falhou ou parou nas pausadas) — vai para o histórico.
+            if (unfinished is not null && RunOpen)
+            {
+                if (Status == WorkItemStatus.Pending) Status = WorkItemStatus.Failed;
+                SettleRun("Fila", unfinished, now);
+            }
         }
         return changed;
     }
@@ -512,6 +520,11 @@ public partial class WorkItem
         ActiveRequestId = null;
         ScheduledAt = null;
         Parked = false;
+        if (IsRecurring)
+        {
+            RecurrenceEndedAt = now;
+            RecurrenceEndedBy = Clean(actor, 200);
+        }
         SetStatus(WorkItemStatus.Cancelled, actor, r is null ? "Item cancelado." : $"Item cancelado: {r}", now);
     }
 
@@ -776,12 +789,18 @@ public partial class WorkItem
             next = FollowsPlan || ActiveRequestId is not null || Status is WorkItemStatus.Queued ? WorkItemStatus.Running : WorkItemStatus.Pending;
         else next = ActiveRequestId is not null ? WorkItemStatus.Queued
             : Status is WorkItemStatus.Queued ? WorkItemStatus.Queued : WorkItemStatus.Pending;
-        SetStatus(next, actor, null, now);
+        SetStatus(RecurringStatus(next), actor, null, now);
     }
 
     private void SetStatus(string status, string actor, string? text, DateTimeOffset now)
     {
         if (Status == status) return;
+        try { SetStatusCore(status, actor, text, now); }
+        finally { SettleRun(actor, null, now); }
+    }
+
+    private void SetStatusCore(string status, string actor, string? text, DateTimeOffset now)
+    {
         var previous = Status;
         Status = status;
         if (status is WorkItemStatus.Running or WorkItemStatus.Waiting) StartedAt ??= now;
@@ -789,7 +808,7 @@ public partial class WorkItem
             CompletedAt = now;
         else if (status is not WorkItemStatus.Failed)
             CompletedAt = null;
-        if (status is WorkItemStatus.Completed or WorkItemStatus.Reverted)
+        if (status is WorkItemStatus.Completed or WorkItemStatus.Reverted or WorkItemStatus.Recurring)
             ActiveRequestId = null;
         UpdatedAt = now;
         AddLog(null, actor, WorkItemLogKind.Status, text ?? $"Status: {previous} → {status}.", now);

@@ -352,8 +352,15 @@ public partial class WorkItemApplication : IWorkItemApplication
         var now = DateTimeOffset.UtcNow;
         var item = new WorkItem(cardNumber, type, req.Title, req.Description, o, req.TemplateKey, planId, tasks,
             actor.UserId, actor.Name, now);
+        // 0114: item recorrente (a primeira execução é o scheduledAt, ou daqui a um intervalo).
+        if (req.Recurrence is { } recurrence)
+        {
+            if (planId is not null)
+                throw new DomainException("Item ligado a um plano não repete — a recorrência é de item avulso.");
+            ApplyRecurrence(item, recurrence, req.ScheduledAt, actor, now);
+        }
         // 0103: item que já nasce agendado (ou em espera sem data).
-        if (ScheduleTime.Parse(req.ScheduledAt, now) is { } at)
+        else if (ScheduleTime.Parse(req.ScheduledAt, now) is { } at)
             item.Schedule(at, false, actor.Name, actor.UserId, now);
         else if (req.Parked)
             item.Schedule(null, true, actor.Name, actor.UserId, now);
@@ -765,13 +772,31 @@ public partial class WorkItemApplication : IWorkItemApplication
 
     // ================================================================ executar / cancelar / desfazer
 
-    public async Task<WorkItemResponse> ExecuteAsync(long number, ExecutionActor actor, CancellationToken ct, bool runNow = false)
+    public Task<WorkItemResponse> ExecuteAsync(long number, ExecutionActor actor, CancellationToken ct, bool runNow = false) =>
+        ExecuteCoreAsync(number, actor, ct, runNow, occurrence: null);
+
+    /// <summary><paramref name="occurrence"/>: 0114 — horário da recorrência que chegou (null = alguém pediu).</summary>
+    private async Task<WorkItemResponse> ExecuteCoreAsync(long number, ExecutionActor actor, CancellationToken ct, bool runNow, DateTimeOffset? occurrence)
     {
         var item = await _items.GetByNumberAsync(number, ct) ?? throw NotFound(number);
         if (WorkItemStatus.IsClosed(item.Status) || item.Status == WorkItemStatus.Reverting)
             throw new DomainException($"O item #{item.Number} está {item.Status} — não dá para executar. Crie um novo a partir dele.");
+        var recurringRun = false;
+        // 0114: recorrente — "executar agora" (ou o horário) começa uma execução sem mexer na recorrência; a execução em
+        // andamento (aguardando alguém) só continua.
+        if (item.IsRecurring)
+        {
+            if (!item.RunOpen)
+            {
+                if (!runNow)
+                    throw new WorkItemScheduledException(item.Number, item.ScheduledAt);
+                item = await MutateAsync(() => _items.GetByNumberAsync(number, ct), number,
+                    i => i.BeginRun(occurrence is null ? WorkItemRunTrigger.Manual : WorkItemRunTrigger.Schedule, occurrence, actor.Name, DateTimeOffset.UtcNow), ct);
+                recurringRun = true;
+            }
+        }
         // 0103: agendado/em espera só roda pelo "executar agora" (ou no horário) — tira o agendamento antes.
-        if (item.AwaitsSchedule)
+        else if (item.AwaitsSchedule)
         {
             if (!runNow)
                 throw new WorkItemScheduledException(item.Number, item.ScheduledAt);
@@ -810,7 +835,15 @@ public partial class WorkItemApplication : IWorkItemApplication
         {
             if (item.ActiveRequestId is not null)
                 return (await ToResponsesAsync([item], ct))[0];
-            requestId = await Queue.EnqueueAsync(item, actor, ct);
+            try
+            {
+                requestId = await Queue.EnqueueAsync(item, actor, ct);
+            }
+            catch (DomainException e) when (recurringRun)
+            {
+                await AbortRunAsync(number, e.Message, actor, ct);
+                throw;
+            }
         }
 
         _items.DetachWorkItems();

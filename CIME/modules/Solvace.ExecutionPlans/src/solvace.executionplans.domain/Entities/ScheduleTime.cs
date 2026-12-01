@@ -17,7 +17,11 @@ public static partial class ScheduleTime
     public static readonly TimeSpan PastTolerance = TimeSpan.FromMinutes(2);
 
     /// <summary>Lê o horário (null/vazio = null). Inválido, no passado ou longe demais → <see cref="DomainException"/>.</summary>
-    public static DateTimeOffset? Parse(string? value, DateTimeOffset now)
+    public static DateTimeOffset? Parse(string? value, DateTimeOffset now) =>
+        ParseRaw(value, now) is { } at ? Validate(at, now) : null;
+
+    /// <summary>0114: lê o horário sem conferir passado/limite (fim da recorrência pode passar dos 60 dias). Em UTC.</summary>
+    public static DateTimeOffset? ParseRaw(string? value, DateTimeOffset now)
     {
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
@@ -39,7 +43,7 @@ public static partial class ScheduleTime
             at = FromBrasilia(local);
         else
             throw new DomainException($"Horário inválido: '{text}' — use ISO-8601 (2026-11-26T04:30:00-03:00; sem fuso = Brasília) ou relativo (+2h30m).");
-        return Validate(at, now);
+        return at.ToUniversalTime();
     }
 
     /// <summary>Confere o horário (no passado ou longe demais → erro) e devolve em UTC, sem segundos quebrados.</summary>

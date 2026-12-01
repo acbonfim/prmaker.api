@@ -304,6 +304,25 @@ public partial class WorkItemTask
         CompletedAt = null;
     }
 
+    /// <summary>
+    /// 0114: nova execução do item recorrente — volta a pendente limpa (o resultado da execução anterior ficou no histórico
+    /// de execuções do item). Pausa/agendamento da sub-tarefa saem: quem marca o horário é a recorrência.
+    /// </summary>
+    internal void ResetForRun(DateTimeOffset now)
+    {
+        Status = WorkTaskStatus.Pending;
+        Result = null;
+        OutputJson = "{}";
+        UndoJson = null;
+        StartedAt = null;
+        CompletedAt = null;
+        Held = false;
+        HeldBy = null;
+        ScheduledAt = null;
+        ScheduledById = null;
+        UpdatedAt = now;
+    }
+
     internal void Touch(DateTimeOffset now) => UpdatedAt = now;
 
     private void AppendResult(string line)

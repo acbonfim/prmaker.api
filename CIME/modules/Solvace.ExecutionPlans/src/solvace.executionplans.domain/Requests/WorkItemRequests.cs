@@ -44,6 +44,46 @@ public class CreateWorkItemRequest
     public string? ScheduledAt { get; set; }
     /// <summary>0103: item em espera sem data (opcional) — só roda quando alguém executar ou agendar.</summary>
     public bool Parked { get; set; }
+    /// <summary>
+    /// 0114: item recorrente — repete na regra a partir da primeira execução (<see cref="ScheduledAt"/>; sem ela, daqui a um
+    /// intervalo). Só item avulso.
+    /// </summary>
+    public WorkRecurrenceInput? Recurrence { get; set; }
+}
+
+/// <summary>0114: regra de recorrência como chega da tela/MCP.</summary>
+public class WorkRecurrenceInput
+{
+    /// <summary>minute | hour | day | week | month.</summary>
+    public string? Unit { get; set; }
+    /// <summary>A cada quantos (padrão 1).</summary>
+    public int? Every { get; set; }
+    /// <summary>Semana: dias (mon, tue, wed, thu, fri, sat, sun).</summary>
+    public List<string>? Days { get; set; }
+    /// <summary>Não roda depois disto (ISO-8601; sem fuso = Brasília).</summary>
+    public string? Until { get; set; }
+    /// <summary>Encerra depois de tantas execuções.</summary>
+    public int? MaxRuns { get; set; }
+}
+
+/// <summary>0114: <c>POST WorkItems/{number}/recurrence</c>.</summary>
+public class WorkItemRecurrenceRequest
+{
+    /// <summary>skip-next (cancela só a próxima execução) | stop (encerra a recorrência) | set (combina/troca a regra).</summary>
+    public string? Action { get; set; }
+    /// <summary>set: a regra.</summary>
+    public WorkRecurrenceInput? Recurrence { get; set; }
+    /// <summary>set: primeira execução (ISO-8601; sem fuso = Brasília; ou +2h). Sem ela, daqui a um intervalo.</summary>
+    public string? FirstAt { get; set; }
+    public string? Reason { get; set; }
+}
+
+public static class WorkRecurrenceAction
+{
+    public const string Set = "set";
+    public const string SkipNext = "skip-next";
+    public const string Stop = "stop";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Set, SkipNext, Stop };
 }
 
 /// <summary>0103: <c>POST WorkItems/{number}/schedule</c> — agenda, deixa em espera sem data ou tira o agendamento do item.</summary>
