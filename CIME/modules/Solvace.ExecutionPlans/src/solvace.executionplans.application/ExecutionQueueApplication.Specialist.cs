@@ -135,15 +135,27 @@ public partial class ExecutionQueueApplication
                "de quem pediu — Timeline, horas e acoes do card, abrir PR, itens de trabalho e AJUSTES DO PLANO ATUAL (texto de etapa com " +
                "prmake_step, concluir a etapa da pessoa com prmake_advance, contexto da espera com prmake_handoff, texto da situacao com " +
                "prmake_situation_publish, respostas, arquivos). Ajuste simples nunca vira proposta nem item novo; proposta " +
-               "(prmake_case_propose) so quando a solucao muda. Acao destrutiva com pedido ambiguo: confirme em uma linha antes." + deep +
+               "(prmake_case_propose) so quando a solucao muda. Acao destrutiva com pedido ambiguo: confirme em uma linha antes.\n\n" +
+               CodeRule + deep +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
 
-    /// <summary>0099 (ajustes 2): "investigar a fundo" na Mesa respeita o perfil de quem pediu (código/banco só no perfil dev).</summary>
+    /// <summary>
+    /// 0099 (ajustes 2): "investigar a fundo" na Mesa respeita o perfil de quem pediu (banco só no perfil dev). 0115: código em
+    /// qualquer perfil — no de gestão, pelo GitHub do PRMake.
+    /// </summary>
     private static string DeskDeep(bool deep) => deep
-        ? "\n\nPediram para INVESTIGAR A FUNDO: confirme nas fontes (Base Solvace, engenharia reversa, DevOps, PRMake; codigo/banco so " +
-          "se o perfil de quem pediu for dev) antes de responder, sem pressa."
+        ? "\n\nPediram para INVESTIGAR A FUNDO: confirme nas fontes (engenharia reversa/Base Solvace primeiro, depois DevOps, PRMake e " +
+          "codigo — perfil management so pelo GitHub do PRMake, prmake_github_*; banco so no perfil dev) antes de responder, sem pressa."
         : "\n\nResposta rapida: o que a pessoa precisa saber agora, com o minimo de leituras (aprofunde so se pedirem).";
+
+    /// <summary>
+    /// 0115: engenharia reversa antes do código e fotografia de todo trecho citado na conversa (a resposta sem ela é recusada).
+    /// </summary>
+    private const string CodeRule =
+        "Engenharia reversa (prmake_base_search -> prmake_base_get) SEMPRE antes do codigo; todo trecho de codigo citado na resposta " +
+        "precisa da fotografia antes (prmake_github_code_ref, ou prmake-plan.sh coderef com o repositorio na maquina) e vai como " +
+        "[caminho:linhas](ref:<id>) — sem isso a resposta e recusada.";
 
     /// <summary>0099: skills do Especialista de gestão (instala/atualiza as que faltam antes de ler o SKILL.md).</summary>
     public const string ManagementSkillsCommand =
@@ -170,9 +182,10 @@ public partial class ExecutionQueueApplication
                "(prmake_epic*), itens de trabalho do epico (relatorios, duplicados, entendimento, RCA, PDF). Antes de criar card, procure " +
                "duplicado; lote com mais de 10 cards, confirme; nunca feche, remova nem mescle card sem a pessoa decidir. Acoes no card " +
                $"(Timeline, horas, estado) usam o numero do card, nunca {key}. " +
-               "Veja \"Perfil de quem pediu\" no contexto: perfil management (PO / gestor de problemas) = sem git, gh, codigo, banco do " +
-               "cliente nem CLI da AWS — use Base Solvace, engenharia reversa, ferramentas do PRMake, prmake_epic_monitor, prmake_aws_status " +
-               "e validar-ambiente." + DeskDeep(r.Deep) +
+               "Veja \"Perfil de quem pediu\" no contexto: perfil management (PO / gestor de problemas) = sem repositorio na maquina, " +
+               "banco do cliente nem CLI da AWS — use Base Solvace, engenharia reversa, ferramentas do PRMake, prmake_epic_monitor, " +
+               "prmake_aws_status, validar-ambiente e, para codigo, o GitHub do PRMake (prmake_github_search/prmake_github_file). " +
+               CodeRule + DeskDeep(r.Deep) +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
 

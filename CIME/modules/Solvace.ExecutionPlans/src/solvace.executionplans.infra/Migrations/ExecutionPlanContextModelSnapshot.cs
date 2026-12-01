@@ -1114,6 +1114,9 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<int>("FirstLine")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("FromConversation")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Implemented")
                         .HasColumnType("text");
 

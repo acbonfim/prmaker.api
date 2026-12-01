@@ -432,13 +432,15 @@ public class ExecutionPlanController : ControllerBase
     /// <summary>
     /// Grava pelo card: com plano, no plano do card (o aberto mais recente, senão o mais recente); sem plano (itens de
     /// trabalho avulsos), como fotografia do card (<c>planId</c> nulo). O <c>coderef</c> da skill usa quando não há plano.
+    /// 0115: pelo token do caso (o especialista citou o trecho na conversa), sempre no card e marcada como da conversa.
     /// </summary>
     [HttpPut("card/{cardNumber}/code-refs/{reference}")]
     [RequestSizeLimit(512 * 1024)]
     public Task<ActionResult<ExecutionCodeRefResponse>> SaveCardCodeRef([FromRoute] string cardNumber, [FromRoute] string reference,
         [FromBody] SaveExecutionCodeRefRequest request, CancellationToken ct) =>
         Run<ExecutionCodeRefResponse>(async () =>
-            Ok(await _application.SaveCardCodeRefAsync(cardNumber, reference, request.ToCapture(), await GetActorAsync(ct, executor: IsExecutorRequest()), ct)));
+            Ok(await _application.SaveCardCodeRefAsync(cardNumber, reference, request.ToCapture(), await GetActorAsync(ct, executor: IsExecutorRequest()), ct,
+                fromConversation: solvace.prform.Execution.CaseClaims.SpecialistOf(User) is not null)));
 
     /// <summary>Ajusta pelo card (mesma regra do PUT): por quê, notas, proposta ou o diff feito, sem nova fotografia.</summary>
     [HttpPatch("card/{cardNumber}/code-refs/{reference}")]

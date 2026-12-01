@@ -67,6 +67,27 @@ public class EpicsController(IEpicApplication epics, solvace.timeline.applicatio
             return Ok(await epics.UpdateAsync(number, request, await GetActorAsync(ct), ct));
         });
 
+    /// <summary>
+    /// 0115: exclui o épico e o que nasceu nele (conversa com arquivos e fotografias de código, itens de trabalho, histórias,
+    /// vínculos dos cards). 409 com item de trabalho rodando/na fila. Só pessoa (o especialista não exclui épico).
+    /// </summary>
+    [DeskAccess]
+    [HttpDelete("{number:long}")]
+    public Task<ActionResult<EpicDeleteResponse>> Delete([FromRoute] long number, CancellationToken ct) =>
+        Run<EpicDeleteResponse>(async () =>
+        {
+            if (CaseClaims.SpecialistOf(User) is not null)
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "O especialista não exclui épico — só uma pessoa, pela Mesa." });
+            try
+            {
+                return Ok(await epics.DeleteAsync(number, await GetActorAsync(ct), ct));
+            }
+            catch (EpicBusyException e)
+            {
+                return Conflict(new { error = e.Message });
+            }
+        });
+
     /// <summary><c>{status}</c>: active | paused | done | archived.</summary>
     [DeskAccess]
     [HttpPost("{number:long}/status")]

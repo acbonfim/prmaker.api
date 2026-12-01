@@ -31,6 +31,8 @@ public interface ICaseChatRepository
     Task<bool> MarkSeenAsync(CaseReader seen, CancellationToken cancellationToken);
 
     Task<int> GetMaxFileNumberAsync(string cardNumber, CancellationToken cancellationToken);
+    /// <summary>0115 (<c>/clear</c>): apaga de verdade (com o conteúdo) os arquivos da conversa criados até <paramref name="upTo"/>.</summary>
+    Task<int> DeleteFilesUpToAsync(string cardNumber, DateTimeOffset upTo, CancellationToken cancellationToken);
     Task<long> GetFilesSizeAsync(string cardNumber, CancellationToken cancellationToken);
     void AddFile(CaseFile file);
     /// <summary>Arquivos (sem o conteúdo) do card; com <paramref name="messageIds"/>, só desses.</summary>

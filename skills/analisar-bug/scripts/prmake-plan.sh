@@ -774,7 +774,8 @@ case "$CMD" in
     # Card sem plano (itens de trabalho avulsos, sem .prmake-plan.json ou com o plano indisponivel): grava pelo card
     # (PUT/PATCH ExecutionPlan/card/<card>/code-refs/<ref>) — o PRMake usa o plano do card se houver, senao a
     # fotografia fica no card. Com plano: a rota do plano, como sempre.
-    PLAN="$(plan_id)"
+    # 0115: o Especialista (token do caso) grava sempre pelo card — a fotografia fica na conversa do caso.
+    PLAN="$( [[ -n "${PRMAKE_SPECIALIST:-}" ]] || plan_id)"
     if [[ -n "$PLAN" ]] && ! { [[ -f "$STATE" ]] && jq -e '.offline == true' "$STATE" >/dev/null 2>&1; }; then
       register_session; CR_ROUTE="/$PLAN"
     else

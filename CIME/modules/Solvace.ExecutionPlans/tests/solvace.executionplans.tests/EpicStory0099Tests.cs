@@ -316,6 +316,8 @@ public class EpicStory0099Tests
         public Task<List<Epic>> ListByCardAsync(string card, CancellationToken ct) => throw new NotSupportedException();
         public Task<Dictionary<Guid, EpicCounts>> CountsAsync(IReadOnlyCollection<Epic> epics, CancellationToken ct) => throw new NotSupportedException();
         public Task SaveChangesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<List<(long Number, string Title)>> GetBusyWorkItemsAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task<EpicDeleteResponse> PurgeAsync(Guid epicId, string key, CancellationToken ct) => throw new NotSupportedException();
         public void Detach() { }
     }
 }

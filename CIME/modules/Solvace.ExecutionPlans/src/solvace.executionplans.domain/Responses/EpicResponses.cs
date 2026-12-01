@@ -95,3 +95,16 @@ public class EpicCardResponse
         AddedAt = c.AddedAt
     };
 }
+
+/// <summary>0115: o que a exclusão do épico apagou (contagens).</summary>
+public class EpicDeleteResponse
+{
+    public long Number { get; set; }
+    public string Key { get; set; } = string.Empty;
+    public int Cards { get; set; }
+    public int Stories { get; set; }
+    public int WorkItems { get; set; }
+    public int Messages { get; set; }
+    public int Files { get; set; }
+    public int CodeRefs { get; set; }
+}

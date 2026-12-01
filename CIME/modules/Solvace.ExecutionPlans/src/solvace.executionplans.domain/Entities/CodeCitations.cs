@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using solvace.executionplans.domain.Responses;
 
 namespace solvace.executionplans.domain.Entities;
 
@@ -43,6 +44,36 @@ public static partial class CodeCitations
                 list.Add(c);
         }
         return list;
+    }
+
+    /// <summary>
+    /// 0115: confronta as citações do texto com as fotografias do card — as refs citadas (por link <c>ref:</c> ou por
+    /// <c>caminho:linhas</c> que bate com uma fotografia), as citações sem fotografia e os links <c>ref:</c> desconhecidos.
+    /// </summary>
+    public static CitationCheck Check(string? markdown, IReadOnlyList<ExecutionCodeRefHeadResponse> heads)
+    {
+        var cited = new List<string>();
+        var missing = new List<string>();
+        foreach (var c in Extract(markdown))
+        {
+            var head = heads.FirstOrDefault(h => ExecutionCodeRef.Matches(h.Path, h.Repository, h.StartLine, h.EndLine, c.Path, c.Start, c.End));
+            if (head is null) missing.Add(c.ToString());
+            else if (!cited.Contains(head.Ref)) cited.Add(head.Ref);
+        }
+        var known = heads.Select(h => h.Ref).ToHashSet();
+        var unknown = new List<string>();
+        foreach (var r in RefLinks(markdown))
+        {
+            if (!known.Contains(r)) unknown.Add(r);
+            else if (!cited.Contains(r)) cited.Add(r);
+        }
+        return new CitationCheck(cited, missing, unknown);
+    }
+
+    /// <summary>0115: resultado de <see cref="Check"/>.</summary>
+    public record CitationCheck(IReadOnlyList<string> CitedRefs, IReadOnlyList<string> Missing, IReadOnlyList<string> UnknownRefs)
+    {
+        public bool Ok => Missing.Count == 0 && UnknownRefs.Count == 0;
     }
 
     /// <summary>Ids dos links <c>(ref:id)</c>, normalizados.</summary>

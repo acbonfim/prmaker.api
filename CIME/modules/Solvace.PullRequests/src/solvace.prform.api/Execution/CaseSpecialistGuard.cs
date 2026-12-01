@@ -119,6 +119,8 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
         // 0096: mudanças do plano a pedido da pessoa.
         "prmake_step", "prmake_advance", "prmake_unblock", "prmake_plan_status", "prmake_answer", "prmake_cancel_questions",
         "prmake_handoff", "prmake_situation_publish", "prmake_file", "prmake_link", "prmake_evidence", "prmake_log", "prmake_code_ref",
+        // 0115: código pelo GitHub com a integração de quem pediu (buscar, ler, fotografar o trecho citado).
+        "prmake_github_search", "prmake_github_file", "prmake_github_code_ref",
         // 0099: Mesa de gestão — épico, cards do épico e PDF nos arquivos do item.
         "prmake_epic_save", "prmake_epic_cards", "prmake_pdf",
         // 0099: cards do DevOps pela Mesa de gestão (épico: qualquer card; card: só ele — DevOpsMcpTools.CaseScopeError).
@@ -142,6 +144,13 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
 
     [GeneratedRegex(@"^/api/v[\d.]+/CaseChat/(?<card>[^/]+)(/|$)", RegexOptions.IgnoreCase)]
     private static partial Regex CaseChatPath();
+
+    /// <summary>
+    /// 0115: fotografia do código citado na conversa pelo <c>prmake-plan.sh coderef</c> (perfil dev, clone na máquina) — só
+    /// do próprio caso; grava no card como da conversa.
+    /// </summary>
+    [GeneratedRegex(@"^/api/v[\d.]+/ExecutionPlan/card/(?<card>[^/]+)/code-refs/[^/]+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex CaseCodeRefPath();
 
     [GeneratedRegex(@"^/api/v[\d.]+/Governance/(evaluate|hooks/events|standards/check)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex GovernanceHookPath();
@@ -193,6 +202,18 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
                 await DenyAsync(context, StatusCodes.Status403Forbidden, "O especialista só conversa no card dele.");
                 return;
             }
+            await next(context);
+            return;
+        }
+
+        if ((HttpMethods.IsPut(method) || HttpMethods.IsPatch(method)) && CaseCodeRefPath().Match(path) is { Success: true } cr)
+        {
+            if (!string.Equals(Uri.UnescapeDataString(cr.Groups["card"].Value).TrimStart('#'), card, StringComparison.Ordinal))
+            {
+                await DenyAsync(context, StatusCodes.Status403Forbidden, "O especialista só fotografa código no próprio caso.");
+                return;
+            }
+            context.User = WithRequester(context.User, requester, actAsRequester: true);
             await next(context);
             return;
         }

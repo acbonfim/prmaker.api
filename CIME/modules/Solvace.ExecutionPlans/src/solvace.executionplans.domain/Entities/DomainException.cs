@@ -6,3 +6,6 @@ public class DomainException : Exception
     {
     }
 }
+
+/// <summary>0115: o épico tem item de trabalho rodando ou na fila — não exclui (409).</summary>
+public class EpicBusyException(string message) : DomainException(message);
