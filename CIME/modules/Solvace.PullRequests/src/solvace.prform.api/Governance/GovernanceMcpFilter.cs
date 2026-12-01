@@ -25,7 +25,9 @@ public static class GovernanceMcpFilter
         "prmake_base_*", "prmake_work_items", "prmake_work_item", "prmake_case_context", "prmake_case_messages", "prmake_notes",
         "prmake_attachment", "prmake_evidence", "prmake_devops_config", "prmake_log", "prmake_lessons",
         // 0112: leitura das skills/ações/ferramentas.
-        "prmake_gov_skills", "prmake_gov_skill", "prmake_gov_skill_preview", "prmake_gov_actions", "prmake_gov_tools", "prmake_gov_history"
+        "prmake_gov_skills", "prmake_gov_skill", "prmake_gov_skill_preview", "prmake_gov_actions", "prmake_gov_tools", "prmake_gov_history",
+        // 0113: fluxos conhecidos.
+        "prmake_flows"
     ];
 
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>

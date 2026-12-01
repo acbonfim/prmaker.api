@@ -105,6 +105,15 @@ $PLAN standards-check <card> <arquivo>`) — **block** impede gravar (corrija e 
 achado, **monitor**/proposto ajusta quando der. Legado no `dbo` mantem os nomes atuais. PRMake fora: siga e diga que nao
 conferiu.
 
+## Fluxos conhecidos (0113)
+
+Igual a `analisar-bug` (secao "Fluxos conhecidos (0113)"), com `prmake_flows(type: "us")`: US de melhoria/novo
+desenvolvimento = `us-desenvolvimento`; US de RCA (`[RCA]` no titulo ou Requirement Type RCA) = `rca-us`
+(`prmake_flows(type: "rca")`). Grave o fluxo (`prmake_plan_flow`) ao propor, passe `flow` no `prmake_correction` e, fora
+do normal, aplique o desvio do fluxo. Na US o fluxo pede: **especificar a US** (as 5 secoes no DevOps com
+`prmake_devops_spec`, conferidas pela pessoa) antes de planejar, e **um item de trabalho por entrega** (cada entrega
+prevista vira item proprio com as sub-tarefas dela — passo 7) — nunca so um texto "itens previstos".
+
 ## Fluxo
 **0. Atualizar** — `bash ~/.claude/skills/.prmake/prmake-skills.sh update --quiet analisar-us analisar-bug 2>/dev/null || true`;
 se atualizar, releia esta SKILL.md.

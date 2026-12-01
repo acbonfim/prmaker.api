@@ -1330,6 +1330,7 @@ public partial class WorkItemApplication : IWorkItemApplication
     {
         var planIds = items.Where(i => i.PlanId is not null).Select(i => i.PlanId!.Value).Distinct().ToList();
         var phases = await _items.GetPlanPhasesAsync(planIds, ct);
+        var flows = await _items.GetPlanFlowsAsync(planIds, ct);
         // Pedido ativo e atividade em lote: o do próprio item (pista work-item) ou, no item de plano, o do plano.
         var openItems = items.Where(i => i.Status is not (WorkItemStatus.Completed or WorkItemStatus.Cancelled or WorkItemStatus.Reverted)).ToList();
         var (byItem, byPlan) = await _items.GetLiveRequestsAsync(openItems.Select(i => i.Id).ToList(),
@@ -1342,6 +1343,7 @@ public partial class WorkItemApplication : IWorkItemApplication
                 : i.PlanId is { } pid && byPlan.TryGetValue(pid, out var plan) ? plan : null;
             var response = WorkItemResponse.From(i, i.PlanId is { } p && phases.TryGetValue(p, out var phase) ? phase : null, live?.Activity);
             if (live is { } l) response.RequestId = l.RequestId;
+            if (i.PlanId is { } fp && flows.TryGetValue(fp, out var flow)) response.FlowKey = flow;
             if (i.PlanId is { } planId)
                 foreach (var task in response.Tasks.Where(t => t.StepKey is not null))
                 {

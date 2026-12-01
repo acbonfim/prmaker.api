@@ -1429,6 +1429,10 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FlowKey")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
                     b.Property<string>("Handoff")
                         .HasColumnType("text");
 

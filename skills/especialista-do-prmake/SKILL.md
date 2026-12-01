@@ -47,6 +47,13 @@ EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes com
    mude so o pedido e grave o objeto INTEIRO (`prmake_gov_tool_save` / `prmake_gov_kind_save`). Ferramenta nova: chave em
    minusculas com hifen, `tasks` com tipos que existem, `when.type` (bug, user-story, epic). Prefira desligar (`disabled`)
    a apagar.
+8b. **Fluxos conhecidos (0113)** — Bug (por tipo de solucao), US e RCA, na Governanca → Acoes inteligentes → Fluxos:
+   leia com `prmake_flows(type?)` / `prmake_flows(key)`. Pedido de mudar um fluxo ("o chamado recusado volta para a mesma
+   etapa", "a US tem validacao com o PO antes do QA"): mostre o antes/depois das etapas ou desvios em uma tabela curta,
+   confirme por escolha clicavel e grave o fluxo INTEIRO com `prmake_gov_flow_save(key, flow, reason)` (chave nova = fluxo
+   novo). Desfazer: `prmake_gov_flow_reset(key, reason, revision?)` (sem revision volta ao padrao). Etapa: `key` (pode ter
+   `*`), `kind` (task|code|pr|ticket|question|validation), `executor` (claude|user|auto), `unblock` ("sai quando"),
+   `devopsState`, `optional`. Mudanca que pede codigo (regra nova no servidor) vira sugestao escrita.
 9. **So administradores gravam.** A recusa "So administradores..." = quem pediu nao e admin: diga isso e nao contorne.
 10. Responda **so as mensagens novas**; `peopleOnly` = conversa entre pessoas, nao responda.
 11. **Licoes (0106)**: as licoes do contexto valem como regra. Errou e foi corrigido → `prmake_lesson_record(trigger, lesson,

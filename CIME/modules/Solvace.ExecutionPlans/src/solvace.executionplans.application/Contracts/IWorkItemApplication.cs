@@ -188,6 +188,8 @@ public interface IWorkItemRepository
     Task<List<WorkItemLiveWorker>> GetLiveWorkersAsync(Guid ownerUserId, CancellationToken cancellationToken);
     /// <summary>Fase dos planos informados (id → analysis|correction).</summary>
     Task<Dictionary<Guid, string>> GetPlanPhasesAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken);
+    /// <summary>0113: fluxo conhecido de cada plano (só os que têm).</summary>
+    Task<Dictionary<Guid, string>> GetPlanFlowsAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken);
     /// <summary>
     /// 0103: números dos itens agendados cujo horário chegou (pendentes/com falha) e das sub-tarefas agendadas vencidas (pausadas,
     /// pendentes, de item aberto) — os mais antigos primeiro.

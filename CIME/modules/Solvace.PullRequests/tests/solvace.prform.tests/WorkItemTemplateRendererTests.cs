@@ -148,6 +148,20 @@ public class WorkItemTemplateRendererTests
 
 
     [Fact]
+    public void When_rca_shows_the_rca_closing_only_on_rca_cards()
+    {
+        // 0113: o fechamento do RCA aparecia para toda US.
+        var closing = JsonNode.Parse("""{"key": "fechamento-rca-us", "when": {"type": ["user-story"], "rca": true}}""")!.AsObject();
+        var (ok, reason) = WorkItemTemplateRenderer.Evaluate(closing, Ctx(type: "user-story") with { IsRca = false });
+        Assert.False(ok);
+        Assert.Contains("[RCA]", reason);
+        Assert.True(WorkItemTemplateRenderer.Evaluate(closing, Ctx(type: "user-story") with { IsRca = true }).Applicable);
+        Assert.True(WorkItemTemplateRenderer.Evaluate(closing, Ctx(type: "user-story")).Applicable); // título não lido não bloqueia
+        Assert.True(WorkItemToolsService.IsRcaTitle("[RCA] Falha no envio de e-mails"));
+        Assert.False(WorkItemToolsService.IsRcaTitle("Gerdau - GSB-SP - Recuperação da RNC-9177"));
+    }
+
+    [Fact]
     public void When_filters_by_type_flow_repo_kind_and_state()
     {
         var hotfix = JsonNode.Parse("""{"key": "pr-hotfix-version", "when": {"repoKinds": ["legacy", "revamp-backend"]}}""")!.AsObject();

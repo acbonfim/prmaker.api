@@ -25,6 +25,7 @@ public class GovernanceConfigMcpTools(
     SkillsService published,
     SkillsGovernanceService skillChanges,
     SmartActionsService actions,
+    IGovernanceFlowsApplication flows,
     IHttpContextAccessor http)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -137,7 +138,106 @@ public class GovernanceConfigMcpTools(
     public async Task<string> History(int take = 30, CancellationToken ct = default) =>
         JsonSerializer.Serialize(await actions.HistoryAsync(take, ct), Json);
 
+    [McpServerTool(Name = "prmake_flows", ReadOnly = true)]
+    [Description("0113: FLUXOS CONHECIDOS do PRMake (vigentes: padrao + personalizacao da governanca, sem deploy) — Bug por tipo de solucao " +
+                 "(codigo com/sem QA, script via chamado, configuracao, orientacao, acesso, mudanca, nao reproduz, duplicado), US (melhoria/novo " +
+                 "desenvolvimento) e RCA. Sem key: a lista (type = bug|us|rca filtra) com quando vale e os sinais. Com key: o fluxo inteiro — " +
+                 "etapas em ordem (chave da etapa no plano, tipo, quem faz, o que destrava, estado no DevOps), DESVIOS CONHECIDOS (o que fazer " +
+                 "quando sai do normal) e o fechamento. Leia ANTES de montar ou mexer no plano e siga; desvio = o desvio do fluxo, nunca improviso.")]
+    public async Task<string> Flows([Description("bug | us | rca (opcional)")] string? type = null,
+        [Description("Chave do fluxo (ex.: bug-script-chamado) para ler inteiro")] string? key = null, CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(key))
+        {
+            var one = await flows.GetAsync(key, ct) ?? throw new McpException($"Fluxo '{key}' nao existe — liste com prmake_flows.");
+            return FlowMarkdown(one);
+        }
+        var t = type?.Trim().ToLowerInvariant();
+        var sb = new StringBuilder("# Fluxos conhecidos (vigentes)\n");
+        foreach (var g in (await flows.ListAsync(ct)).Where(s => s.Status == SkillOverrideStatus.Active && (string.IsNullOrEmpty(t) || s.Flow.Type == t))
+                     .GroupBy(s => s.Flow.Type))
+        {
+            sb.AppendLine().AppendLine($"## {solvace.governance.domain.Flows.FlowType.Label(g.Key)}");
+            foreach (var s in g)
+                sb.AppendLine($"- `{s.Flow.Key}` — {s.Flow.Title}{(s.Customized || s.Source == "custom" ? " (personalizado)" : string.Empty)}: {s.Flow.When}" +
+                              (s.Flow.Signals.Count > 0 ? $" Sinais: {string.Join(", ", s.Flow.Signals)}." : string.Empty) +
+                              $" Etapas: {string.Join(" → ", s.Flow.Stages.Select(x => x.Key))}.");
+        }
+        sb.AppendLine().AppendLine("Leia o fluxo do caso com prmake_flows(key) antes de montar ou mexer no plano.");
+        return sb.ToString();
+    }
+
+    /// <summary>0113: o fluxo em markdown para o Claude (o mesmo que a sub-aba Fluxos desenha).</summary>
+    public static string FlowMarkdown(FlowState s)
+    {
+        var f = s.Flow;
+        var sb = new StringBuilder();
+        sb.AppendLine($"# Fluxo `{f.Key}` — {f.Title} ({solvace.governance.domain.Flows.FlowType.Label(f.Type)})" +
+                      (s.Customized ? $" — personalizado (revisao {s.Custom!.Revision}, {s.Custom.UpdatedBy})" : s.Source == "custom" ? " — criado pela governanca" : string.Empty));
+        sb.AppendLine().AppendLine($"**Quando vale:** {f.When}");
+        if (f.Signals.Count > 0) sb.AppendLine($"**Sinais:** {string.Join(", ", f.Signals)}");
+        sb.AppendLine().AppendLine("## Etapas (em ordem)");
+        var n = 0;
+        foreach (var st in f.Stages)
+            sb.AppendLine($"{++n}. `{st.Key}` — {st.Title} · {st.Kind} · {(st.Executor switch { "user" => "a pessoa", "auto" => "o PRMake sozinho", _ => "Claude" })}" +
+                          (st.Optional ? " · opcional" : string.Empty) +
+                          (st.Unblock is null ? string.Empty : $" · sai quando: {st.Unblock}") +
+                          (st.DevopsState is null ? string.Empty : $" · DevOps: {st.DevopsState}") +
+                          (st.Notes is null ? string.Empty : $" · {st.Notes}"));
+        if (f.Detours.Count > 0)
+        {
+            sb.AppendLine().AppendLine("## Desvios conhecidos (quando sai do normal)");
+            foreach (var d in f.Detours) sb.AppendLine($"- **{d.When}** → {d.Then}");
+        }
+        if (f.Closing is not null) sb.AppendLine().AppendLine($"**Fechamento:** {f.Closing}");
+        return sb.ToString();
+    }
+
     // ── gravação (admin) ────────────────────────────────────────────────────────────────────
+
+    [McpServerTool(Name = "prmake_gov_flow_save")]
+    [Description("0113: GRAVA um fluxo conhecido sem deploy (vale para todos: skills e especialistas passam a seguir na hora). Chave de fluxo " +
+                 "padrao = personaliza; chave nova = fluxo novo. flow = {type: bug|us|rca, title, when, signals[], stages: [{key (pode ter *), " +
+                 "title, kind: task|code|pr|ticket|question|validation, executor: claude|user|auto, unblock, devopsState, optional, notes}], " +
+                 "detours: [{when, then}], closing}. Mande o fluxo INTEIRO (leia antes com prmake_flows(key)). So depois de mostrar o que muda e " +
+                 "a pessoa confirmar. reason obrigatorio. Exige papel admin.")]
+    public async Task<string> SaveFlow(string key, [Description("O fluxo inteiro (objeto ou JSON em texto)")] JsonElement flow, string reason,
+        CancellationToken ct = default)
+    {
+        RequireAdmin();
+        try
+        {
+            var json = flow.ValueKind == JsonValueKind.String ? flow.GetString()! : flow.GetRawText();
+            var def = solvace.governance.domain.Flows.FlowDefinition.FromJson(json);
+            var s = await flows.SaveAsync(key, def, reason, null, SkillOverrideOrigin.Specialist, Actor(), ct);
+            return $"Fluxo {s.Flow.Key} gravado (revisao {s.Custom?.Revision}). Vale na hora para as skills e os especialistas.\n\n{FlowMarkdown(s)}";
+        }
+        catch (Exception e) when (e is DomainException or FlowConflictException or JsonException)
+        {
+            throw new McpException(e.Message, e);
+        }
+    }
+
+    [McpServerTool(Name = "prmake_gov_flow_reset")]
+    [Description("0113: volta um fluxo ao padrao (desliga a personalizacao) ou, com revision, a uma revisao do historico. Fluxo criado pela " +
+                 "governanca (sem padrao) fica desligado. reason obrigatorio. Exige papel admin.")]
+    public async Task<string> ResetFlow(string key, string reason, [Description("Revisao do historico para voltar (opcional)")] int? revision = null,
+        CancellationToken ct = default)
+    {
+        RequireAdmin();
+        try
+        {
+            var s = revision is { } r
+                ? await flows.RestoreAsync(key, r, reason, SkillOverrideOrigin.Specialist, Actor(), ct)
+                : await flows.ResetAsync(key, reason, SkillOverrideOrigin.Specialist, Actor(), ct);
+            if (s is null) throw new McpException($"Fluxo '{key}' nao existe ou nao foi personalizado.");
+            return $"Fluxo {s.Flow.Key}: {(revision is null ? "de volta ao padrao" : $"revisao {revision} restaurada")}.\n\n{FlowMarkdown(s)}";
+        }
+        catch (DomainException e)
+        {
+            throw new McpException(e.Message, e);
+        }
+    }
 
     [McpServerTool(Name = "prmake_gov_skill_save")]
     [Description("0112: GRAVA um ajuste de skill sem deploy (vale para todos: a versao da skill muda e todo mundo instala a nova). So depois de " +
@@ -269,7 +369,8 @@ public class GovernanceConfigMcpTools(
 
     /// <summary>Ferramentas que gravam (cartão de ação na conversa, rodam como quem pediu).</summary>
     public static readonly IReadOnlyList<string> WriteTools =
-        ["prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save"];
+        ["prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save",
+         "prmake_gov_flow_save", "prmake_gov_flow_reset"];
 
     private void RequireAdmin()
     {
