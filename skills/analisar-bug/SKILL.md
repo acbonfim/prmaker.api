@@ -332,6 +332,21 @@ modulo) vem do PRMake — nao repita nem invente padroes aqui.
   **monitor**/padrao proposto: ajuste quando der. O hook tambem confere `.sql`/migracoes ao editar ("Padroes do PRMake").
 - PRMake fora/conferencia indisponivel: siga e diga no resultado que nao conferiu.
 
+## Fluxos conhecidos (0113)
+
+O PRMake tem os **fluxos conhecidos** de Bug, US e RCA (Governanca → Acoes inteligentes → Fluxos; personalizados sem
+deploy). Eles dizem as etapas em ordem (chave, tipo, quem faz, o que destrava cada espera), os **desvios conhecidos** e
+o fechamento. **Siga o fluxo; nao improvise.**
+- **Ao propor as solucoes (passo 6)**: `prmake_flows(type: "bug")` e escolha o fluxo pelos sinais (classificacao, tipo
+  de solucao); grave com `prmake_plan_flow(card, flow)` e cite o fluxo na proposta ("fluxo `bug-script-chamado`").
+- **Ao montar a correcao**: leia o fluxo inteiro (`prmake_flows(key)`) e monte as etapas com as chaves, tipos e quem faz
+  dele (`chamado-*` = `ticket` da **pessoa**; PR = `pr`; conferencias = `validation`); passe `flow` no `prmake_correction`.
+  Etapa a mais que o caso pede entra no lugar certo da ordem, sem quebrar o fluxo.
+- **Saiu do normal** (script recusado, chamado fechado, PR fechado, QA falhou, falta acesso, a pessoa pediu outra coisa):
+  procure o desvio no fluxo do plano (`flowKey` no `prmake_plan` → `prmake_flows(key)`) e aplique **o desvio**. Sem desvio
+  que sirva, pergunte a pessoa — e diga que o fluxo pode ganhar esse desvio (Especialista do PRMake).
+- Mudou o tipo de solucao (ex.: era configuracao, virou codigo): grave o fluxo novo (`prmake_plan_flow`) antes de ajustar o plano.
+
 ## Fluxo
 **0. Atualizar a skill** — `bash ~/.claude/skills/.prmake/prmake-skills.sh update --quiet analisar-bug 2>/dev/null || true`;
 se imprimir "Skills do PRMake atualizadas", releia esta SKILL.md.

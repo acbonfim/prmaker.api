@@ -32,6 +32,8 @@ public class ExecutionPlanSummaryResponse
     /// <summary>analysis | correction (0024).</summary>
     public string Phase { get; set; } = ExecutionPhase.Analysis;
     public Guid? ParentPlanId { get; set; }
+    /// <summary>0113: o fluxo conhecido que o plano segue (Governança → Fluxos); null = nenhum escolhido.</summary>
+    public string? FlowKey { get; set; }
 
     /// <summary>Sessão do Claude Code a retomar (0033); null = nenhuma registrada.</summary>
     public ExecutionSessionResponse? Executor { get; set; }
@@ -492,6 +494,7 @@ public static class ExecutionPlanMappings
         target.StepsCompleted = stepsCompleted;
         target.Phase = plan.Phase;
         target.ParentPlanId = plan.ParentPlanId;
+        target.FlowKey = plan.FlowKey;
         target.Executor = plan.CurrentSession?.ToResponse();
         target.Usage = plan.Sessions.Count == 0 ? null : new ExecutionUsageResponse
         {

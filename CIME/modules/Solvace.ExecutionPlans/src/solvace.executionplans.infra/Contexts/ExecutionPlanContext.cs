@@ -119,6 +119,7 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.ResumeRequestedBy).HasMaxLength(200);
             // 0075: situação do card, contexto da passagem e Dev Test in QA automático.
             entity.Property(e => e.Handoff).HasColumnType("text");
+            entity.Property(e => e.FlowKey).HasMaxLength(ExecutionPlan.MaxFlowKeyLength);
             entity.Property(e => e.HandoffBy).HasMaxLength(200);
             entity.Property(e => e.SituationKind).HasMaxLength(20);
             entity.Property(e => e.DevTestInQaError).HasMaxLength(ExecutionPlan.MaxDevTestInQaErrorLength);

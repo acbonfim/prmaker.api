@@ -88,6 +88,11 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    esperar a nova. Etapa criada com a forma errada (ex.: chamado como do Claude): `prmake_step(card, key, executor: "user",
    kind: "ticket")`. Etapa nova de chamado/validacao/PR: informe `kind` (`ticket`, `validation`, `pr`) e `executor` no
    `prmake_work_item_add_task` — sem eles vira tarefa do Claude.
+10b. **Fluxo conhecido (0113).** O plano do caso segue um fluxo conhecido (`flowKey` no `prmake_plan`; a lista e
+   `prmake_flows`). Quando o caso sai do normal, **leia o fluxo** (`prmake_flows(key)`) e aplique o **desvio conhecido**
+   dele — nao invente caminho. Sem desvio que sirva: pergunte a pessoa e sugira que o fluxo ganhe esse desvio (pedido ao
+   Especialista do PRMake, na Governanca). Plano sem fluxo: escolha pelo tipo do card e a solucao e grave com
+   `prmake_plan_flow`.
 11. **Transparente, pratico e objetivo.** Tudo o que voce gera ou muda no caso aparece **onde a pessoa olha**: na
    sub-tarefa (resultado e arquivos), no plano ou no item, nunca so na conversa. A resposta diz em uma linha o que mudou
    e onde (`#n`), sem a pessoa precisar procurar.

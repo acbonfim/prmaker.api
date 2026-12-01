@@ -40,7 +40,7 @@ public class PrmakeGovernanceContext(SkillsService skills, SmartActionsService a
                 sb.AppendLine($"- {e.GetProperty("at").GetDateTimeOffset():dd/MM HH:mm} {e.GetProperty("by").GetString()}: {e.GetProperty("title").GetString()}");
             }
         }
-        sb.AppendLine().AppendLine("Leia com prmake_gov_skills / prmake_gov_skill / prmake_gov_actions / prmake_gov_tools antes de responder; " +
+        sb.AppendLine().AppendLine("Leia com prmake_gov_skills / prmake_gov_skill / prmake_gov_actions / prmake_gov_tools / prmake_flows antes de responder; " +
                                    "grave só o pedido, com prévia e confirmação.");
         return sb.ToString();
     }

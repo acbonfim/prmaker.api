@@ -791,10 +791,12 @@ public partial class PrmakeMcpTools(
     [Description("Cria o plano de correcao (Bug) ou de implementacao (User Story, Kind analisar-us — titulo 'Implementacao <card>: ...'; nunca 'correcao' na US) do card a partir do plano de analise (equivale a prmake-plan.sh correction). Herda a sessao do Claude. O plano nao tem versoes: com um plano de correcao aberto no card, ajusta esse mesmo (etapas pela chave; as feitas ficam). Depois, o 'phase' padrao das ferramentas passa a ser 'correction'; se usar o script, rode antes: prmake-plan.sh use <card> correction.")]
     public Task<string> Correction(string card, string title,
         [Description("Etapas: [{ key, title, description?, executor?, kind?, taskKind?, repository?, dependsOn? }]")] List<ExecutionStepDefinition> steps,
+        [Description("0113: chave do fluxo conhecido que a correcao segue (prmake_flows; ex.: bug-script-chamado, us-desenvolvimento)")] string? flow = null,
         CancellationToken ct = default) => Safe(async () =>
     {
         var analysis = (await plans.GetByCardAsync(card.Trim(), ct)).FirstOrDefault(p => p.Phase == ExecutionPhase.Analysis)
                        ?? throw new McpException($"O card {card} nao tem plano de analise.");
+        var flowKey = flow is null ? null : await RequireFlowAsync(flow, ct);
         // 0087: etapas ricas — código citado com fotografia (popover) e toda etapa de código dizendo onde muda.
         if (await citations.CheckWorkAsync(card.Trim(), steps.SelectMany(s => new[] { s.Title, s.Description }),
                 steps.Select(s => (s.Title, s.Kind, s.Description)), ct) is { } incomplete)
@@ -805,13 +807,43 @@ public partial class PrmakeMcpTools(
             CardNumber = card.Trim(), Kind = string.IsNullOrWhiteSpace(analysis.Kind) ? "analisar-bug" : analysis.Kind, Title = title, Phase = ExecutionPhase.Correction,
             ParentPlanId = analysis.Id, Steps = steps
         }, await ActorAsync(ct), ct);
+        if (flowKey is not null)
+        {
+            await plans.SetFlowAsync(plan.Id, flowKey, await ActorAsync(ct), ct);
+            foreach (var p in new[] { analysis.Id }.Where(_ => analysis.FlowKey is null))
+                await plans.SetFlowAsync(p, flowKey, await ActorAsync(ct), ct);
+        }
         return Serialize(new
         {
-            plan.Id, plan.Phase, plan.Status,
+            plan.Id, plan.Phase, plan.Status, flow = flowKey,
             steps = plan.Steps.OrderBy(s => s.Order).Select(s => new { s.Key, s.Status, s.Executor, s.Kind }),
             script = $"prmake-plan.sh use {card.Trim()} correction"
         });
     });
+
+    [McpServerTool(Name = "prmake_plan_flow")]
+    [Description("0113: diz qual FLUXO CONHECIDO o plano do card segue (prmake_flows lista; ex.: bug-script-chamado). A Bancada mostra 'onde " +
+                 "estou no fluxo' e quem trata/o especialista segue os desvios dele. Grave assim que souber o tipo de solucao (na analise, ao " +
+                 "propor; na correcao, o prmake_correction ja aceita flow). Mudou o tipo de solucao? Grave o fluxo novo. flow vazio tira.")]
+    public Task<string> PlanFlow(string card, [Description("Chave do fluxo (prmake_flows)")] string? flow, string? phase = null,
+        CancellationToken ct = default) => Safe(async () =>
+    {
+        var key = string.IsNullOrWhiteSpace(flow) ? null : await RequireFlowAsync(flow, ct);
+        var planId = await PlanIdAsync(card, phase, ct);
+        await plans.SetFlowAsync(planId, key, await ActorAsync(ct), ct);
+        return key is null ? "Plano sem fluxo conhecido." : $"Plano segue o fluxo {key}. Leia os desvios com prmake_flows(key: \"{key}\").";
+    });
+
+    /// <summary>0113: a chave existe entre os fluxos vigentes (padrao ou da governanca)?</summary>
+    private async Task<string> RequireFlowAsync(string flow, CancellationToken ct)
+    {
+        var flows = http.HttpContext?.RequestServices.GetService<solvace.governance.application.IGovernanceFlowsApplication>()
+                    ?? throw new McpException("Fluxos indisponiveis.");
+        var state = await flows.GetAsync(flow, ct);
+        if (state is null || state.Status != solvace.governance.domain.Entities.SkillOverrideStatus.Active)
+            throw new McpException($"Fluxo '{flow}' nao existe (ou esta desligado) — liste com prmake_flows.");
+        return state.Flow.Key;
+    }
 
     // ── Internos ─────────────────────────────────────────────────────────────────────────────────
 

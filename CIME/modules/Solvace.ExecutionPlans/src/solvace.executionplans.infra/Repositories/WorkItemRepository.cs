@@ -248,6 +248,16 @@ public class WorkItemRepository(ExecutionPlanContext context) : IWorkItemReposit
         return rows.ToDictionary(r => r.Id, r => r.Phase);
     }
 
+    public async Task<Dictionary<Guid, string>> GetPlanFlowsAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken)
+    {
+        if (planIds.Count == 0) return [];
+        var rows = await context.Plans.AsNoTracking()
+            .Where(p => planIds.Contains(p.Id) && p.FlowKey != null)
+            .Select(p => new { p.Id, p.FlowKey })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.Id, r => r.FlowKey!);
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         try

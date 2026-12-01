@@ -41,6 +41,9 @@ public interface IGovernanceRepository
     Task<List<GovernanceSkillOverride>> GetSkillOverridesAsync(CancellationToken ct = default);
     Task<GovernanceSkillOverride?> GetSkillOverrideAsync(long id, CancellationToken ct = default);
     void AddSkillOverride(GovernanceSkillOverride item);
+    Task<List<GovernanceFlow>> GetFlowsAsync(CancellationToken ct = default);
+    Task<GovernanceFlow?> GetFlowAsync(string key, CancellationToken ct = default);
+    void AddFlow(GovernanceFlow item);
 
     void AddEvents(IEnumerable<GovernanceEvent> events);
     Task<(int Total, List<GovernanceEvent> Items)> QueryEventsAsync(GovernanceEventFilter filter, CancellationToken ct = default);

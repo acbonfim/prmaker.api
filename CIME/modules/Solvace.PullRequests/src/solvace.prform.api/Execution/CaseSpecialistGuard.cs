@@ -128,7 +128,9 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
         // 0106: análise inicial do padrão (máquina de quem pediu) e o review do PR (responder, pedir nova revisão) como quem pediu.
         "prmake_analysis_start", "prmake_pr_review_reply", "prmake_pr_request_review",
         // 0112: ajustes das skills, ações e ferramentas pela Governança (só admin; o Especialista do PRMake grava a pedido).
-        "prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save"
+        "prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save",
+        // 0113: fluxos conhecidos (só admin) e o fluxo que o plano do caso segue.
+        "prmake_gov_flow_save", "prmake_gov_flow_reset", "prmake_plan_flow"
     };
 
     /// <summary>

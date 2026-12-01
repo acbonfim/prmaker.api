@@ -41,6 +41,12 @@ public partial class ExecutionPlanApplication
         return situation;
     }
 
+    public async Task SetFlowAsync(Guid planId, string? flowKey, ExecutionActor actor, CancellationToken cancellationToken)
+    {
+        var plan = await MutateAsync(planId, p => p.SetFlow(flowKey, DateTimeOffset.UtcNow), cancellationToken, actor);
+        await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Steps, null, cancellationToken);
+    }
+
     public async Task<CardSituationResponse> SetHandoffAsync(Guid planId, string? text, ExecutionActor actor, CancellationToken cancellationToken)
     {
         var plan = await MutateAsync(planId, p => p.SetHandoff(text, actor.Name, DateTimeOffset.UtcNow), cancellationToken, actor);

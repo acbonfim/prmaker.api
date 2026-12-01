@@ -1,0 +1,294 @@
+namespace solvace.governance.domain.Flows;
+
+/// <summary>
+/// 0113: os fluxos conhecidos de hoje (revisados em 2026-12-01 a partir das skills analisar-bug/analisar-us, do catálogo de
+/// fechamento e do código do plano). São o padrão: a governança personaliza sem deploy e "voltar ao padrão" volta para cá.
+/// Mudou o fluxo de verdade (skill/código)? Mude aqui também.
+/// </summary>
+public static class KnownFlows
+{
+    private static FlowStage S(string key, string title, string kind, string executor, string? unblock, string? devops = null,
+        bool optional = false, string? notes = null) =>
+        new() { Key = key, Title = title, Kind = kind, Executor = executor, Unblock = unblock, DevopsState = devops, Optional = optional, Notes = notes };
+
+    private static FlowDetour D(string when, string then) => new() { When = when, Then = then };
+
+    private const string C = FlowExecutor.Claude, U = FlowExecutor.User, A = FlowExecutor.Auto;
+
+    // Desvios que valem em todo fluxo com plano.
+    private static readonly FlowDetour ExtraCheck = D("A pessoa pede uma verificação ou ação a mais no meio do caminho",
+        "Etapa nova antes da atual (prmake_work_item_add_task, com kind e executor certos); nunca cancelar o item nem criar outro plano.");
+    private static readonly FlowDetour Redo = D("Algo que uma etapa concluída entregou foi recusado ou precisa mudar",
+        "prmake_work_task_redo na etapa concluída (sub-tarefa nova logo depois, com o motivo e os arquivos); as etapas seguintes continuam onde estão.");
+    private static readonly FlowDetour Failed = D("Uma etapa do Claude falhou",
+        "A pessoa escolhe Tentar de novo ou Pular; o que depende dela espera essa decisão.");
+    private static readonly FlowDetour Replaced = D("Uma etapa foi substituída por outra de verdade",
+        "Cancelar com replacedBy = a nova: quem dependia da antiga passa a esperar a nova.");
+
+    private static readonly FlowDetour[] CodeDetours =
+    [
+        D("CI falhou no PR", "Corrigir no mesmo PR (etapa pedida antes da etapa de PR); o PR continua aberto e a etapa de PR segue esperando o merge."),
+        D("Review pediu mudanças no PR", "Item \"Atender o review do PR\" (0106) corrige no mesmo PR; a etapa de PR continua esperando o merge."),
+        D("PR fechado sem merge", "A etapa de PR volta para a pessoa: anexar o PR novo na etapa, ou pular/concluir."),
+        D("Validação em QA falhou", "Ajustes (pedido-*) antes de \"Validar em QA\", com PR novo; a etapa de PR reabre e espera o merge de novo (card 79047)."),
+        ExtraCheck, Redo, Failed,
+    ];
+
+    private static readonly FlowDetour[] TicketDetours =
+    [
+        D("Script recusado no chamado (DBA/SRE pediu outro formato, deu erro)",
+            "Refazer o script com prmake_work_task_redo e ajustar a instrução da MESMA etapa do chamado (\"devolva o script novo no chamado N\"). Nunca pular a etapa do chamado nem criar outra: o chamado é o mesmo (card 79229)."),
+        D("Chamado fechado sem resolução", "Reabrir o chamado (menu Chamado) ou anexar outro chamado na mesma etapa."),
+        D("Chamado resolvido", "A pessoa marca \"Marcar como resolvido\" no menu Chamado (lista, sessão ou detalhe da sub-tarefa): a etapa conclui e a conferência começa."),
+        D("A conferência dos dados divergiu", "A conferência falha dizendo o que ficou diferente; o chamado volta para a pessoa."),
+        D("Sem acesso ao banco para conferir", "A etapa espera a pessoa liberar o acesso (\"Já resolvi\")."),
+        ExtraCheck, Redo, Failed, Replaced,
+    ];
+
+    public static readonly IReadOnlyList<FlowDefinition> All =
+    [
+        // ───────────────────────────────────────────────────────────── Bug
+        new()
+        {
+            Key = "bug-codigo-qa", Type = FlowType.Bug, Title = "Bug com correção de código (com QA no fluxo)",
+            When = "Defeito no código de um repositório cujo fluxo tem PR para QA (legado, revamp-frontend).",
+            Signals = ["code-fix", "code-data-fix", "PR para a branch de QA"],
+            Stages =
+            [
+                S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado (roteiro de regressão)."),
+                S("corrigir-*", "Corrigir o código (um por repositório)", "code", C, "Código corrigido e commitado na branch do fluxo."),
+                S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
+                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA",
+                    notes: "O PRMake move para Dev Test in QA quando o PR da branch de QA mescla."),
+                S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
+                S("preparar-fechamento", "Preparar o fechamento", "task", C,
+                    "Depois do merge: root cause, classificação + Bug Type, resumo PT/EN e Remaining zerado (sem mover o card)."),
+                S("validar-qa", "Validar em QA", "validation", U, "A pessoa conclui ao validar em QA (o diálogo oferece mover para Ready for QA)."),
+                S("fechar-card", "Fechar o card", "task", C, "Card sem pendências movido para Ready for QA.", "Ready for QA"),
+            ],
+            Detours = [.. CodeDetours],
+            Closing = "Ready for QA (fim do fluxo do dev) — exige root cause, Resolution Type, classificações, Bug Type e Remaining zerado.",
+        },
+        new()
+        {
+            Key = "bug-codigo-sem-qa", Type = FlowType.Bug, Title = "Bug com correção de código (sem QA no fluxo)",
+            When = "Defeito no código de um repositório sem PR para QA (revamp-backend: só development).",
+            Signals = ["code-fix", "revamp-backend"],
+            Stages =
+            [
+                S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado."),
+                S("corrigir-*", "Corrigir o código (um por repositório)", "code", C, "Código corrigido e commitado na branch do fluxo."),
+                S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
+                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho)."),
+                S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
+                S("fechar-card", "Fechar o card", "task", C,
+                    "Root cause, classificação + Bug Type, resumo PT/EN, Remaining zerado e o estado final que a pergunta de fechamento autorizou.",
+                    "Test in Production"),
+            ],
+            Detours = [.. CodeDetours.Where(d => !d.When.StartsWith("Validação em QA", StringComparison.Ordinal))],
+            Closing = "Test in Production (ou o estado que a pessoa autorizou na pergunta de fechamento).",
+        },
+        new()
+        {
+            Key = "bug-script-chamado", Type = FlowType.Bug, Title = "Bug de dados resolvido por script via chamado",
+            When = "Dados errados ou apagados que só um script no banco do cliente corrige — o script vai para o DBA/SRE por chamado.",
+            Signals = ["script-defect", "script-user-action", "script-environment", "restaurar dados", "backup"],
+            Stages =
+            [
+                S("preparar-script-*", "Preparar o script e o texto do chamado", "task", C,
+                    "Script com rollback (01_/99_<card>_...sql) e o texto do chamado anexados na etapa do chamado."),
+                S("chamado-*", "Chamado (a pessoa abre e acompanha)", "ticket", U,
+                    "Chamado marcado como resolvido no menu Chamado — a etapa conclui sozinha. Fechado sem resolução volta para a pessoa."),
+                S("validar-chamado-*", "Conferir os dados depois do chamado", "validation", C,
+                    "A consulta de validação (somente leitura) confirma que os dados mudaram como o script previa."),
+                S("fechar-card", "Fechar o card", "task", C,
+                    "Root cause, classificação script-*, resumo PT/EN com a orientação ao cliente, Remaining zerado e Test in Production.",
+                    "Test in Production"),
+            ],
+            Detours = [.. TicketDetours],
+            Closing = "Test in Production · classificação script-defect, script-user-action ou script-environment.",
+        },
+        new()
+        {
+            Key = "bug-configuracao", Type = FlowType.Bug, Title = "Bug resolvido por configuração",
+            When = "O sistema faz o certo, mas está configurado errado para o cliente (tela de configuração, parâmetro).",
+            Signals = ["configuration", "configuration-change-request"],
+            Stages =
+            [
+                S("configurar-*", "Configurar na tela (a pessoa faz)", "task", U,
+                    "A pessoa conclui depois de aplicar o passo a passo (ambiente, tela, campo, valor antes/depois)."),
+                S("validar-configuracao", "Validar a configuração", "validation", C, "O resultado esperado aparece no ambiente.", optional: true),
+                S("fechar-card", "Fechar o card", "task", C, "Classificação configuration, resumo PT/EN e Test in Production.", "Test in Production"),
+            ],
+            Detours = [ExtraCheck, Failed],
+            Closing = "Test in Production · classificação configuration.",
+        },
+        new()
+        {
+            Key = "bug-orientacao", Type = FlowType.Bug, Title = "Não é defeito: orientação ao usuário",
+            When = "O sistema funciona como deve; o usuário precisa de orientação (uso, regra de negócio).",
+            Signals = ["user-education", "user-education-change-request"],
+            Stages =
+            [
+                S("fechar-card", "Fechar o card com a orientação", "task", C,
+                    "Resumo PT/EN com a orientação ao cliente (o que aconteceu, o que fazer, passo a passo), classificação e Test in Production.",
+                    "Test in Production", notes: "A orientação ao cliente não é etapa: é o resumo não técnico."),
+            ],
+            Detours = [ExtraCheck],
+            Closing = "Test in Production · classificação user-education.",
+        },
+        new()
+        {
+            Key = "bug-acesso", Type = FlowType.Bug, Title = "Acesso ou usuário (Cognito, permissões)",
+            When = "Usuário sem acesso, login, grupo ou permissão — resolve no Cognito/tela, às vezes com script no banco.",
+            Signals = ["Cognito", "acesso", "permissão", "configuration", "script-user-action"],
+            Stages =
+            [
+                S("liberar-acesso", "Liberar o acesso (a pessoa faz)", "task", U, "A pessoa conclui depois de aplicar o passo a passo."),
+                S("preparar-script-*", "Preparar o script e o chamado (se mexer no banco)", "task", C, "Script e texto do chamado anexados.", optional: true),
+                S("chamado-*", "Chamado (se houver script)", "ticket", U, "Chamado marcado como resolvido.", optional: true),
+                S("validar-chamado-*", "Conferir depois do chamado (se houver script)", "validation", C, "A consulta confirma.", optional: true),
+                S("fechar-card", "Fechar o card", "task", C, "Classificação, resumo PT/EN e Test in Production.", "Test in Production"),
+            ],
+            Detours = [.. TicketDetours],
+            Closing = "Test in Production · script-*, configuration ou user-education.",
+        },
+        new()
+        {
+            Key = "bug-mudanca", Type = FlowType.Bug, Title = "Na verdade é pedido de mudança",
+            When = "O comportamento é o especificado; o cliente quer outro (change request ou requisito não mapeado).",
+            Signals = ["change-request", "not-mapped-requirement"],
+            Stages =
+            [
+                S("encaminhar-mudanca", "Justificar e encaminhar (a pessoa decide)", "task", U, "A pessoa conclui depois de encaminhar (US, backlog, produto)."),
+                S("fechar-card", "Fechar o card", "task", C, "Classificação change-request/not-mapped-requirement e resumo PT/EN."),
+            ],
+            Detours = [ExtraCheck],
+            Closing = "Classificação change-request ou not-mapped-requirement.",
+        },
+        new()
+        {
+            Key = "bug-nao-reproduz", Type = FlowType.Bug, Title = "Não reproduz / sem retorno do cliente",
+            When = "As tentativas não reproduzem o problema ou faltam dados do cliente.",
+            Signals = ["cannot-reproduce", "no-user-feedback"],
+            Stages =
+            [
+                S("reproduzir", "Tentar reproduzir", "task", C, "Tentativas registradas (ambiente, usuário, passos)."),
+                S("pedir-informacoes", "Pedir informações ao cliente", "task", U,
+                    "A pessoa conclui quando o cliente responder — ou agenda a conferência (0103) para uma data."),
+                S("fechar-card", "Fechar o card", "task", C, "Classificação cannot-reproduce/no-user-feedback e resumo PT/EN."),
+            ],
+            Detours =
+            [
+                D("O cliente respondeu com dados novos", "Voltar à análise com os dados (etapa pedida antes do fechamento); se reproduzir, o fluxo passa a ser o do tipo de solução."),
+                ExtraCheck,
+            ],
+            Closing = "Classificação cannot-reproduce ou no-user-feedback.",
+        },
+        new()
+        {
+            Key = "bug-duplicado", Type = FlowType.Bug, Title = "Duplicado",
+            When = "O mesmo problema já tem outro card.",
+            Signals = ["duplicated"],
+            Stages =
+            [
+                S("vincular-original", "Vincular ao card original (a pessoa confirma)", "task", U, "A pessoa conclui depois de vincular/avisar."),
+                S("fechar-card", "Fechar o card", "task", C, "Classificação duplicated e resumo PT/EN citando o original."),
+            ],
+            Detours = [ExtraCheck],
+            Closing = "Classificação duplicated.",
+        },
+
+        // ───────────────────────────────────────────────────────────── US
+        new()
+        {
+            Key = "us-desenvolvimento", Type = FlowType.Us, Title = "US: melhoria ou novo desenvolvimento",
+            When = "User Story de melhoria ou funcionalidade nova (não é de RCA).",
+            Signals = ["User Story", "melhoria", "novo desenvolvimento"],
+            Stages =
+            [
+                S("entender-us", "Entender a US e os critérios de aceite", "task", C, "Pedido, regras e critérios de aceite entendidos."),
+                S("consultar-base", "Consultar a Base Solvace", "task", C, "Itens da ER (regras, telas, tabelas) que a US toca."),
+                S("desenhar-solucao", "Desenhar a solução", "task", C, "Solução por repositório e entregas previstas (backend, frontend, banco, testes)."),
+                S("especificar-us", "Especificar a US no DevOps", "task", C,
+                    "As 5 seções gravadas nos campos da US (prmake_devops_spec) e conferidas pela pessoa."),
+                S("planejar-entregas", "Planejar os itens de trabalho (um por entrega)", "question", U,
+                    "A pessoa aprova as entregas: cada uma vira item de trabalho próprio com as sub-tarefas dela."),
+                S("implementar-*", "Implementar (um por repositório/entrega)", "code", C, "Código da entrega pronto na branch do fluxo."),
+                S("validar", "Validar (build, testes, critérios)", "validation", C, "Build/testes verdes e critérios de aceite atendidos em dev."),
+                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA"),
+                S("validar-qa", "Validar em QA", "validation", U, "A pessoa valida os critérios de aceite em QA.", optional: true,
+                    notes: "Só quando o repositório tem PR para QA."),
+                S("fechar-card", "Fechar a US", "task", C, "Remaining zerado e a US movida para o estado de pronto.", "Ready for QA"),
+            ],
+            Detours =
+            [
+                D("Entrega independente (outro repositório, outro time, outra data)",
+                    "Item de trabalho próprio por entrega (prmake_work_item_create, tipo implementation), ligado à US; o plano acompanha."),
+                D("Escopo mudou", "Atualizar a especificação (prmake_devops_spec) e ajustar o plano no lugar (prmake_step / add_task); nunca uma versão nova do plano."),
+                D("Precisa de script de dados", "Trio preparar-script-* → chamado-* (pessoa) → validar-chamado-*, como no Bug de dados."),
+                .. CodeDetours,
+            ],
+            Closing = "Ready for QA da US (sem classificação de Bug).",
+        },
+
+        // ───────────────────────────────────────────────────────────── RCA
+        new()
+        {
+            Key = "rca-bug", Type = FlowType.Rca, Title = "RCA do bug (no PR e no fechamento)",
+            When = "Todo Bug com correção: o RCA segue o Modelo do RCA do prompt de Bug (inglês).",
+            Signals = ["Bug", "Main Cause", "Modelo do RCA"],
+            Stages =
+            [
+                S("pr-*", "RCA na descrição do PR", "pr", C, "O <RCA> do PR passa na conferência do formato (rca_check)."),
+                S("preparar-fechamento", "Root cause no card", "task", C, "Root cause gravado no DevOps a partir do RCA do PR, com classificação e Bug Type."),
+                S("fechar-card", "Fechar o card", "task", C, "Card sem pendências no estado final do fluxo."),
+            ],
+            Detours =
+            [
+                D("Bug sem código (script, configuração, orientação)", "O RCA vai só no fechamento (root cause), no mesmo Modelo do RCA."),
+                ExtraCheck,
+            ],
+            Closing = "Root cause no card no Modelo do RCA (Main Cause, Contributing Factors, Impact, Applied Solution, Action/Prevention Plan, Modified files, Ticket).",
+        },
+        new()
+        {
+            Key = "rca-us", Type = FlowType.Rca, Title = "US de RCA",
+            When = "User Story aberta para tratar a causa raiz de um problema ([RCA] no título ou Requirement Type = RCA).",
+            Signals = ["[RCA] no título", "Requirement Type RCA"],
+            Stages =
+            [
+                S("entender-us", "Entender a US e o card de origem", "task", C, "O card de origem (o problema) e a Main Cause identificados."),
+                S("implementar-*", "Implementar a prevenção", "code", C, "Código/configuração da ação de prevenção pronto."),
+                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA"),
+                S("validar-qa", "Validar em QA", "validation", U, "A pessoa valida os critérios de aceite em QA."),
+                S("fechamento-rca-us", "Fechamento do RCA da US", "task", C,
+                    "RCA no Modelo (na US vai como comentário na discussion), classificação, resumo PT/EN, Remaining zerado e Ready for QA.",
+                    "Ready for QA"),
+            ],
+            Detours =
+            [
+                D("Sem card de origem", "Perguntar à pessoa qual é o problema de origem antes do fechamento; a Main Cause não se inventa."),
+                .. CodeDetours,
+            ],
+            Closing = "Ready for QA da US, com o RCA publicado na discussion (a US não tem o campo de root cause).",
+        },
+        new()
+        {
+            Key = "rca-documento", Type = FlowType.Rca, Title = "Documento de RCA (gestão)",
+            When = "RCA formal de um incidente para o cliente ou a gestão (documento/PDF), a partir de um épico ou bug.",
+            Signals = ["rca-pdf", "rca-doc", "incidente"],
+            Stages =
+            [
+                S("levantar-fatos", "Levantar os fatos e a linha do tempo", "task", C, "Cards, PRs, deploys e a linha do tempo do incidente reunidos."),
+                S("redigir-rca", "Redigir o RCA no Modelo", "task", C, "Documento com Main Cause, fatores, impacto, solução e plano de prevenção."),
+                S("revisar-rca", "Revisar e aprovar (a pessoa)", "validation", U, "A pessoa aprova o texto (ou pede ajustes)."),
+                S("publicar-rca", "Gerar o PDF e publicar", "task", C, "PDF gerado e anexado onde a pessoa pediu."),
+            ],
+            Detours = [D("A pessoa pediu ajustes", "Refazer a redação (prmake_work_task_redo) e voltar à revisão."), ExtraCheck],
+            Closing = "Documento aprovado e publicado.",
+        },
+    ];
+
+    public static FlowDefinition? Find(string key) => All.FirstOrDefault(f => f.Key == key);
+}

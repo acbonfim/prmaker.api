@@ -89,6 +89,7 @@ public class WorkItemToolsService(
             Type = TypeKey(r),
             Flow = r.Flow,
             State = r.State,
+            IsRca = r.Title is null ? null : IsRcaTitle(r.Title),
             MainBranch = r.MainBranch,
             Suffixes = r.Suffixes,
             Repository = repos.FirstOrDefault() ?? r.DefaultRepository,
@@ -273,6 +274,9 @@ public class WorkItemToolsService(
     /// <summary>Tipo do dono para o <c>when.type</c> dos modelos: <c>epic</c> (0099, chave E…), <c>user-story</c>, <c>bug</c> ou null (não lido).</summary>
     public static string? TypeKey(CardRules r) =>
         SkillsRulesService.IsEpic(r) ? "epic" : SkillsRulesService.IsPrmake(r) ? "prmake" : r.WorkItemType is null ? null : r.IsUserStory ? "user-story" : "bug";
+
+    /// <summary>0113: card de RCA pelo título (<c>[RCA]</c>, como a analisar-us identifica a US de RCA).</summary>
+    public static bool IsRcaTitle(string title) => title.Contains("[RCA]", StringComparison.OrdinalIgnoreCase);
 
     private static string Value(IReadOnlyDictionary<string, string> settings, string key) =>
         settings.TryGetValue(key, out var v) ? v : string.Empty;

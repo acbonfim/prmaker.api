@@ -17,6 +17,8 @@ public sealed record WorkItemTemplateContext
     public string? Type { get; init; }
     public string? Flow { get; init; }
     public string? State { get; init; }
+    /// <summary>0113: card de RCA (<c>[RCA]</c> no título); null = título não lido (o <c>when.rca</c> não filtra).</summary>
+    public bool? IsRca { get; init; }
     public string MainBranch { get; init; } = string.Empty;
     public IReadOnlyDictionary<string, string> Suffixes { get; init; } = BranchRules.ParseSuffixes(null);
     /// <summary>Repositório do PR principal do card (ou o padrão).</summary>
@@ -221,6 +223,10 @@ public static partial class WorkItemTemplateRenderer
             if (have.Count > 0 && !flowTargets.Any(t => have.Contains(t, StringComparer.OrdinalIgnoreCase)))
                 return (false, $"O fluxo de {repo} ({flowKindName}) não tem destino {string.Join(" ou ", flowTargets)} (destinos do fluxo: {string.Join(", ", have)}).");
         }
+
+        // 0113: when.rca — fechamento do RCA só na US de RCA (antes aparecia para toda US).
+        if (when["rca"] is JsonValue rcaValue && rcaValue.TryGetValue<bool>(out var wantsRca) && ctx.IsRca is { } isRca && wantsRca != isRca)
+            return (false, wantsRca ? "Só para card de RCA ([RCA] no título)." : "Não vale para card de RCA.");
 
         var states = Strings(when["states"]);
         if (states.Count > 0 && ctx.State is { Length: > 0 } state && !states.Contains(state, StringComparer.OrdinalIgnoreCase))

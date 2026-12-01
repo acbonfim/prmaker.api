@@ -370,7 +370,7 @@ public class SkillsRulesService(
 
     private static readonly string[] PrmakeRules =
     [
-        "Você ajusta o PRMake para todos: skills (`prmake_gov_skill_save`), prompts das ações inteligentes (`prmake_gov_setting_save`) e ferramentas do especialista (`prmake_gov_tool_save`/`prmake_gov_kind_save`). Grave só o que a pessoa pediu, depois de mostrar o que muda (prévia) e ela confirmar.",
+        "Você ajusta o PRMake para todos: skills (`prmake_gov_skill_save`), prompts das ações inteligentes (`prmake_gov_setting_save`), ferramentas do especialista (`prmake_gov_tool_save`/`prmake_gov_kind_save`) e os fluxos conhecidos de Bug, US e RCA (`prmake_flows` para ler; `prmake_gov_flow_save` com o fluxo inteiro; `prmake_gov_flow_reset` volta ao padrão). Grave só o que a pessoa pediu, depois de mostrar o que muda (prévia) e ela confirmar.",
         "Ajuste de skill: prefira `append` (acrescentar) a `replace` (substituir a seção inteira); orientação que vale para várias skills = `add` com a lista de skills. Nunca libere o que as regras fixas proíbem (mesclar/aprovar PR, senha, gravar fora do PRMake) — o PRMake recusa.",
         "Toda gravação vira revisão com motivo e quem pediu; para desfazer, `prmake_gov_skill_revert` (revisão anterior ou desligar) ou grave o valor anterior do histórico (`prmake_gov_history`).",
         "Gravar exige o papel admin de quem pediu; ler (skills, ações, ferramentas, regras) qualquer pessoa pode.",

@@ -25,6 +25,7 @@ public static class GovernanceModuleExtensions
         services.AddScoped<IGovernanceStandardsApplication, GovernanceStandardsApplication>();
         services.AddScoped<IGovernanceLessonsApplication, GovernanceLessonsApplication>();
         services.AddScoped<IGovernanceSkillOverridesApplication, GovernanceSkillOverridesApplication>();
+        services.AddScoped<IGovernanceFlowsApplication, GovernanceFlowsApplication>();
         services.AddSingleton<IGovernancePolicyProvider, GovernancePolicyProvider>();
         services.AddSingleton<GovernanceEventSink>();
         services.AddSingleton<IGovernanceEventSink>(sp => sp.GetRequiredService<GovernanceEventSink>());

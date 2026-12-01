@@ -17,6 +17,8 @@ public class WorkItemResponse
     public string? TemplateKey { get; set; }
     public Guid? PlanId { get; set; }
     public string? PlanPhase { get; set; }
+    /// <summary>0113: fluxo conhecido que o plano do item segue (Governança → Fluxos).</summary>
+    public string? FlowKey { get; set; }
     public Guid? CreatedBy { get; set; }
     public string CreatedByName { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }

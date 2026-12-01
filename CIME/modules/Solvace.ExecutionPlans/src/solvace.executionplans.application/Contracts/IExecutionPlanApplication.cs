@@ -77,6 +77,8 @@ public interface IExecutionPlanApplication
     // 0075 — situação atual do card (o que está sendo aguardado) e o contexto da passagem
     Task<CardSituationResponse> GetSituationAsync(string cardNumber, bool withDevOps, CancellationToken cancellationToken);
     Task<CardSituationResponse> SetHandoffAsync(Guid planId, string? text, ExecutionActor actor, CancellationToken cancellationToken);
+    /// <summary>0113: o fluxo conhecido que o plano segue (null tira).</summary>
+    Task SetFlowAsync(Guid planId, string? flowKey, ExecutionActor actor, CancellationToken cancellationToken);
     /// <summary>Publica (ou atualiza) a situação na discussion do card no DevOps — manual, pela tela.</summary>
     Task<int> PublishSituationAsync(string cardNumber, string? html, ExecutionActor actor, CancellationToken cancellationToken, string? markdown = null);
     /// <summary>0076: publicação automática da situação — preferência do usuário e o padrão global.</summary>

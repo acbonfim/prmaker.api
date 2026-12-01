@@ -23,6 +23,7 @@ public class GovernanceContext : DbContext
     public DbSet<GovernanceLesson> Lessons { get; set; }
     public DbSet<GovernanceLessonSignal> LessonSignals { get; set; }
     public DbSet<GovernanceSkillOverride> SkillOverrides { get; set; }
+    public DbSet<GovernanceFlow> Flows { get; set; }
 
     public const string Schema = "governance";
 
@@ -189,6 +190,24 @@ public class GovernanceContext : DbContext
             e.Ignore(x => x.Patch);
             e.Ignore(x => x.IsActive);
             e.HasIndex(x => x.Status);
+        });
+
+        modelBuilder.Entity<GovernanceFlow>(e =>
+        {
+            e.ToTable("GovernanceFlows");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.Key).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Json).HasColumnType("text").IsRequired();
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(GovernanceSkillOverride.MaxReason);
+            e.Property(x => x.Origin).HasMaxLength(20).IsRequired();
+            e.Property(x => x.CreatedBy).HasMaxLength(200).IsRequired();
+            e.Property(x => x.UpdatedBy).HasMaxLength(200).IsRequired();
+            e.Property(x => x.History).HasColumnType("jsonb").HasConversion(JsonConverter<List<FlowRevision>>(), JsonComparer<List<FlowRevision>>());
+            e.Ignore(x => x.IsActive);
+            e.Ignore(x => x.Flow);
+            e.HasIndex(x => x.Key).IsUnique();
         });
 
         modelBuilder.Entity<GovernanceSettings>(e =>

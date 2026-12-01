@@ -79,6 +79,22 @@ public class ExecutionPlan
 
     public bool DivergencePending => DivergenceAt is not null && DivergenceConfirmedAt is null;
 
+    /// <summary>
+    /// 0113: o fluxo conhecido que o plano segue (chave da Governança → Fluxos, ex.: <c>bug-script-chamado</c>). A Bancada mostra
+    /// "onde estou no fluxo" e o tratamento/especialista lê os desvios dele quando o caso sai do normal.
+    /// </summary>
+    public string? FlowKey { get; private set; }
+    public const int MaxFlowKeyLength = 60;
+
+    public void SetFlow(string? key, DateTimeOffset now)
+    {
+        var k = key?.Trim().ToLowerInvariant();
+        if (k is { Length: > MaxFlowKeyLength })
+            throw new DomainException("Chave de fluxo grande demais.");
+        FlowKey = string.IsNullOrEmpty(k) ? null : k;
+        Touch(now, fromExecutor: false);
+    }
+
     public void RaiseDivergence(string text, string? stepKey, DateTimeOffset now)
     {
         var t = (text ?? string.Empty).Trim();
