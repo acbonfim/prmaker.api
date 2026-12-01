@@ -537,6 +537,16 @@ public class ExecutionPlan
         var key = ExecutionStep.NormalizeKey(definition.Key);
         if (FindStep(key) is not null)
             throw new DomainException($"Já existe a etapa '{key}' no plano — escolha outra chave.");
+        // 0113 (card 79229): o chamado é um só — script recusado no chamado não abre outra etapa de chamado; a etapa do
+        // chamado continua, com a instrução ajustada, e destrava quando o chamado for resolvido.
+        if (string.Equals(definition.Kind, ExecutionStepKind.Ticket, StringComparison.OrdinalIgnoreCase))
+        {
+            if (Steps.FirstOrDefault(s => s.Kind == ExecutionStepKind.Ticket && !StepSettled(s)) is { } openTicket)
+                throw new DomainException($"Já existe a etapa de chamado '{openTicket.Key}' ({openTicket.Title}) ainda não terminada — não crie " +
+                                          "outra: ajuste a instrução dela (prmake_step) e, se o script mudou, registre a entrega refeita " +
+                                          "(prmake_work_task_redo). O mesmo chamado segue nela até ser resolvido.");
+            definition.Executor ??= ExecutionExecutor.User;
+        }
 
         var ordered = Steps.OrderBy(s => s.Order).ToList();
         ExecutionStep? anchor;
@@ -751,12 +761,16 @@ public class ExecutionPlan
     /// "Já resolvi" pela tela (0037): o usuário fez o que a etapa esperava dele (liberou a permissão, ligou a VPN...).
     /// A etapa volta a "em andamento" — o vigia da skill vê a mudança e tenta de novo.
     /// </summary>
-    public ExecutionStep ResolveStepByUser(string key, string? note, string actor, DateTimeOffset now)
+    public ExecutionStep ResolveStepByUser(string key, string? note, string actor, DateTimeOffset now, bool hasOpenBlockingLink = false)
     {
         EnsureNotCancelled();
         var step = RequireStep(key);
-        if (step.Status != ExecutionStatus.Waiting || step.WaitingOn != ExecutionWaitingOn.User)
+        if (step.Status != ExecutionStatus.Waiting)
             throw new DomainException("Esta etapa não está aguardando você.");
+        if (!CanResolveWait(step, hasOpenBlockingLink))
+            throw new DomainException(step.WaitingOn == ExecutionWaitingOn.Answer
+                ? "Esta etapa espera a resposta das perguntas — responda (ou cancele) as perguntas abertas."
+                : "Esta etapa espera um chamado ou PR aberto — marque o chamado como resolvido ou aguarde o merge do PR.");
         var trimmed = note?.Trim();
         step.ChangeStatus(ExecutionStatus.Running, string.IsNullOrEmpty(trimmed) ? $"Resolvido por {actor}" : $"Resolvido por {actor}: {trimmed}", actor, now);
         if (Status is ExecutionStatus.Pending or ExecutionStatus.Failed)
@@ -764,6 +778,14 @@ public class ExecutionPlan
         Touch(now, fromExecutor: false);
         return step;
     }
+
+    /// <summary>
+    /// 0113: o "Já resolvi" vale na espera pela pessoa e na espera "externa" sem chamado/PR aberto que a destrave sozinho
+    /// (ex.: a Bancada pôs a sub-tarefa em espera sem motivo) — antes a tela mostrava o botão e o servidor recusava.
+    /// </summary>
+    public static bool CanResolveWait(ExecutionStep step, bool hasOpenBlockingLink) =>
+        step.Status == ExecutionStatus.Waiting
+        && (step.WaitingOn == ExecutionWaitingOn.User || (step.WaitingOn != ExecutionWaitingOn.Answer && !hasOpenBlockingLink));
 
     /// <summary>
     /// O que depende do usuário agora (0037): etapas do usuário prontas/em andamento e etapas travadas esperando uma
@@ -997,20 +1019,91 @@ public class ExecutionPlan
     private ExecutionStep RequireStep(string key) =>
         FindStep(ExecutionStep.NormalizeKey(key)) ?? throw new DomainException("Etapa não encontrada.");
 
-    /// <summary>O usuário cancela (pula) uma etapa que ainda não terminou.</summary>
-    public ExecutionStep CancelStep(string key, string reason, string actor, DateTimeOffset now)
+    /// <summary>
+    /// O usuário cancela (pula) uma etapa que ainda não terminou — ou que falhou (0113: a falha não pode travar o plano).
+    /// Com <paramref name="replacedByKey"/> (0113, card 79229: a etapa foi substituída por outra), quem dependia da pulada
+    /// passa a depender da substituta — senão o "pular" liberava as dependentes antes de a substituta terminar.
+    /// </summary>
+    public ExecutionStep CancelStep(string key, string reason, string actor, DateTimeOffset now, string? replacedByKey = null)
     {
         EnsureNotCancelled();
 
         var step = FindStep(ExecutionStep.NormalizeKey(key))
                    ?? throw new DomainException("Etapa não encontrada.");
-        if (ExecutionStatus.IsStepFinished(step.Status))
+        if (step.Status is ExecutionStatus.Completed or ExecutionStatus.Cancelled)
             throw new DomainException("Esta etapa já terminou e não pode ser cancelada.");
+        var replacement = string.IsNullOrWhiteSpace(replacedByKey) ? null : RequireStep(replacedByKey);
+        if (replacement == step)
+            throw new DomainException("A etapa não pode ser substituída por ela mesma.");
 
         step.ChangeStatus(ExecutionStatus.Cancelled, reason, actor, now);
         step.SetHeld(false, null, now);
+        if (replacement is not null)
+            foreach (var s in Steps.Where(s => s != replacement && !StepSettled(s) && s.DependsOn.Contains(step.Key)))
+            {
+                s.SetShape(null, null, null, s.DependsOn.Select(d => d == step.Key ? replacement.Key : d));
+                s.Touch(now);
+            }
         Touch(now, fromExecutor: false);
         return step;
+    }
+
+    /// <summary>0113: "Tentar de novo" na etapa que falhou — volta a pendente (e o plano que falhou volta a andar).</summary>
+    public ExecutionStep RetryStep(string key, string actor, DateTimeOffset now)
+    {
+        EnsureNotCancelled();
+        var step = RequireStep(key);
+        if (step.Status != ExecutionStatus.Failed)
+            throw new DomainException($"A etapa '{step.Key}' não falhou ({step.Status}) — só a que falhou volta a pendente.");
+        step.ChangeStatus(ExecutionStatus.Pending, $"Tentar de novo ({actor})", actor, now);
+        if (Status is ExecutionStatus.Failed or ExecutionStatus.Completed)
+            SetPlanStatus(ExecutionStatus.Running, null, actor, now);
+        Touch(now, fromExecutor: false);
+        return step;
+    }
+
+    /// <summary>
+    /// 0113: o especialista/a pessoa corrige a forma de uma etapa ainda não terminada — quem faz, o tipo e de quais etapas
+    /// depende (card 79229: etapa de chamado criada como do Claude). Dependência desconhecida ou que deixaria a ordem
+    /// inválida é recusada.
+    /// </summary>
+    public ExecutionStep ReshapeStep(string key, string? executor, string? kind, IReadOnlyList<string>? dependsOn, DateTimeOffset now)
+    {
+        EnsureNotCancelled();
+        var step = RequireStep(key);
+        if (StepSettled(step))
+            throw new DomainException($"{StepName(step)} já terminou ({step.Status}) — a forma dela não muda mais.");
+        if (dependsOn is not null)
+            foreach (var d in dependsOn)
+                if (FindStep(ExecutionStep.NormalizeKey(d)) is null)
+                    throw new DomainException($"Etapa '{d}' não encontrada no plano (dependsOn).");
+        var before = (step.Executor, step.Kind, DependsOn: step.DependsOn.ToList());
+        step.SetShape(executor, kind, null, dependsOn);
+        if (TaskOrdering.Violation(Steps.OrderBy(s => s.Order).ToList(), StepSettled, Dependencies) is { } v)
+        {
+            step.SetShape(before.Executor, before.Kind, null, before.DependsOn);
+            throw new DomainException($"A etapa '{v.Task.Key}' depende de '{v.Dependency.Key}', que vem depois dela — mova antes (prmake_work_task_move).");
+        }
+        step.Touch(now);
+        Touch(now, fromExecutor: false);
+        return step;
+    }
+
+    /// <summary>
+    /// 0113: etapa de PR esperando o merge cujos PRs foram todos fechados sem merge — a espera passa para a pessoa (anexar
+    /// outro PR, pular ou concluir). Antes ficava "Aguardando o merge" para sempre.
+    /// </summary>
+    public ExecutionStep? WaitAfterClosedPullRequests(string key, IReadOnlyCollection<ExecutionLink> stepLinks, string actor, DateTimeOffset now)
+    {
+        var step = FindStep(ExecutionStep.NormalizeKey(key));
+        if (step is null || Status == ExecutionStatus.Cancelled || step.Status != ExecutionStatus.Waiting || step.WaitingOn == ExecutionWaitingOn.User)
+            return null;
+        var prs = stepLinks.Where(l => l.Kind == ExecutionLinkKind.PullRequest).ToList();
+        if (prs.Count == 0 || prs.Any(l => l.Status != ExecutionLinkStatus.Closed))
+            return null;
+        var label = prs.Count == 1 ? $"O PR {prs[0].DisplayName} foi fechado" : $"Os {prs.Count} PRs foram fechados";
+        return SetStepWaiting(step.Key, $"{label} sem merge — anexe o PR novo na etapa, ou pule/conclua a etapa", ExecutionWaitingOn.User,
+            actor, now, fromExecutor: false);
     }
 
     /// <summary>

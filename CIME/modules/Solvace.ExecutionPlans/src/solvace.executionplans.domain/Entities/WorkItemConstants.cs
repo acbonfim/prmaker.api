@@ -58,8 +58,10 @@ public static class WorkTaskAction
     public const string Skip = "skip";
     public const string Revert = "revert";
     public const string Cancel = "cancel";
+    /// <summary>0113: "Tentar de novo" na sub-tarefa que falhou — volta a pendente.</summary>
+    public const string Retry = "retry";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Start, Complete, Fail, Wait, Skip, Revert, Cancel };
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Start, Complete, Fail, Wait, Skip, Revert, Cancel, Retry };
 }
 
 /// <summary>0085: de onde veio o item.</summary>

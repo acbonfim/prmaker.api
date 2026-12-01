@@ -112,6 +112,11 @@ public class WorkTaskResponse
     public Dictionary<string, string> Params { get; set; } = [];
     public string Status { get; set; } = WorkTaskStatus.Pending;
     public string? StepKey { get; set; }
+    /// <summary>
+    /// 0113: em espera, de quem é a vez — user (a pessoa destrava: "Já resolvi"), answer (responder as perguntas) ou
+    /// external (chamado/PR aberto destrava sozinho ou pelo menu do chamado). Null fora da espera.
+    /// </summary>
+    public string? WaitingOn { get; set; }
     public string? Result { get; set; }
     /// <summary>Saídas (objeto JSON livre; <c>{}</c> quando não há).</summary>
     public JsonElement Output { get; set; }

@@ -36,7 +36,13 @@ public interface IExecutionPlanApplication
     Task<ExecutionStepResponse> ControlStepAsync(Guid planId, string stepKey, WorkTaskControlRequest request, string? beforeKey,
         ExecutionActor actor, CancellationToken cancellationToken);
     Task<ExecutionStepResponse> UpdateStepAsync(Guid planId, string stepKey, UpdateExecutionStepRequest request, ExecutionActor actor, CancellationToken cancellationToken);
-    Task<ExecutionStepResponse> CancelStepAsync(Guid planId, string stepKey, string reason, ExecutionActor actor, CancellationToken cancellationToken);
+    Task<ExecutionStepResponse> CancelStepAsync(Guid planId, string stepKey, string reason, ExecutionActor actor, CancellationToken cancellationToken,
+        string? replacedBy = null);
+    /// <summary>0113: "Tentar de novo" na etapa que falhou.</summary>
+    Task<ExecutionStepResponse> RetryStepAsync(Guid planId, string stepKey, ExecutionActor actor, CancellationToken cancellationToken);
+    /// <summary>0113: corrige quem faz, o tipo e as dependências de uma etapa ainda não terminada.</summary>
+    Task<ExecutionStepResponse> ReshapeStepAsync(Guid planId, string stepKey, string? executor, string? kind, IReadOnlyList<string>? dependsOn,
+        ExecutionActor actor, CancellationToken cancellationToken);
     Task<ExecutionPlanResponse> ChangeStatusAsync(Guid planId, ChangeExecutionPlanStatusRequest request, ExecutionActor actor, CancellationToken cancellationToken);
 
     // 0024 — ações do usuário, perguntas e links

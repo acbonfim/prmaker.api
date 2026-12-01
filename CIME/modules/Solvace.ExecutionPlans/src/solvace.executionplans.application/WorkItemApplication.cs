@@ -488,7 +488,7 @@ public partial class WorkItemApplication : IWorkItemApplication
             await PlanApp.ControlStepAsync(planId, stepKey, new WorkTaskControlRequest
             {
                 Action = action, Position = position, Reason = req.Reason, Dependents = req.Dependents, Execute = req.Execute,
-                At = at?.ToString("O"),
+                At = at?.ToString("O"), ReplacedBy = ReplacementKey(owner, req.ReplacedBy),
             }, beforeKey, actor, ct);
             _items.DetachWorkItems();
             await SyncFromPlanAsync(planId, ct);
@@ -502,6 +502,13 @@ public partial class WorkItemApplication : IWorkItemApplication
         var before = owner.Status;
         var dependents = action == WorkTaskControl.Cancel ? owner.DependentsOf(task) : [];
         var mode = req.Dependents?.Trim().ToLowerInvariant();
+        long? replacement = null;
+        if (action == WorkTaskControl.Cancel && !string.IsNullOrWhiteSpace(req.ReplacedBy))
+        {
+            replacement = long.TryParse(req.ReplacedBy.Trim().TrimStart('#'), out var r) ? r
+                : throw new DomainException("replacedBy: informe o número (#n) da sub-tarefa substituta.");
+            mode = WorkTaskControl.DependentsKeep;
+        }
         if (dependents.Count > 0 && mode is not (WorkTaskControl.DependentsCancel or WorkTaskControl.DependentsKeep))
             throw new DomainException($"Dependem desta sub-tarefa: {string.Join(", ", dependents.Select(d => $"#{d.Number} ({d.Title})"))} — " +
                                       "informe dependents: cancel (cancelar junto) ou keep (seguem sem ela).");
@@ -514,7 +521,10 @@ public partial class WorkItemApplication : IWorkItemApplication
                 case WorkTaskControl.Move: i.MoveTaskTo(taskNumber, position!, req.Before, actor.Name, now); break;
                 case WorkTaskControl.Pause: i.HoldTask(taskNumber, true, req.Reason, actor.Name, now); break;
                 case WorkTaskControl.Resume: i.HoldTask(taskNumber, false, req.Reason, actor.Name, now); break;
-                case WorkTaskControl.Cancel: i.CancelTask(taskNumber, req.Reason, mode == WorkTaskControl.DependentsCancel, actor.Name, now); break;
+                case WorkTaskControl.Cancel:
+                    if (replacement is { } to) i.ReplaceDependency(taskNumber, to, now);
+                    i.CancelTask(taskNumber, req.Reason, mode == WorkTaskControl.DependentsCancel, actor.Name, now);
+                    break;
                 case WorkTaskControl.Schedule: i.ScheduleTask(taskNumber, at!.Value, actor.Name, actor.UserId, now, actor.IsExecutor); break;
             }
         }
@@ -576,7 +586,7 @@ public partial class WorkItemApplication : IWorkItemApplication
         req ??= new WorkTaskActionRequest();
         var a = (action ?? string.Empty).Trim().ToLowerInvariant();
         if (!WorkTaskAction.All.Contains(a))
-            throw new DomainException($"Ação inválida: '{action}' (use start, complete, fail, wait, skip, revert ou cancel).");
+            throw new DomainException($"Ação inválida: '{action}' (use start, complete, fail, wait, skip, revert, cancel ou retry).");
         var item = await _items.GetByTaskNumberAsync(taskNumber, ct)
                    ?? throw new ExecutionPlanNotFoundException($"Sub-tarefa #{taskNumber} não encontrada.");
         var task = item.Tasks.First(t => t.Number == taskNumber);
@@ -586,7 +596,7 @@ public partial class WorkItemApplication : IWorkItemApplication
         if (item.PlanId is { } planId && task.StepKey is { } stepKey && a != WorkTaskAction.Revert
             && item.Status is not (WorkItemStatus.Reverting or WorkItemStatus.Cancelled or WorkItemStatus.Reverted))
         {
-            await ApplyOnPlanStepAsync(planId, stepKey, a, req.Result, actor, ct);
+            await ApplyOnPlanStepAsync(planId, stepKey, a, req.Result, actor, ct, ReplacementKey(item, req.ReplacedBy));
             _items.DetachWorkItems();
             item = await MutateAsync(() => _items.GetByIdAsync(item.Id, ct), item.Number, i =>
             {
@@ -729,11 +739,27 @@ public partial class WorkItemApplication : IWorkItemApplication
         catch (Exception e) when (e is DomainException or ExecutionPlanNotFoundException or WorkItemFileNumberConflictException) { }
     }
 
-    private async Task ApplyOnPlanStepAsync(Guid planId, string stepKey, string action, string? result, ExecutionActor actor, CancellationToken ct)
+    /// <summary>0113: a substituta de uma sub-tarefa espelho pulada — <c>#n</c> de sub-tarefa do mesmo item ou chave de etapa.</summary>
+    private static string? ReplacementKey(WorkItem item, string? replacedBy)
+    {
+        var r = replacedBy?.Trim();
+        if (string.IsNullOrEmpty(r))
+            return null;
+        if (long.TryParse(r.TrimStart('#'), out var n))
+            return item.Tasks.FirstOrDefault(t => t.Number == n)?.StepKey
+                   ?? throw new DomainException($"A sub-tarefa #{n} não é etapa do plano deste item (replacedBy).");
+        return r;
+    }
+
+    private async Task ApplyOnPlanStepAsync(Guid planId, string stepKey, string action, string? result, ExecutionActor actor, CancellationToken ct,
+        string? replacedBy = null)
     {
         var plans = PlanApp;
         switch (action)
         {
+            case WorkTaskAction.Retry:
+                await plans.RetryStepAsync(planId, stepKey, actor, ct);
+                break;
             case WorkTaskAction.Start:
                 await plans.StartStepAsync(planId, stepKey, actor, ct);
                 break;
@@ -742,7 +768,8 @@ public partial class WorkItemApplication : IWorkItemApplication
                 break;
             case WorkTaskAction.Skip:
             case WorkTaskAction.Cancel:
-                await plans.CancelStepAsync(planId, stepKey, string.IsNullOrWhiteSpace(result) ? $"Pulada pelo item de trabalho ({actor.Name})" : result, actor, ct);
+                await plans.CancelStepAsync(planId, stepKey, string.IsNullOrWhiteSpace(result) ? $"Pulada pelo item de trabalho ({actor.Name})" : result, actor, ct,
+                    replacedBy);
                 break;
             case WorkTaskAction.Fail:
                 await plans.UpdateStepAsync(planId, stepKey, new UpdateExecutionStepRequest
@@ -1153,6 +1180,7 @@ public partial class WorkItemApplication : IWorkItemApplication
             if (IsMirror(item))
             {
                 item.SyncStepKind(step.Key, StepTaskKind(step), ServerKinds(step), now);
+                item.SyncStepExecutor(step.Key, step.Executor, now);
                 // 0096: etapa ajustada no lugar (especialista/tratamento) — a sub-tarefa pendente acompanha o texto.
                 item.SyncStepText(step.Key, step.Title, step.Description, now);
                 // Card 78680: pausa e dependências da etapa (79047: também as etapas postas na frente dela).
@@ -1307,6 +1335,7 @@ public partial class WorkItemApplication : IWorkItemApplication
         var (byItem, byPlan) = await _items.GetLiveRequestsAsync(openItems.Select(i => i.Id).ToList(),
             openItems.Where(i => i.PlanId is not null).Select(i => i.PlanId!.Value).Distinct().ToList(), ct);
         var stepLinks = (await _plans.GetStepLinksAsync(planIds, ct)).ToLookup(l => (l.PlanId, l.StepKey));
+        var waitingOn = (await _plans.GetWaitingStepsAsync(planIds, ct)).ToDictionary(w => (w.PlanId, w.Key), w => w.WaitingOn);
         return items.Select(i =>
         {
             (Guid RequestId, string? Activity)? live = byItem.TryGetValue(i.Id, out var own) ? own
@@ -1315,7 +1344,15 @@ public partial class WorkItemApplication : IWorkItemApplication
             if (live is { } l) response.RequestId = l.RequestId;
             if (i.PlanId is { } planId)
                 foreach (var task in response.Tasks.Where(t => t.StepKey is not null))
+                {
                     task.Links.AddRange(stepLinks[(planId, task.StepKey!)].Select(WorkTaskLinkResponse.From));
+                    if (task.Status == WorkTaskStatus.Waiting)
+                        task.WaitingOn = waitingOn.GetValueOrDefault((planId, task.StepKey!)) ?? ExecutionWaitingOn.External;
+                }
+            // Avulso: a espera é da pessoa, a não ser que um chamado aberto a destrave.
+            foreach (var task in response.Tasks.Where(t => t.Status == WorkTaskStatus.Waiting && t.WaitingOn is null))
+                task.WaitingOn = task.Links.Any(l => l.Kind == ExecutionLinkKind.Ticket && l.Status == ExecutionLinkStatus.Open)
+                    ? ExecutionWaitingOn.External : ExecutionWaitingOn.User;
             return response;
         }).ToList();
     }

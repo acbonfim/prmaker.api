@@ -341,7 +341,7 @@ public partial class WorkItem
                    ?? throw new DomainException($"Sub-tarefa #{taskNumber} não é do item #{Number}.");
         var a = (action ?? string.Empty).Trim().ToLowerInvariant();
         if (!WorkTaskAction.All.Contains(a))
-            throw new DomainException($"Ação inválida: '{action}' (use start, complete, fail, wait, skip, revert ou cancel).");
+            throw new DomainException($"Ação inválida: '{action}' (use start, complete, fail, wait, skip, revert, cancel ou retry).");
 
         if (Status == WorkItemStatus.Reverting)
         {
@@ -436,6 +436,16 @@ public partial class WorkItem
         var task = Tasks.FirstOrDefault(t => t.StepKey == stepKey);
         if (task is null || !serverKinds.Contains(task.Kind) || !task.FollowStepKind(kind, now)) return false;
         Fingerprint = ComputeFingerprint(Type, OrderedTasks.Select(t => (t.Kind, (IReadOnlyDictionary<string, string>)t.Params)));
+        UpdatedAt = now;
+        return true;
+    }
+
+    /// <summary>0113: executor da sub-tarefa ainda não terminada acompanhando a etapa corrigida. Devolve se mudou.</summary>
+    public bool SyncStepExecutor(string stepKey, string executor, DateTimeOffset now)
+    {
+        if (WorkItemStatus.IsClosed(Status) || Status == WorkItemStatus.Reverting) return false;
+        var task = Tasks.FirstOrDefault(t => t.StepKey == stepKey);
+        if (task is null || !task.FollowStepExecutor(executor, now)) return false;
         UpdatedAt = now;
         return true;
     }

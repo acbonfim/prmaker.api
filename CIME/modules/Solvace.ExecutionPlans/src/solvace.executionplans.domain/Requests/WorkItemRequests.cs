@@ -98,6 +98,11 @@ public class WorkTaskActionRequest
     public WorkTaskUndo? Undo { get; set; }
     /// <summary>Links a acrescentar ao item (PR aberto, branch criada...).</summary>
     public List<WorkItemLink>? Links { get; set; }
+    /// <summary>
+    /// 0113: skip/cancel de sub-tarefa espelho substituída por outra (<c>#n</c> da sub-tarefa ou chave da etapa) — quem
+    /// dependia da pulada passa a depender da substituta.
+    /// </summary>
+    public string? ReplacedBy { get; set; }
 }
 
 /// <summary>"Já resolvi": <c>POST WorkItems/tasks/{taskNumber}/resolve</c>.</summary>
@@ -174,6 +179,11 @@ public class WorkTaskControlRequest
     public string? Reason { get; set; }
     /// <summary>cancel com sub-tarefas que dependem dela: <c>cancel</c> (cancela junto) | <c>keep</c> (seguem sem ela).</summary>
     public string? Dependents { get; set; }
+    /// <summary>
+    /// 0113, cancel: a sub-tarefa foi substituída por outra (<c>#n</c> ou, no plano, a chave da etapa) — quem dependia dela
+    /// passa a depender da substituta (dispensa <see cref="Dependents"/>).
+    /// </summary>
+    public string? ReplacedBy { get; set; }
     /// <summary>Retomar a execução depois (padrão: só se o item já tinha começado).</summary>
     public bool? Execute { get; set; }
 }
