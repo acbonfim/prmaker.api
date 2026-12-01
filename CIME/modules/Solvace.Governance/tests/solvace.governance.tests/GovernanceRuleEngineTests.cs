@@ -145,6 +145,31 @@ public class GovernanceRuleEngineTests
         Assert.Equal(GovernanceDecisionKind.Allow, Enforce(r with { Path = "/Users/x/repos/prform.api/skills/analisar-bug/SKILL.md" }).Decision);
     }
 
+    [Theory]
+    [InlineData("aws dynamodb batch-write-item --request-items file://x.json")]
+    [InlineData("aws dynamodb delete-table --table-name FeatureFilters")]
+    [InlineData("aws dynamodb scan --table-name FeatureFilters | jq -c '.Items[]' | xargs -I{} aws dynamodb delete-item --table-name FeatureFilters --key '{}'")]
+    [InlineData("for k in $(cat keys); do aws dynamodb update-item --table-name T --key \"$k\" --update-expression 'REMOVE f'; done")]
+    [InlineData("aws dynamodb execute-statement --statement \"UPDATE FeatureFilters SET x=1\"")]
+    public void DynamoDb_bulk_and_table_operations_are_blocked(string command)
+    {
+        var d = Enforce(Bash(command));
+        Assert.Equal(GovernanceDecisionKind.Block, d.Decision);
+        Assert.Contains(d.Rules, h => h.Key == "dynamodb-no-bulk");
+    }
+
+    [Fact]
+    public void DynamoDb_single_item_fix_is_allowed_with_a_warning_and_reads_are_free()
+    {
+        // 2026-12-01 (card 79104): o filtro salvo com data inválida pode ser corrigido no item dele.
+        var fix = Enforce(Bash("aws dynamodb update-item --table-name FeatureFilters --key '{\"pk\":{\"S\":\"u1\"}}' " +
+                               "--update-expression 'REMOVE advanced' --condition-expression 'attribute_exists(pk)'"));
+        Assert.Equal(GovernanceDecisionKind.Warn, fix.Decision);
+        Assert.Contains(fix.Rules, h => h.Key == "dynamodb-pointwise");
+        Assert.Equal(GovernanceDecisionKind.Allow, Enforce(Bash("aws dynamodb get-item --table-name FeatureFilters --key file://k.json")).Decision);
+        Assert.Equal(GovernanceDecisionKind.Allow, Enforce(Bash("aws dynamodb query --table-name FeatureFilters --key-condition-expression 'pk = :u'")).Decision);
+    }
+
     [Fact]
     public void Http_actions_are_matched_by_glob_and_warn_wins_over_monitor()
     {

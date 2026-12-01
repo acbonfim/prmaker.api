@@ -88,6 +88,9 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    esperar a nova. Etapa criada com a forma errada (ex.: chamado como do Claude): `prmake_step(card, key, executor: "user",
    kind: "ticket")`. Etapa nova de chamado/validacao/PR: informe `kind` (`ticket`, `validation`, `pr`) e `executor` no
    `prmake_work_item_add_task` — sem eles vira tarefa do Claude.
+10c. **Erro num item do DynamoDB (2026-12-01).** A correcao pontual daquele item e do **Claude** (executor `claude`), nao da
+   pessoa: sub-tarefa com a tabela, a chave e o atributo errado, seguindo o fluxo `bug-dynamodb-pontual` (backup → corrigir so a
+   chave com condicao → conferir). Nada em lote nem na tabela; banco SQL continua por script via chamado.
 10b. **Fluxo conhecido (0113).** O plano do caso segue um fluxo conhecido (`flowKey` no `prmake_plan`; a lista e
    `prmake_flows`). Quando o caso sai do normal, **leia o fluxo** (`prmake_flows(key)`) e aplique o **desvio conhecido**
    dele — nao invente caminho. Sem desvio que sirva: pergunte a pessoa e sugira que o fluxo ganhe esse desvio (pedido ao

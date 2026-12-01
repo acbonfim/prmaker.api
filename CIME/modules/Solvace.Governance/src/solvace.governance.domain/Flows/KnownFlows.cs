@@ -110,6 +110,31 @@ public static class KnownFlows
         },
         new()
         {
+            Key = "bug-dynamodb-pontual", Type = FlowType.Bug, Title = "Bug de dado errado num item do DynamoDB (correção pontual)",
+            When = "A análise encontrou o erro num item salvo no DynamoDB (ex.: filtro avançado salvo com data inválida) — o Claude " +
+                   "corrige só aquele item (autorizado em 2026-12-01). Banco SQL continua por script via chamado.",
+            Signals = ["DynamoDB", "item salvo inválido", "script-user-action", "script-defect"],
+            Stages =
+            [
+                S("ler-item-dynamodb", "Ler o item e guardar o backup", "task", C,
+                    "get-item da chave do erro gravado como evidência (JSON do backup) e o comando de desfazer (put-item com o backup)."),
+                S("corrigir-item-dynamodb", "Corrigir só o item do erro", "task", C,
+                    "update-item/put-item/delete-item na chave lida, com --condition-expression conferindo o valor lido; nunca em lote, laço ou scan."),
+                S("conferir-item-dynamodb", "Conferir a correção", "validation", C,
+                    "get-item mostra o valor corrigido e a tela volta a funcionar (print quando houver acesso)."),
+                S("fechar-card", "Fechar o card", "task", C, "Root cause, classificação, resumo PT/EN e Test in Production.", "Test in Production"),
+            ],
+            Detours =
+            [
+                D("Sem permissão de escrita no DynamoDB nesta máquina", "A etapa espera a pessoa liberar o acesso (\"Já resolvi\") ou vira o fluxo de script via chamado."),
+                D("O erro atinge vários itens", "Não é correção pontual: script via chamado (bug-script-chamado), com a lista dos itens e o backup."),
+                D("O item mudou entre a leitura e a correção (condição falhou)", "Ler de novo, refazer o backup e corrigir sobre o valor novo."),
+                ExtraCheck, Failed,
+            ],
+            Closing = "Test in Production · classificação script-user-action ou script-defect.",
+        },
+        new()
+        {
             Key = "bug-configuracao", Type = FlowType.Bug, Title = "Bug resolvido por configuração",
             When = "O sistema faz o certo, mas está configurado errado para o cliente (tela de configuração, parâmetro).",
             Signals = ["configuration", "configuration-change-request"],
