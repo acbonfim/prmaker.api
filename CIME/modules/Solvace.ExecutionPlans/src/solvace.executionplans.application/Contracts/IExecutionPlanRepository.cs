@@ -134,7 +134,7 @@ public interface IExecutionPlanRepository
     /// <summary>0115: tira a marca de conversa das refs do card sem plano com esses ids (direto no banco).</summary>
     Task<int> PromoteCardCodeRefsAsync(string cardNumber, IReadOnlyCollection<string> references, CancellationToken cancellationToken);
     /// <summary>0115: apaga (direto no banco) as fotografias do card sem plano — só as da conversa ou todas.</summary>
-    Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken);
+    Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, string? conversation, CancellationToken cancellationToken);
 
     /// <summary>
     /// Imagem <c>anexo:&lt;nome&gt;</c> sem arquivo de plano: arquivos dos itens de trabalho do card com esse nome (sem

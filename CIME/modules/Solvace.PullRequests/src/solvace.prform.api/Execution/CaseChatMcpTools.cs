@@ -33,7 +33,7 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
         {
             var markdown = await chat.ContextAsync(Card(card), ct);
             // 0099 (ajustes 2): no épico, o perfil de quem pediu (persona PO/gestor de problemas ou dev).
-            if (EpicKey.IsEpic(card) && http.HttpContext?.User is { } user)
+            if (EpicKey.IsEpic(ChatKey.CaseOf(card)) && http.HttpContext?.User is { } user)
                 markdown += await profile.MarkdownAsync(user, ct);
             return markdown;
         });
@@ -83,12 +83,14 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
                  "recommended?}], allowOther?, otherLabel?}. Depois de mandar a escolha, encerre a vez: o clique chega como mensagem com " +
                  "choiceAnswer e E a autorizacao — execute a opcao escolhida. Escolha nova fecha as anteriores abertas.")]
     public Task<string> Reply(string card, string text, string[]? steps = null, int? replyTo = null, int[]? files = null, CaseChoiceRequest? choice = null,
+        [Description("0116: titulo curto da conversa (ate 6 palavras, o assunto pedido) — so na 1a resposta de uma conversa a mais " +
+                     "(chave E<n>~<m> ou PRMAKE~<m>); nunca muda o titulo que a pessoa deu")] string? title = null,
         CancellationToken ct = default) =>
         Safe(async () =>
         {
             var m = await chat.ReplyAsync(Card(card), new CaseReplyRequest
             {
-                Text = text, Steps = steps?.ToList(), ReplyTo = replyTo, Files = files?.ToList(), Choice = choice
+                Text = text, Steps = steps?.ToList(), ReplyTo = replyTo, Files = files?.ToList(), Choice = choice, Title = title
             }, Actor(), null, ct);
             return m.Choice is { } c
                 ? $"Mensagem {m.Number} enviada com a escolha ({c.Mode}: {string.Join(" | ", c.Options.Select(o => $"{o.Id}={o.Label}"))}) — encerre a vez e espere o clique."
@@ -169,9 +171,12 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
     private string Card(string card)
     {
         var c = CaseChat.NormalizeCard(card);
-        if (CaseClaims.CardOf(User) is { } own && !string.Equals(own, c, StringComparison.Ordinal))
-            throw new ExecutionForbiddenException($"Este token e do caso {own}.");
-        return c;
+        if (CaseClaims.CardOf(User) is not { } own) return c;
+        // 0116: a conversa do token (a principal ou uma a mais) — a chave do caso vai para ela.
+        var conversation = CaseClaims.ChatOf(User) ?? own;
+        if (string.Equals(c, conversation, StringComparison.Ordinal) || string.Equals(c, own, StringComparison.Ordinal))
+            return conversation;
+        throw new ExecutionForbiddenException($"Este token e da conversa {conversation}.");
     }
 
     private ClaimsPrincipal User => http.HttpContext?.User ?? new ClaimsPrincipal();

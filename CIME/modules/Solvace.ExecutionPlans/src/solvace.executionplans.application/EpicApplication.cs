@@ -195,13 +195,17 @@ public class EpicApplication(IEpicRepository epics, IRealTimeNotifier realTime, 
             throw new EpicBusyException($"O épico {key} tem item de trabalho rodando ou na fila ({string.Join(", ", busy.Select(b => $"#{b.Number} {b.Title}"))}) — " +
                                       "cancele ou espere terminar antes de excluir.");
 
-        // A resposta do especialista em andamento gravaria de novo na conversa que vai sumir.
-        if (queue is not null && await queue.GetSpecialistRunAsync(key, ct) is
-                { Status: ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running } run)
-        {
-            try { await queue.CancelAsync(run.Id, $"Épico {key} excluído", actor, ct); }
-            catch (DomainException) { /* terminou entre a leitura e o cancelamento */ }
-        }
+        // A resposta do especialista em andamento gravaria de novo na conversa que vai sumir (0116: em todas as conversas).
+        var conversations = new List<string> { key };
+        if (cases is not null)
+            conversations.AddRange((await cases.GetThreadsAsync(key, ct)).Select(t => t.Key));
+        foreach (var conversation in conversations)
+            if (queue is not null && await queue.GetSpecialistRunAsync(conversation, ct) is
+                    { Status: ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running } run)
+            {
+                try { await queue.CancelAsync(run.Id, $"Épico {key} excluído", actor, ct); }
+                catch (DomainException) { /* terminou entre a leitura e o cancelamento */ }
+            }
 
         var result = await epics.PurgeAsync(epic.Id, key, ct);
         result.Number = number;

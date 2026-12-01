@@ -264,3 +264,24 @@ public class CaseUsageResponse
     public long CacheWriteTokens { get; set; }
     public decimal CostUsd { get; set; }
 }
+
+/// <summary>0116: uma conversa do caso na lista (a principal fixa no topo; as a mais pela última interação).</summary>
+public class CaseThreadResponse
+{
+    /// <summary>Chave da conversa (a do caso na principal; <c>E123~2</c> nas a mais) — é o <c>{card}</c> das rotas da conversa.</summary>
+    public string Key { get; set; } = string.Empty;
+    public string CaseKey { get; set; } = string.Empty;
+    public int Number { get; set; }
+    public bool Main { get; set; }
+    /// <summary>null na principal (a tela usa o nome do especialista).</summary>
+    public string? Title { get; set; }
+    /// <summary>default | message | specialist | person.</summary>
+    public string? TitleSource { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedByName { get; set; }
+    public DateTimeOffset LastActivityAt { get; set; }
+    /// <summary>"Quem: começo da última mensagem".</summary>
+    public string? LastMessage { get; set; }
+    /// <summary>O especialista está respondendo nesta conversa.</summary>
+    public bool Running { get; set; }
+}

@@ -9,7 +9,8 @@ namespace solvace.executionplans.infra.Repositories;
 public class CaseChatRepository(ExecutionPlanContext context) : ICaseChatRepository
 {
     private static readonly HashSet<string> NumberIndexes =
-        ["IX_CaseMessages_CardNumber_Number", "IX_CaseFiles_CardNumber_Number", "IX_CaseProposals_CardNumber_Number", "IX_CaseActions_CardNumber_Number", "PK_CaseChats"];
+        ["IX_CaseMessages_CardNumber_Number", "IX_CaseFiles_CardNumber_Number", "IX_CaseProposals_CardNumber_Number", "IX_CaseActions_CardNumber_Number", "PK_CaseChats",
+         "IX_CaseThreads_CaseKey_Number"];
 
     public Task<CaseChat?> GetChatAsync(string cardNumber, CancellationToken cancellationToken) =>
         context.CaseChats.FirstOrDefaultAsync(c => c.CardNumber == cardNumber, cancellationToken);
@@ -143,6 +144,58 @@ public class CaseChatRepository(ExecutionPlanContext context) : ICaseChatReposit
         context.CaseActions.FirstOrDefaultAsync(a => a.CardNumber == cardNumber && a.Id == id, cancellationToken);
 
     public void AddAction(CaseAction action) => context.CaseActions.Add(action);
+
+    public Task<List<CaseThread>> GetThreadsAsync(string caseKey, CancellationToken cancellationToken) =>
+        context.CaseThreads.AsNoTracking().Where(t => t.CaseKey == caseKey).ToListAsync(cancellationToken);
+
+    public Task<CaseThread?> GetThreadAsync(string caseKey, int number, CancellationToken cancellationToken) =>
+        context.CaseThreads.FirstOrDefaultAsync(t => t.CaseKey == caseKey && t.Number == number, cancellationToken);
+
+    public async Task<int> GetMaxThreadNumberAsync(string caseKey, CancellationToken cancellationToken) =>
+        await context.CaseThreads.AsNoTracking().Where(t => t.CaseKey == caseKey).MaxAsync(t => (int?)t.Number, cancellationToken) ?? 1;
+
+    public void AddThread(CaseThread thread) => context.CaseThreads.Add(thread);
+
+    public async Task<Dictionary<string, CaseLastMessage>> GetLastMessagesAsync(IReadOnlyCollection<string> chatKeys, CancellationToken cancellationToken)
+    {
+        if (chatKeys.Count == 0) return [];
+        // Uma consulta: a maior numeração de cada conversa e a mensagem dela (sem o texto inteiro).
+        var last = await context.CaseMessages.AsNoTracking()
+            .Where(m => chatKeys.Contains(m.CardNumber) && m.DeletedAt == null)
+            .GroupBy(m => m.CardNumber)
+            .Select(g => new { Card = g.Key, Number = g.Max(m => m.Number) })
+            .ToListAsync(cancellationToken);
+        if (last.Count == 0) return [];
+        var keys = last.Select(l => l.Card + "|" + l.Number).ToList();
+        var rows = await context.CaseMessages.AsNoTracking()
+            .Where(m => chatKeys.Contains(m.CardNumber) && keys.Contains(m.CardNumber + "|" + m.Number))
+            .Select(m => new { m.CardNumber, m.CreatedAt, m.AuthorKind, m.AuthorName, Text = m.Text.Substring(0, Math.Min(m.Text.Length, 160)) })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.CardNumber, r => new CaseLastMessage(r.CreatedAt, r.AuthorKind, r.AuthorName, r.Text));
+    }
+
+    public async Task<int> DeleteConversationAsync(string chatKey, CancellationToken cancellationToken)
+    {
+        var strategy = context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await context.Database.BeginTransactionAsync(cancellationToken);
+            var messages = await context.CaseMessages.Where(m => m.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            await context.CaseFiles.Where(f => f.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            await context.CasePoints.Where(x => x.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            await context.CaseProposals.Where(x => x.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            await context.CaseActions.Where(x => x.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            await context.CaseReaders.Where(x => x.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            await context.CaseChats.Where(x => x.CardNumber == chatKey).ExecuteDeleteAsync(cancellationToken);
+            if (ChatKey.NumberOf(chatKey) is { } number)
+            {
+                var caseKey = ChatKey.CaseOf(chatKey);
+                await context.CaseThreads.Where(t => t.CaseKey == caseKey && t.Number == number).ExecuteDeleteAsync(cancellationToken);
+            }
+            await tx.CommitAsync(cancellationToken);
+            return messages;
+        });
+    }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {

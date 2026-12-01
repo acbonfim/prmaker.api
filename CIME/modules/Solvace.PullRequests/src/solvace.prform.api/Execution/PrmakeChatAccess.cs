@@ -12,7 +12,8 @@ public sealed class PrmakeChatAccessFilter : IActionFilter
 {
     public void OnActionExecuting(ActionExecutingContext context)
     {
-        if (!context.RouteData.Values.TryGetValue("card", out var value) || !PrmakeKey.Is(value?.ToString())) return;
+        // 0116: vale para as conversas a mais (PRMAKE~2) também.
+        if (!context.RouteData.Values.TryGetValue("card", out var value) || !PrmakeKey.Is(ChatKey.CaseOf(value?.ToString()))) return;
         if (DeskRoles.Of(context.HttpContext.User).Contains(DeskRoles.Admin)) return;
         context.Result = new ObjectResult(new { code = "prmake_admin_only", error = "A conversa do Especialista do PRMake é só dos administradores." })
         {

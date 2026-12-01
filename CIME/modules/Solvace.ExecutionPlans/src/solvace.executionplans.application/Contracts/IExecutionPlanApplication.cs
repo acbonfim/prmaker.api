@@ -92,11 +92,11 @@ public interface IExecutionPlanApplication
     /// <summary>Grava pelo card: no plano do card ou, sem plano, como fotografia do card (PlanId nulo).</summary>
     /// <remarks>0115: <paramref name="fromConversation"/> = citada pelo especialista na conversa (sempre no card, apagada no <c>/clear</c>).</remarks>
     Task<ExecutionCodeRefResponse> SaveCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeCapture capture, ExecutionActor actor,
-        CancellationToken cancellationToken, bool fromConversation = false);
+        CancellationToken cancellationToken, string? conversation = null);
     /// <summary>0115: refs citadas por item/plano/análise deixam de ser só da conversa.</summary>
     Task<int> PromoteCardCodeRefsAsync(string cardNumber, IReadOnlyCollection<string> references, CancellationToken cancellationToken);
     /// <summary>0115: apaga as fotografias do card sem plano — só as da conversa ou todas.</summary>
-    Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken);
+    Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken, string? conversation = null);
     /// <summary>Ajusta pelo card: no plano do card (ou outra ref do card) ou, sem plano, a fotografia do card.</summary>
     Task<ExecutionCodeRefResponse> PatchCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeRefPatch patch, ExecutionActor actor, CancellationToken cancellationToken);
     Task<List<ExecutionCodeRefHeadResponse>> GetCodeRefHeadsAsync(Guid planId, CancellationToken cancellationToken);

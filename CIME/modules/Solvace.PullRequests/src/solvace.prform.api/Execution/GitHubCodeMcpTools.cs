@@ -113,13 +113,14 @@ public class GitHubCodeMcpTools(
             throw new McpException("Aqui so read ou suspect — mudanca proposta (change/create/remove) vai pelo prmake-plan.sh coderef --after no worktree.");
         var file = await GitHub().GetFileAsync(repository, path, branch, ct);
         var capture = Capture(file, startLine, endLine ?? startLine, await ContextLinesAsync(ct), kind, title, why);
-        var conversation = CaseClaims.SpecialistOf(User) is not null;
-        var saved = await plans.SaveCardCodeRefAsync(c, reference, capture, await ActorAsync(ct), ct, fromConversation: conversation);
+        // 0116: no especialista, a fotografia é da conversa do token (a principal ou uma a mais).
+        var conversation = CaseClaims.SpecialistOf(User) is not null ? CaseClaims.ChatOf(User) ?? c : null;
+        var saved = await plans.SaveCardCodeRefAsync(c, reference, capture, await ActorAsync(ct), ct, conversation);
         return JsonSerializer.Serialize(new
         {
             saved.Ref, saved.Repository, saved.Path, saved.StartLine, saved.EndLine, saved.Branch, CommitSha = Short(saved.CommitSha),
             Cite = $"[{saved.Path}:{(saved.StartLine == saved.EndLine ? $"{saved.StartLine}" : $"{saved.StartLine}-{saved.EndLine}")}](ref:{saved.Ref})",
-            Conversation = conversation ? true : (bool?)null
+            Conversation = conversation
         }, Json);
     });
 

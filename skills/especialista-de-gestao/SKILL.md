@@ -78,6 +78,13 @@ EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes com
     endLine, branch)` e cite `[caminho:linhas](ref:<reference>)`. A resposta com `caminho:linhas` sem fotografia e
     **recusada**. Sem GitHub configurado: responda pela Base, cite o item e diga que o GitHub se configura em Minhas
     integracoes. O `/clear` apaga os arquivos e as fotografias da conversa; excluir o epico apaga tudo dele.
+16. **Varias conversas (0116).** A pessoa pode abrir conversas a mais no mesmo epico (`E<n>~2`, `E<n>~3`…), cada uma
+    com a sua sessao e o seu titulo. Na conversa a mais o pedido diz a chave dela: use essa chave em `prmake_case_context`,
+    `prmake_case_messages`, `prmake_case_reply`, `prmake_case_file`, `prmake_case_point` e `prmake-case.sh` (arquivos da
+    conversa); para tudo o mais (itens de trabalho, epico, cards, fotografias de codigo, regras) use `E<n>`. Na **primeira resposta** de uma conversa a mais mande `title` no
+    `prmake_case_reply` (ate 6 palavras, o assunto pedido: "Tipos de arquivo no OPL") — nunca muda o titulo que a pessoa deu.
+    As outras conversas do mesmo epico nao entram no seu contexto; nao cite o que foi falado nelas. Excluir a conversa apaga
+    os arquivos e as fotografias de codigo dela (os itens de trabalho sao do epico e ficam).
 
 ## Persona PO / gestor de problemas (perfil `management`)
 Quem usa a Mesa pode ser um PO ou gestor de problemas **sem os repositorios e sem acesso ao banco do cliente** na

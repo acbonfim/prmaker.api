@@ -395,10 +395,15 @@ public class ExecutionPlanRepository : IExecutionPlanRepository
             .Where(r => r.PlanId == null && r.CardNumber == cardNumber && r.FromConversation && references.Contains(r.Ref))
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.FromConversation, false), cancellationToken);
 
-    public Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken) =>
-        _context.CodeRefs
-            .Where(r => r.PlanId == null && r.CardNumber == cardNumber && (!onlyConversation || r.FromConversation))
-            .ExecuteDeleteAsync(cancellationToken);
+    public Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, string? conversation, CancellationToken cancellationToken)
+    {
+        var query = _context.CodeRefs.Where(r => r.PlanId == null && r.CardNumber == cardNumber && (!onlyConversation || r.FromConversation));
+        if (conversation is { Length: > 0 } c)
+            query = c == cardNumber
+                ? query.Where(r => r.ConversationKey == null || r.ConversationKey == c)
+                : query.Where(r => r.ConversationKey == c);
+        return query.ExecuteDeleteAsync(cancellationToken);
+    }
 
     public Task<List<WorkItemFile>> GetCardWorkItemFilesByNameAsync(string cardNumber, string name, CancellationToken cancellationToken)
     {

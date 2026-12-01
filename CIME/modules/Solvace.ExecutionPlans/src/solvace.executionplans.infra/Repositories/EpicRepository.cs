@@ -33,13 +33,16 @@ public class EpicRepository(ExecutionPlanContext context) : IEpicRepository
             var result = new EpicDeleteResponse { Key = key };
             var itemNumbers = await context.WorkItems.Where(i => i.CardNumber == key).Select(i => i.Number).ToListAsync(ct);
 
-            result.Messages = await context.CaseMessages.Where(m => m.CardNumber == key).ExecuteDeleteAsync(ct);
-            result.Files = await context.CaseFiles.Where(f => f.CardNumber == key).ExecuteDeleteAsync(ct);
-            await context.CasePoints.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
-            await context.CaseProposals.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
-            await context.CaseActions.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
-            await context.CaseReaders.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
-            await context.CaseChats.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
+            // 0116: a conversa principal (E123) e as a mais (E123~2…).
+            var threads = key + ChatKey.Separator;
+            result.Messages = await context.CaseMessages.Where(m => m.CardNumber == key || m.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            result.Files = await context.CaseFiles.Where(f => f.CardNumber == key || f.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            await context.CasePoints.Where(x => x.CardNumber == key || x.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            await context.CaseProposals.Where(x => x.CardNumber == key || x.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            await context.CaseActions.Where(x => x.CardNumber == key || x.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            await context.CaseReaders.Where(x => x.CardNumber == key || x.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            await context.CaseChats.Where(x => x.CardNumber == key || x.CardNumber.StartsWith(threads)).ExecuteDeleteAsync(ct);
+            await context.CaseThreads.Where(t => t.CaseKey == key).ExecuteDeleteAsync(ct);
 
             await context.WorkItemRelateds.Where(r => r.CardNumber == key || itemNumbers.Contains(r.RelatedItemNumber)).ExecuteDeleteAsync(ct);
             await context.WorkItemDeliverables.Where(d => d.CardNumber == key).ExecuteDeleteAsync(ct);

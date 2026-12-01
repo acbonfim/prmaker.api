@@ -70,6 +70,12 @@ public partial class ExecutionCodeRef
     /// </summary>
     public bool FromConversation { get; private set; }
 
+    /// <summary>
+    /// 0116: a conversa que gravou (<c>E123</c> ou <c>E123~2</c>; null = antes da 0116, conta como a principal). A fotografia
+    /// fica no caso (<see cref="CardNumber"/>); limpar/excluir a conversa apaga só as dela.
+    /// </summary>
+    public string? ConversationKey { get; private set; }
+
     public string CreatedBy { get; private set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? UpdatedAt { get; private set; }
@@ -140,7 +146,11 @@ public partial class ExecutionCodeRef
     }
 
     /// <summary>0115: a fotografia passou a ser da conversa (gravada de novo pelo especialista numa resposta).</summary>
-    public void MarkConversation() => FromConversation = true;
+    public void MarkConversation(string? conversationKey = null)
+    {
+        FromConversation = true;
+        ConversationKey = string.IsNullOrWhiteSpace(conversationKey) ? null : conversationKey.Trim();
+    }
 
     /// <summary>0115: citada por item de trabalho/plano/análise — deixa de ser só da conversa (o <c>/clear</c> não a apaga).</summary>
     public bool Promote()

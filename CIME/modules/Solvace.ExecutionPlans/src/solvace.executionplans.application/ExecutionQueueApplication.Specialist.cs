@@ -118,10 +118,11 @@ public partial class ExecutionQueueApplication
             ? "\n\nPediram para INVESTIGAR A FUNDO: confirme no codigo/banco/arquivos antes de responder, sem pressa."
             : "\n\nResposta rapida: o que a pessoa precisa saber agora, com o minimo de leituras (aprofunde so se pedirem).";
         // 0099: chave de épico (E123) = Mesa de gestão — skill especialista-de-gestao (cards seguem com especialista-do-caso).
-        if (EpicKey.IsEpic(r.CardNumber))
+        // 0116: conversa a mais (E123~2, PRMAKE~3) segue a skill do caso dela.
+        if (EpicKey.IsEpic(ChatKey.CaseOf(r.CardNumber)))
             return ManagementSpecialistPrompt(r, fresh);
         // 0112: PRMAKE = conversa da Governança — skill especialista-do-prmake.
-        if (PrmakeKey.Is(r.CardNumber))
+        if (PrmakeKey.Is(ChatKey.CaseOf(r.CardNumber)))
             return PrmakeSpecialistPrompt(r, fresh);
         var start = fresh
             ? $"Voce e o Especialista do caso do card {r.CardNumber} no PRMake. Leia as instrucoes com " +
@@ -167,13 +168,14 @@ public partial class ExecutionQueueApplication
     /// </summary>
     private static string ManagementSpecialistPrompt(ExecutionRequest r, bool fresh)
     {
-        var key = r.CardNumber;
+        var key = ChatKey.CaseOf(r.CardNumber);
+        var chat = r.CardNumber;
         var start = fresh
             ? $"Voce e o Especialista de gestao do epico {key} (Mesa de gestao do PRMake — {key} e a chave do epico, NAO um card do DevOps). " +
               $"Primeiro garanta as skills: `{ManagementSkillsCommand}` (Bash). Depois leia as instrucoes com " +
               "`cat ~/.claude/skills/especialista-de-gestao/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. " +
-              $"Comece por prmake_case_context (card {key}) e responda as mensagens novas (prmake_case_messages) com prmake_case_reply."
-            : $"Mensagens novas na conversa do epico {key} ({r.RequestedBy} escreveu). Leia com prmake_case_messages (card {key}) " +
+              $"Comece por prmake_case_context (card {chat}) e responda as mensagens novas (prmake_case_messages) com prmake_case_reply."
+            : $"Mensagens novas na conversa {chat} do epico {key} ({r.RequestedBy} escreveu). Leia com prmake_case_messages (card {chat}) " +
               "e responda com prmake_case_reply, conforme a skill especialista-de-gestao (se nao lembrar das regras, " +
               $"`{ManagementSkillsCommand}` e `cat ~/.claude/skills/especialista-de-gestao/SKILL.md`).";
         return start +
@@ -185,9 +187,20 @@ public partial class ExecutionQueueApplication
                "Veja \"Perfil de quem pediu\" no contexto: perfil management (PO / gestor de problemas) = sem repositorio na maquina, " +
                "banco do cliente nem CLI da AWS — use Base Solvace, engenharia reversa, ferramentas do PRMake, prmake_epic_monitor, " +
                "prmake_aws_status, validar-ambiente e, para codigo, o GitHub do PRMake (prmake_github_search/prmake_github_file). " +
-               CodeRule + DeskDeep(r.Deep) +
+               CodeRule + DeskDeep(r.Deep) + ThreadNote(r) +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
+
+    /// <summary>
+    /// 0116: conversa a mais do caso — a conversa (prmake_case_*) é a chave dela; o resto do caso, a chave do caso; título na
+    /// 1ª resposta.
+    /// </summary>
+    private static string ThreadNote(ExecutionRequest r) => ChatKey.IsThread(r.CardNumber)
+        ? $"\n\nEsta e a conversa {r.CardNumber}, uma das conversas do caso {ChatKey.CaseOf(r.CardNumber)}: use card \"{r.CardNumber}\" em " +
+          "prmake_case_context, prmake_case_messages, prmake_case_reply, prmake_case_file, prmake_case_point e prmake-case.sh; para tudo " +
+          $"o mais do caso (epico, itens de trabalho, fotografias de codigo, regras) use {ChatKey.CaseOf(r.CardNumber)}. Na primeira " +
+          "resposta mande tambem title (ate 6 palavras, o assunto pedido) no prmake_case_reply."
+        : string.Empty;
 
     /// <summary>0112: skill do Especialista do PRMake (instala/atualiza antes de ler o SKILL.md).</summary>
     public const string PrmakeSkillsCommand = "bash ~/.claude/skills/.prmake/prmake-skills.sh update --quiet especialista-do-prmake";
@@ -214,7 +227,7 @@ public partial class ExecutionQueueApplication
                "escolha clicavel; so grava depois do sim. Nunca libere o que as regras fixas proibem; o que precisa de codigo/deploy vira " +
                "sugestao escrita." + (r.Deep
                    ? "\n\nPediram para INVESTIGAR A FUNDO: confirme nas skills, nas configuracoes e (se estiver na maquina) no codigo do PRMake, sem pressa."
-                   : "\n\nResposta rapida: o que a pessoa precisa saber agora, com o minimo de leituras.") +
+                   : "\n\nResposta rapida: o que a pessoa precisa saber agora, com o minimo de leituras.") + ThreadNote(r) +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
 

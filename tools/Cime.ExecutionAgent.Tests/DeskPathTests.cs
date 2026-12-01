@@ -18,6 +18,10 @@ public class DeskPathTests
     [InlineData("EX12", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
+    // 0116: conversa a mais do épico também é da Mesa.
+    [InlineData("E12~2", true)]
+    [InlineData("78161~2", false)]
+    [InlineData("PRMAKE~3", false)]
     public void Epic_key_is_recognized_like_the_server(string? card, bool expected) =>
         Assert.Equal(expected, Paths.IsEpicKey(card));
 

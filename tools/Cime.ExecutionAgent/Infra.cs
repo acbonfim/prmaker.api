@@ -57,6 +57,8 @@ public static class Paths
     public static bool IsEpicKey(string? card)
     {
         var k = (card ?? string.Empty).Trim().TrimStart('#');
+        // 0116: conversa a mais do épico (E123~2) também roda na pasta neutra da Mesa.
+        if (k.IndexOf('~') is > 0 and var i) k = k[..i];
         return k.Length is > 1 and <= 19 && (k[0] == 'E' || k[0] == 'e') && k.Skip(1).All(char.IsAsciiDigit);
     }
 

@@ -78,6 +78,36 @@ public class CaseChatController(CaseChatApplication chat, IExecutionQueueApplica
             return NoContent();
         });
 
+    // ── Conversas a mais (0116 — Mesa de gestão e Especialista do PRMake) ───────────────────────────
+
+    /// <summary>0116: conversas do caso — a principal fixa no topo e as a mais da última interação para a mais antiga.</summary>
+    [HttpGet("{card}/threads")]
+    public Task<ActionResult<List<CaseThreadResponse>>> Threads([FromRoute] string card, CancellationToken ct) =>
+        Run<List<CaseThreadResponse>>(async () => Ok(await chat.ListThreadsAsync(card, ct)));
+
+    /// <summary>0116: conversa nova ("Novo chat") — volta a chave (<c>E123~2</c>) para a tela abrir nela.</summary>
+    [HttpPost("{card}/threads")]
+    public Task<ActionResult<CaseThreadResponse>> NewThread([FromRoute] string card, CancellationToken ct) =>
+        Run<CaseThreadResponse>(async () => Ok(await chat.CreateThreadAsync(card, await ActorAsync(ct), ct)));
+
+    /// <summary>0116: a pessoa muda o título da conversa a mais (<c>{card}</c> = a chave da conversa).</summary>
+    [HttpPatch("{card}/title")]
+    public Task<ActionResult> RenameThread([FromRoute] string card, [FromBody] CaseThreadTitleRequest request, CancellationToken ct) =>
+        RunPlain(async () =>
+        {
+            await chat.RenameThreadAsync(card, request?.Title, await ActorAsync(ct), ct);
+            return NoContent();
+        });
+
+    /// <summary>0116: exclui a conversa a mais com tudo o que ela gerou (arquivos, fotografias de código); a principal não.</summary>
+    [HttpDelete("{card}")]
+    public Task<ActionResult> DeleteThread([FromRoute] string card, CancellationToken ct) =>
+        RunPlain(async () =>
+        {
+            await chat.DeleteThreadAsync(card, await ActorAsync(ct), ct);
+            return NoContent();
+        });
+
     /// <summary>0090 (<c>/cancelar-item-de-trabalho #n</c>): cancela (e, com <c>undo</c>, desfaz) um item deste card e avisa na conversa.</summary>
     [HttpPost("{card}/work-items/{number:long}/cancel")]
     public Task<ActionResult<WorkItemResponse>> CancelWorkItem([FromRoute] string card, [FromRoute] long number,
@@ -187,7 +217,7 @@ public class CaseChatController(CaseChatApplication chat, IExecutionQueueApplica
         RunPlain(async () =>
         {
             var markdown = await chat.ContextAsync(card, ct);
-            if (solvace.executionplans.domain.Entities.EpicKey.IsEpic(card))
+            if (solvace.executionplans.domain.Entities.EpicKey.IsEpic(solvace.executionplans.domain.Entities.ChatKey.CaseOf(card)))
                 markdown += await profile.MarkdownAsync(User, ct);
             return Content(markdown, "text/markdown; charset=utf-8");
         });

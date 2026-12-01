@@ -105,6 +105,7 @@ public class CaseChatApplication(
             throw new ExecutionForbiddenException("O especialista responde com prmake_case_reply.");
         var card = CaseChat.NormalizeCard(cardNumber);
         ValidateUploads(uploads);
+        await RequireThreadAsync(card, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         var kind = request.Voice ? CaseMessageKind.Voice : CaseMessageKind.Text;
         if (request.Voice && !uploads.Any(u => CaseFile.KindOf(u.ContentType ?? string.Empty, u.FileName) == "audio"))
@@ -122,8 +123,10 @@ public class CaseChatApplication(
         await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Message, number = message.Number, userId = actor.UserId },
             cancellationToken);
 
+        // 0116: conversa a mais — o título sai da 1ª mensagem; a lista de conversas reordena.
+        await ThreadActivityAsync(card, t => t.TitleFromMessage(request.Voice ? request.Transcript ?? request.Text : request.Text), cancellationToken);
         // 0112: na conversa do Especialista do PRMake toda mensagem é um pedido a ele (mesmo com vários admins na conversa).
-        var people = PrmakeKey.Is(card) ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
+        var people = PrmakeKey.Is(ChatKey.CaseOf(card)) ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
         if (message.AsksSpecialist(people))
             await AskSpecialistAsync(card, actor, message.Deep, cancellationToken);
         return message.ToResponse(files);
@@ -253,7 +256,7 @@ public class CaseChatApplication(
         }
         await cases.DeleteMessagesUpToAsync(card, last, now, cancellationToken);
         await cases.DeleteFilesUpToAsync(card, now, cancellationToken);
-        await planApp.DeleteCardCodeRefsAsync(card, onlyConversation: true, cancellationToken);
+        await planApp.DeleteCardCodeRefsAsync(ChatKey.CaseOf(card), onlyConversation: true, cancellationToken, conversation: card);
         await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Cleared, by = actor.Name }, cancellationToken);
         await SystemMessageAsync(card, $"{actor.Name} limpou a conversa — os arquivos e as fotografias de código da conversa foram apagados e o especialista " +
                                        "recomeça do zero (o plano, os itens de trabalho e o card não mudam).",
@@ -620,7 +623,7 @@ public class CaseChatApplication(
         var card = CaseChat.NormalizeCard(cardNumber);
         // 0115: código citado na conversa precisa de fotografia — quem lê (inclusive sem o código) abre o trecho.
         if (CodeCitations.Extract(request.Text).Count > 0 || CodeCitations.RefLinks(request.Text).Count > 0)
-            UnphotographedError(card, CodeCitations.Check(request.Text, await planApp.GetCardCodeRefHeadsAsync(card, cancellationToken)));
+            UnphotographedError(ChatKey.CaseOf(card), CodeCitations.Check(request.Text, await planApp.GetCardCodeRefHeadsAsync(ChatKey.CaseOf(card), cancellationToken)));
         var now = DateTimeOffset.UtcNow;
         var fileNumbers = (request.Files ?? []).Distinct().ToList();
         // 0107: valida a escolha antes de gravar (erro volta para o especialista corrigir).
@@ -660,6 +663,8 @@ public class CaseChatApplication(
                 }
                 await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Message, number }, cancellationToken);
                 await CaptureRelatedAsync(message, cancellationToken);
+                // 0116: conversa a mais — o especialista resume o assunto no título (uma vez); a lista reordena.
+                await ThreadActivityAsync(card, t => t.TitleFromSpecialist(request.Title), cancellationToken);
                 return message.ToResponse(await cases.GetFilesAsync(card, [message.Id], cancellationToken));
             }
             catch (CaseNumberConflictException) when (attempt < Retries)
@@ -721,8 +726,22 @@ public class CaseChatApplication(
     /// </summary>
     public async Task<string> ContextAsync(string cardNumber, CancellationToken cancellationToken)
     {
-        var card = CaseChat.NormalizeCard(cardNumber);
+        // 0116: a conversa (mensagens, pontos, propostas, ações, arquivos) é a da chave; o resto (épico, itens, regras) é do caso.
+        var chatKey = CaseChat.NormalizeCard(cardNumber);
+        var card = ChatKey.CaseOf(chatKey);
         var sb = new StringBuilder();
+        if (ChatKey.NumberOf(chatKey) is { } threadNumber)
+        {
+            var thread = await cases.GetThreadAsync(card, threadNumber, cancellationToken);
+            sb.AppendLine($"# Conversa \"{thread?.Title ?? CaseThread.DefaultTitle}\" ({chatKey}) — uma das conversas do caso {card}");
+            sb.AppendLine($"Use card \"{chatKey}\" em prmake_case_context, prmake_case_messages, prmake_case_reply, prmake_case_file, " +
+                          $"prmake_case_point e prmake-case.sh (arquivos desta conversa). Para tudo o mais do caso (épico, itens de trabalho, " +
+                          $"fotografias de código, regras) use {card}. As outras conversas do caso não entram aqui." +
+                          (thread?.TitleSource is CaseThreadTitleSource.Default or CaseThreadTitleSource.Message
+                              ? " Na primeira resposta mande também `title` (até 6 palavras, o assunto pedido)."
+                              : string.Empty));
+            sb.AppendLine();
+        }
         // 0099: chave de épico (E123) = caso da Mesa de gestão — o épico no lugar dos planos do card (épico não tem plano).
         var epic = EpicKey.TryParse(card, out var epicNumber) && epics is not null;
         // 0112: conversa da Governança — skills, ações e ferramentas no lugar de card/plano.
@@ -854,22 +873,22 @@ public class CaseChatApplication(
             catch (Exception e) when (e is not OperationCanceledException) { /* contexto best-effort */ }
         }
 
-        var chat = await cases.GetChatAsync(card, cancellationToken);
-        var points = (await cases.GetPointsAsync(card, cancellationToken)).Where(p => Shows(chat, p.CreatedAt)).ToList();
+        var chat = await cases.GetChatAsync(chatKey, cancellationToken);
+        var points = (await cases.GetPointsAsync(chatKey, cancellationToken)).Where(p => Shows(chat, p.CreatedAt)).ToList();
         if (points.Count > 0)
         {
             sb.AppendLine().AppendLine("## Pontos combinados na conversa");
             foreach (var p in points.Where(p => p.Status != CasePointStatus.Dropped))
                 sb.AppendLine($"- [{p.Status}] {p.Text}");
         }
-        var proposals = (await cases.GetProposalsAsync(card, cancellationToken)).Where(p => Shows(chat, p.CreatedAt)).ToList();
+        var proposals = (await cases.GetProposalsAsync(chatKey, cancellationToken)).Where(p => Shows(chat, p.CreatedAt)).ToList();
         if (proposals.Count > 0)
         {
             sb.AppendLine().AppendLine("## Propostas");
             foreach (var p in proposals.TakeLast(5))
                 sb.AppendLine($"- #{p.Number} [{p.Status}{(p.DecidedBy is null ? string.Empty : " por " + p.DecidedBy)}] {p.Title}{(p.RejectReason is null ? string.Empty : " — " + p.RejectReason)}");
         }
-        var actions = (await cases.GetActionsAsync(card, cancellationToken)).Where(a => Shows(chat, a.CreatedAt)).ToList();
+        var actions = (await cases.GetActionsAsync(chatKey, cancellationToken)).Where(a => Shows(chat, a.CreatedAt)).ToList();
         if (actions.Count > 0)
         {
             sb.AppendLine().AppendLine("## Ações");
@@ -885,14 +904,14 @@ public class CaseChatApplication(
                 sb.AppendLine($"- #{n.Number} {(n.FromExecutor ? "Claude" : n.AuthorName)} {n.CreatedAt:dd/MM HH:mm}: {Cut(Plain(n.Text), 300)}");
         }
 
-        var messages = await cases.GetMessagesAsync(card, null, ContextMessages, cancellationToken);
+        var messages = await cases.GetMessagesAsync(chatKey, null, ContextMessages, cancellationToken);
         if (chat?.ClearedAt is { } cleared)
             sb.AppendLine().AppendLine($"A conversa foi limpa por {chat.ClearedBy} em {cleared:dd/MM HH:mm} UTC: o que foi dito antes não vale mais — " +
                                        "não retome assuntos de antes da limpeza a não ser que alguém peça.");
         if (messages.Count > 0)
         {
             sb.AppendLine().AppendLine($"## Conversa (últimas {messages.Count} mensagens)");
-            var files = (await cases.GetFilesAsync(card, messages.Select(m => m.Id).ToList(), cancellationToken)).ToLookup(f => f.MessageId!.Value);
+            var files = (await cases.GetFilesAsync(chatKey, messages.Select(m => m.Id).ToList(), cancellationToken)).ToLookup(f => f.MessageId!.Value);
             foreach (var m in messages)
                 sb.AppendLine(MessageLine(m, files[m.Id]));
         }
@@ -921,6 +940,152 @@ public class CaseChatApplication(
         var choice = m.Choice is { } c ? " " + c.ContextLine() : string.Empty;
         var reply = m.ReplyToNumber is { } r ? $" (em resposta à {r})" : string.Empty;
         return $"- ({m.Number}) {who} {m.CreatedAt:dd/MM HH:mm}{flags}{reply}: {Cut(content, 1500)}{choice}{(att.Length > 0 ? " — " + att : string.Empty)}";
+    }
+
+    // ── Conversas a mais (0116) ──────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 0116: conversas do caso — a principal (fixa no topo) e as a mais, da última interação para a mais antiga. Só épico e
+    /// PRMAKE; card da Bancada devolve só a principal.
+    /// </summary>
+    public async Task<List<CaseThreadResponse>> ListThreadsAsync(string caseKey, CancellationToken cancellationToken)
+    {
+        var card = ChatKey.CaseOf(CaseChat.NormalizeCard(caseKey));
+        var threads = ChatKey.Supports(card) ? await cases.GetThreadsAsync(card, cancellationToken) : [];
+        var keys = threads.Select(t => t.Key).Append(card).ToList();
+        var last = await cases.GetLastMessagesAsync(keys, cancellationToken);
+        var runs = new Dictionary<string, string?>();
+        foreach (var k in keys)
+            runs[k] = (await queue.GetSpecialistRunAsync(k, cancellationToken))?.Status;
+
+        CaseThreadResponse Item(string key, int number, string? title, string? source, DateTimeOffset created, string? by) =>
+            new()
+            {
+                Key = key, CaseKey = card, Number = number, Main = number == 1, Title = title, TitleSource = source,
+                CreatedAt = created, CreatedByName = by,
+                LastActivityAt = last.TryGetValue(key, out var m) ? m.At : created,
+                LastMessage = last.TryGetValue(key, out var lm) ? Preview(lm) : null,
+                Running = runs.GetValueOrDefault(key) is ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running
+            };
+
+        var main = await cases.GetChatAsync(card, cancellationToken);
+        var list = new List<CaseThreadResponse> { Item(card, 1, null, null, main?.CreatedAt ?? DateTimeOffset.MinValue, null) };
+        list.AddRange(threads.Select(t => Item(t.Key, t.Number, t.Title, t.TitleSource, t.CreatedAt, t.CreatedByName))
+            .OrderByDescending(t => t.LastActivityAt).ThenByDescending(t => t.Number));
+        return list;
+    }
+
+    /// <summary>0116: conversa nova ("Novo chat") no caso — volta a chave para a tela abrir nela.</summary>
+    public async Task<CaseThreadResponse> CreateThreadAsync(string caseKey, CaseActor actor, CancellationToken cancellationToken)
+    {
+        if (actor.IsSpecialist)
+            throw new ExecutionForbiddenException("Só uma pessoa abre conversa nova.");
+        var card = CaseChat.NormalizeCard(caseKey);
+        if (ChatKey.IsThread(card))
+            throw new DomainException("Abra a conversa nova pelo caso (épico ou PRMAKE), não por outra conversa.");
+        if (!ChatKey.Supports(card))
+            throw new DomainException("Conversas a mais só na Mesa de gestão (épico) e no Especialista do PRMake — a Bancada tem uma conversa.");
+        var now = DateTimeOffset.UtcNow;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                cases.ClearTracking();
+                var thread = new CaseThread(card, await cases.GetMaxThreadNumberAsync(card, cancellationToken) + 1, actor.UserId, actor.Name, now);
+                cases.AddThread(thread);
+                cases.AddChat(new CaseChat(thread.Key, now));
+                await cases.SaveChangesAsync(cancellationToken);
+                await NotifyThreadsAsync(card, thread.Key, cancellationToken);
+                return new CaseThreadResponse
+                {
+                    Key = thread.Key, CaseKey = card, Number = thread.Number, Title = thread.Title, TitleSource = thread.TitleSource,
+                    CreatedAt = now, CreatedByName = thread.CreatedByName, LastActivityAt = now
+                };
+            }
+            catch (CaseNumberConflictException) when (attempt < Retries)
+            {
+                await Task.Delay(Random.Shared.Next(10, 50) * attempt, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>0116: a pessoa dá o título da conversa a mais (ninguém mais muda depois).</summary>
+    public async Task RenameThreadAsync(string chatKey, string? title, CaseActor actor, CancellationToken cancellationToken)
+    {
+        if (actor.IsSpecialist)
+            throw new ExecutionForbiddenException("O especialista dá o título com prmake_case_reply(title).");
+        var key = CaseChat.NormalizeCard(chatKey);
+        var thread = await LoadThreadAsync(key, cancellationToken);
+        thread.Rename(title);
+        await cases.SaveChangesAsync(cancellationToken);
+        await NotifyThreadsAsync(thread.CaseKey, key, cancellationToken);
+    }
+
+    /// <summary>
+    /// 0116: exclui a conversa a mais — para a resposta em andamento e apaga de verdade mensagens, arquivos, pontos, propostas,
+    /// ações, leitores, o estado e as fotografias de código dela (como o <c>/clear</c> da 0115). Itens de trabalho são do caso e
+    /// ficam. A principal não se exclui (só se limpa).
+    /// </summary>
+    public async Task DeleteThreadAsync(string chatKey, CaseActor actor, CancellationToken cancellationToken)
+    {
+        if (actor.IsSpecialist)
+            throw new ExecutionForbiddenException("Só uma pessoa exclui a conversa.");
+        var key = CaseChat.NormalizeCard(chatKey);
+        if (!ChatKey.IsThread(key))
+            throw new DomainException("A conversa principal não se exclui — use /clear para limpar.");
+        var thread = await LoadThreadAsync(key, cancellationToken);
+        if (await queue.GetSpecialistRunAsync(key, cancellationToken) is { Status: ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running } run)
+        {
+            try { await queue.CancelAsync(run.Id, "Conversa excluída", actor.AsExecutionActor(), cancellationToken); }
+            catch (DomainException) { /* terminou entre a leitura e o cancelamento */ }
+        }
+        await cases.DeleteConversationAsync(key, cancellationToken);
+        await planApp.DeleteCardCodeRefsAsync(thread.CaseKey, onlyConversation: true, cancellationToken, conversation: key);
+        await NotifyAsync(key, new { cardNumber = key, action = ExecutionPlanRealTimeEvents.CaseActions.ThreadDeleted }, cancellationToken);
+        await NotifyThreadsAsync(thread.CaseKey, key, cancellationToken);
+    }
+
+    private async Task<CaseThread> LoadThreadAsync(string key, CancellationToken cancellationToken)
+    {
+        if (ChatKey.NumberOf(key) is not { } number)
+            throw new DomainException("A conversa principal não tem título próprio.");
+        return await cases.GetThreadAsync(ChatKey.CaseOf(key), number, cancellationToken)
+               ?? throw new ExecutionPlanNotFoundException($"Conversa {key} não encontrada (foi excluída?).");
+    }
+
+    /// <summary>0116: mensagem numa conversa a mais que não existe (excluída ou inventada) é recusada.</summary>
+    private async Task RequireThreadAsync(string key, CancellationToken cancellationToken)
+    {
+        if (ChatKey.IsThread(key))
+            await LoadThreadAsync(key, cancellationToken);
+    }
+
+    /// <summary>0116: título automático (se couber) e aviso para a lista de conversas reordenar. Best-effort.</summary>
+    private async Task ThreadActivityAsync(string key, Func<CaseThread, bool> title, CancellationToken cancellationToken)
+    {
+        if (ChatKey.NumberOf(key) is not { } number) return;
+        try
+        {
+            cases.ClearTracking();
+            var thread = await cases.GetThreadAsync(ChatKey.CaseOf(key), number, cancellationToken);
+            if (thread is null) return;
+            thread.Touch(DateTimeOffset.UtcNow);
+            title(thread);
+            await cases.SaveChangesAsync(cancellationToken);
+            await NotifyThreadsAsync(thread.CaseKey, key, cancellationToken);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { /* a conversa segue; o título fica para a próxima */ }
+    }
+
+    private Task NotifyThreadsAsync(string caseKey, string key, CancellationToken cancellationToken) =>
+        NotifyAsync(caseKey, new { cardNumber = caseKey, action = ExecutionPlanRealTimeEvents.CaseActions.Threads, key }, cancellationToken);
+
+    private static string? Preview(CaseLastMessage m)
+    {
+        var text = Plain(m.Text ?? string.Empty);
+        if (text.Length == 0) return null;
+        var who = m.AuthorKind == CaseAuthorKind.Specialist ? "Especialista" : m.AuthorKind == CaseAuthorKind.System ? "PRMake" : m.AuthorName;
+        return $"{who}: {(text.Length <= 90 ? text : text[..90] + "…")}";
     }
 
     // ── Internos ─────────────────────────────────────────────────────────────────────────────────
@@ -981,7 +1146,7 @@ public class CaseChatApplication(
         if (workItems is null || message.AuthorKind == CaseAuthorKind.System || string.IsNullOrWhiteSpace(message.Text)) return;
         try
         {
-            await workItems.CaptureMentionsAsync(message.CardNumber, message.Text, WorkItemRelatedSource.Specialist,
+            await workItems.CaptureMentionsAsync(ChatKey.CaseOf(message.CardNumber), message.Text, WorkItemRelatedSource.Specialist,
                 $"conversa do especialista, msg #{message.Number}",
                 new ExecutionActor(message.AuthorUserId, message.AuthorName, false), cancellationToken);
         }
@@ -1039,8 +1204,9 @@ public class CaseChatApplication(
     private static bool CanDecide(CaseActor actor, ExecutionPlan? plan) =>
         !actor.IsSpecialist && (actor.IsManager || (actor.UserId is { } me && plan?.CreatedByUserId == me));
 
-    private async Task<List<string>> KnowsAsync(string card, CancellationToken cancellationToken)
+    private async Task<List<string>> KnowsAsync(string chatKey, CancellationToken cancellationToken)
     {
+        var card = ChatKey.CaseOf(chatKey);
         // 0112: o Especialista do PRMake conhece as skills, as ações inteligentes, as ferramentas e a governança.
         if (PrmakeKey.Is(card))
             return ["Skills (versão vigente)", "Ações inteligentes", "Ferramentas do especialista", "Governança", "Código do PRMake (se estiver na máquina)"];

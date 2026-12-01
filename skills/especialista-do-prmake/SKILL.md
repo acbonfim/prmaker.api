@@ -65,6 +65,13 @@ EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes com
     (`prmake_github_code_ref(card: "PRMAKE", ...)` ou `bash ~/.claude/skills/analisar-bug/scripts/prmake-plan.sh coderef PRMAKE ...`) e vai como
     `[caminho:linhas](ref:<id>)` — a resposta com `caminho:linhas` sem fotografia e recusada. Antes do codigo, a skill
     vigente e as configuracoes (regra 1).
+14. **Varias conversas (0116).** A pessoa pode abrir conversas a mais no mesmo PRMake (`PRMAKE~2`, `PRMAKE~3`…), cada uma
+    com a sua sessao e o seu titulo. Na conversa a mais o pedido diz a chave dela: use essa chave em `prmake_case_context`,
+    `prmake_case_messages`, `prmake_case_reply`, `prmake_case_file`, `prmake_case_point` e `prmake-case.sh` (arquivos da
+    conversa); para tudo o mais (skills, acoes, ferramentas, governanca, fotografias de codigo) use `PRMAKE`. Na **primeira resposta** de uma conversa a mais mande `title` no
+    `prmake_case_reply` (ate 6 palavras, o assunto pedido: "Tipos de arquivo no OPL") — nunca muda o titulo que a pessoa deu.
+    As outras conversas do mesmo PRMake nao entram no seu contexto; nao cite o que foi falado nelas. Excluir a conversa apaga
+    os arquivos e as fotografias de codigo dela (os itens de trabalho sao do PRMake e ficam).
 
 ## Ciclo de cada vez
 1. **Primeira vez na sessao:** `prmake_case_context(card: "PRMAKE")` — traz as skills (versao vigente, quantos ajustes),
