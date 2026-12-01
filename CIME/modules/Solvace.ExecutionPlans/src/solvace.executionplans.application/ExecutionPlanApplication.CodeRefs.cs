@@ -250,13 +250,14 @@ public partial class ExecutionPlanApplication
     }
 
     /// <summary>Cabeças do card: uma por ref — a mais recente, se a mesma ref foi fotografada em mais de um plano.</summary>
+    /// <remarks>0116: pela chave de uma conversa a mais (<c>E123~2</c>), as do caso — as fotografias vivem no caso.</remarks>
     public async Task<List<ExecutionCodeRefHeadResponse>> GetCardCodeRefHeadsAsync(string cardNumber, CancellationToken cancellationToken) =>
-        LatestByRef(await _repository.GetCodeRefHeadsAsync(cardNumber.Trim(), null, cancellationToken)).ToList();
+        LatestByRef(await _repository.GetCodeRefHeadsAsync(ChatKey.CaseOf(cardNumber), null, cancellationToken)).ToList();
 
     public async Task<ExecutionCodeRefResponse> GetCardCodeRefAsync(string cardNumber, string reference, CancellationToken cancellationToken)
     {
         var key = ExecutionCodeRef.NormalizeRef(reference);
-        var head = LatestByRef(await _repository.GetCodeRefHeadsAsync(cardNumber.Trim(), null, cancellationToken))
+        var head = LatestByRef(await _repository.GetCodeRefHeadsAsync(ChatKey.CaseOf(cardNumber), null, cancellationToken))
                        .FirstOrDefault(h => h.Ref == key)
                    ?? throw new ExecutionPlanNotFoundException($"Ref '{key}' não encontrada no card.");
         var codeRef = await _repository.GetCodeRefAsync(head.Id, cancellationToken)

@@ -276,7 +276,8 @@ public class CaseChatApplication(
             throw new DomainException("Itens de trabalho indisponíveis.");
         var card = CaseChat.NormalizeCard(cardNumber);
         var item = await workItems.GetAsync(number, false, cancellationToken);
-        if (!string.Equals(CaseChat.NormalizeCard(item.CardNumber), card, StringComparison.OrdinalIgnoreCase))
+        // 0116: numa conversa a mais o item é do caso; o aviso fica na conversa em que a pessoa pediu.
+        if (!string.Equals(CaseChat.NormalizeCard(item.CardNumber), ChatKey.CaseOf(card), StringComparison.OrdinalIgnoreCase))
             throw new DomainException($"O item #{number} é do card {item.CardNumber}, não deste — cancele pela conversa daquele card.");
 
         var anythingDone = item.Tasks.Any(t => t.Status == WorkTaskStatus.Completed);
