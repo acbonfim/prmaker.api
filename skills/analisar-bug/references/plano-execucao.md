@@ -83,7 +83,8 @@ fecha sem o banco — `ref.sh consultas 3c`), `causa-raiz`,
 - **Etapa travada por algo que so o usuario resolve** (o Claude Code barrou o comando por permissao/auto mode, VPN
   desligada/timeout, credencial ausente, acesso negado): `block <card> <key> "<texto>"` **na hora** — a etapa sai de
   "em andamento" e o PRMake mostra "Aguardando voce" no topo do plano, na linha da etapa, no sino e no titulo da aba,
-  com o botao *Ja resolvi*. O texto e acionavel e curto: o que fazer (ex.: liberar a regra
+  com o botao *Ja resolvi*. O texto e **para a pessoa** (linguagem simples, sem numero de feature/regra interna, sem
+  nome de script interno da skill — card 79218) e acionavel e curto: o que fazer (ex.: liberar a regra
   `Bash(bash ~/.claude/skills/analisar-bug/scripts/sql-query.sh:*)` ou rodar
   `bash ~/.claude/skills/.prmake/prmake-skills.sh permissions`; ligar a VPN) e a alternativa (rodar a consulta e
   colar o resultado num comentario). Diga o mesmo no chat, siga com outras etapas prontas que nao dependem disso e

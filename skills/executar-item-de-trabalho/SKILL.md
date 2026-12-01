@@ -20,6 +20,11 @@ CARD_DIR=~/.prmake/cards/<card>                             # cache do card (dad
 ```
 
 ## Regras que nao mudam
+0. **Texto para a pessoa e skill intocavel (card 79218).** Motivo de espera, pergunta e resultado aparecem na tela: linguagem
+  simples (o que aconteceu e o que fazer), sem numero de feature/regra interna nem nome de script da skill. Skill
+  desatualizada ou comando que falta: espere a pessoa com "A skill <nome> desta maquina esta desatualizada. Para atualizar,
+  rode no terminal: `bash ~/.claude/skills/.prmake/prmake-skills.sh update --force <nome>` e depois clique em Ja resolvi."
+  **Nunca** edite nem sugira editar arquivos de `~/.claude/skills` (a governanca barra).
 1. **Toda gravacao pelo PRMake** (MCP ou `prmake-plan.sh`): PR, card no DevOps, Timeline, status das sub-tarefas.
    Nada de PAT nem API direta do GitHub/DevOps. `git` local (worktree, commit, push da branch de trabalho) e permitido.
 2. **Nunca mescle nem aprove PR.** A sub-tarefa de PR conclui quando o PR esta **aberto**; o merge e humano.

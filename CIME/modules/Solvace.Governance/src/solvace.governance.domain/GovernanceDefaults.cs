@@ -10,6 +10,10 @@ public static class GovernanceDefaults
 {
     private const string Protected = @"(master|main|develop|dev|homolog\S*|release\S*|production|prod|staging)";
 
+    private const string SkillsMessage =
+        "As skills do PRMake não se editam nesta máquina — o que precisa mudar vai pela Governança (Especialista do PRMake). " +
+        "Skill desatualizada: peça à pessoa para rodar no terminal bash ~/.claude/skills/.prmake/prmake-skills.sh update --force <skill>.";
+
     public sealed record RuleDef(string Key, string Name, string Category, string Effect, int Order, string Message,
         string Description, RuleMatch Match, RuleScope? Scope = null, bool Enabled = true);
 
@@ -64,6 +68,24 @@ public static class GovernanceDefaults
             "Arquivos de credenciais não são lidos nem alterados pelo Claude.",
             "Barra Read/Edit/Write em arquivos de credenciais conhecidos.",
             new RuleMatch { Tools = ["Read|Edit|Write|MultiEdit|NotebookEdit"], Paths = ["**/solvace-env-credentials.json", "**/.aws/credentials", "**/.prmake/db-credentials*"] }),
+        new("protect-skills", "Skills do PRMake não se editam na máquina", "fluxo", GovernanceEffect.Block, 75,
+            SkillsMessage,
+            "Card 79218: barra Edit/Write nos arquivos das skills instaladas (~/.claude/skills). A skill vem do PRMake e as regras não se contornam nela.",
+            new RuleMatch { Tools = ["Edit|Write|MultiEdit|NotebookEdit"], Paths = ["**/.claude/skills/**"] }),
+        new("protect-skills-shell", "Skills do PRMake não se editam na máquina (comandos)", "fluxo", GovernanceEffect.Block, 76,
+            SkillsMessage,
+            "Card 79218: barra comandos que gravam nas skills instaladas (sed -i/perl -pi, redirecionamento, tee, cp/mv para ~/.claude/skills).",
+            new RuleMatch
+            {
+                Tools = ["Bash"],
+                Patterns =
+                [
+                    @"\b(sed|perl)\s+(-\S*i\S*|--in-place)\b[^|;&]*\.claude[/\\]skills[/\\]",
+                    @">{1,2}\s*[""']?[^\s|;&""']*\.claude[/\\]skills[/\\]",
+                    @"\btee\s+(-a\s+)?[""']?[^\s|;&""']*\.claude[/\\]skills[/\\]",
+                    @"\b(cp|mv|install|rsync)\b[^|;&]*\s[""']?[^\s|;&""']*\.claude[/\\]skills[/\\][^\s|;&""']*[""']?\s*($|[;&|])"
+                ]
+            }),
         new("no-destructive-rm", "Sem comando destrutivo", "git", GovernanceEffect.Block, 80,
             "Comando destrutivo não é permitido.",
             "Barra rm -rf na raiz ou na pasta do usuário.",
