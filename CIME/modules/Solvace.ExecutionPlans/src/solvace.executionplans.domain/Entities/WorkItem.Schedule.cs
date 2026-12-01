@@ -29,6 +29,7 @@ public partial class WorkItem
         get
         {
             if (FollowsPlan) return "O item é do plano — agende a sub-tarefa que precisa esperar.";
+            if (IsRecurring) return "O item é recorrente — a próxima execução segue a recorrência (pule a próxima ou encerre a recorrência).";
             if (WorkItemStatus.IsClosed(Status) || Status is WorkItemStatus.Reverting)
                 return $"O item está {Status}.";
             if (ActiveRequestId is not null || Status is WorkItemStatus.Queued or WorkItemStatus.Running)
@@ -63,6 +64,9 @@ public partial class WorkItem
     public bool ClearSchedule(string actor, string? why, DateTimeOffset now)
     {
         if (!AwaitsSchedule) return false;
+        // 0114: o horário do recorrente é a próxima execução — muda pela recorrência (pular a próxima, encerrar).
+        if (IsRecurring)
+            throw new DomainException($"O item #{Number} é recorrente — para não rodar a próxima, cancele só ela; para parar de vez, encerre a recorrência.");
         ScheduledAt = null;
         Parked = false;
         ScheduledById = null;

@@ -103,6 +103,27 @@ public partial class WorkItemApplication
         var item = await _items.GetByNumberAsync(number, ct);
         if (item?.ScheduledAt is not { } at || at > now) return false;
         var actor = ScheduleActor(item.ScheduledById ?? item.CreatedBy, item.ScheduledBy ?? item.CreatedByName);
+        // 0114: recorrente — a execução começa (ou a ocorrência fica pulada) e a próxima é marcada; nada de Timeline a cada vez.
+        if (item.IsRecurring)
+        {
+            try
+            {
+                return await ReleaseRecurringAsync(item, at, actor, ct);
+            }
+            catch (DomainException e)
+            {
+                // Não começou (sem executor...): a execução fica com falha (ou a ocorrência pulada) e a próxima segue marcada.
+                _items.DetachWorkItems();
+                var again = await _items.GetByNumberAsync(number, ct);
+                if (again is { IsRecurring: true, RunOpen: false, ScheduledAt: { } still } && still <= now)
+                {
+                    var skipped = await MutateAsync(() => _items.GetByNumberAsync(number, ct), number,
+                        i => i.SkipOccurrence($"não deu para executar: {e.Message}", actor.Name, DateTimeOffset.UtcNow), ct);
+                    await NotifyAsync(skipped, ExecutionPlanRealTimeEvents.WorkItemActions.Status, null, ct);
+                }
+                return false;
+            }
+        }
         try
         {
             await ExecuteAsync(number, actor, ct, runNow: true);
@@ -158,7 +179,8 @@ public partial class WorkItemApplication
 
     /// <summary>Texto do agendamento para a Timeline da criação.</summary>
     private static string ScheduleSuffix(WorkItem item) =>
-        item.ScheduledAt is { } at ? $" Agendado para {ScheduleTime.Format(at)}."
+        item.IsRecurring && item.ScheduledAt is { } first ? $" Recorrente: {item.RecurrenceLabel} — primeira execução em {ScheduleTime.Format(first)}."
+        : item.ScheduledAt is { } at ? $" Agendado para {ScheduleTime.Format(at)}."
         : item.Parked ? " Em espera, sem data (roda quando alguém decidir)."
         : item.NextTaskScheduleAt is { } next ? $" Sub-tarefa agendada para {ScheduleTime.Format(next)}." : string.Empty;
 }

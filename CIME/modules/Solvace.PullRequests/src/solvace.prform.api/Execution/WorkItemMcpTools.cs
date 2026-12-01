@@ -131,6 +131,7 @@ public class WorkItemMcpTools(
         string? duplicateReason = null,
         [Description("0103: agenda o item — o PRMake executa sozinho neste horario, na maquina de quem agendou (ISO-8601 com fuso; sem fuso = Brasilia; ou relativo \"+2h30m\", \"+90m\", \"+1d\"). Use quando ja se sabe que e preciso esperar (esteira de deploy de ~2h, job que roda de madrugada)")] string? scheduledAt = null,
         [Description("0103: true = item opcional em espera, sem data — so roda quando a pessoa decidir (executar agora ou agendar)")] bool parked = false,
+        [Description("0114: SO NA MESA DE GESTAO (card E<n>): item recorrente {unit: minute|hour|day|week|month, every?: 1, days?: [mon..sun] (semana), until?: ISO (sem fuso = Brasilia), maxRuns?} — repete a partir de scheduledAt (a 1a execucao; sem ele, daqui a um intervalo; minimo 5 min). Entre as execucoes o item fica 'recorrente'; cada execucao vai para o historico (prmake_work_recurrence)")] JsonElement? recurrence = null,
         CancellationToken ct = default) => Safe(async () =>
     {
         var c = RequireCard(card);
@@ -139,7 +140,7 @@ public class WorkItemMcpTools(
         {
             Title = title, Description = description, Type = type, TemplateKey = templateKey, Tasks = ParseTasks(tasks),
             AllowDuplicate = allowDuplicate, DuplicateReason = duplicateReason, PlanPhase = phase,
-            ScheduledAt = scheduledAt, Parked = parked,
+            ScheduledAt = scheduledAt, Parked = parked, Recurrence = ParseRecurrence(c, recurrence),
         };
         // 0087: item rico — código citado com fotografia (popover) e sub-tarefas de código dizendo onde e por quê.
         if (await citations.CheckWorkAsync(c, new[] { request.Description }.Concat(request.Tasks.Select(t => t.Description)),
@@ -153,7 +154,7 @@ public class WorkItemMcpTools(
                 return (Serialize(new
                 {
                     created.Number, created.Title, created.Status, created.Origin, created.Fingerprint,
-                    created.ScheduledAt, created.Parked, schedule = ScheduleNote(created),
+                    created.ScheduledAt, created.Parked, schedule = ScheduleNote(created), recurrence = created.Recurrence,
                     tasks = created.Tasks.OrderBy(t => t.Order).Select(t => new { t.Number, t.Order, t.Kind, t.Title, t.ScheduledAt })
                 }), $"item #{created.Number} criado com {created.Tasks.Count} sub-tarefa(s){ScheduleTail(created)}");
             }, ct);
@@ -216,6 +217,7 @@ public class WorkItemMcpTools(
         string? duplicateReason = null,
         [Description("0103: agenda o item — o PRMake executa sozinho neste horario, na maquina de quem agendou (ISO-8601 com fuso; sem fuso = Brasilia; ou relativo \"+2h30m\", \"+90m\", \"+1d\"). Use quando ja se sabe que e preciso esperar (esteira de deploy de ~2h, job que roda de madrugada)")] string? scheduledAt = null,
         [Description("0103: true = item opcional em espera, sem data — so roda quando a pessoa decidir (executar agora ou agendar)")] bool parked = false,
+        [Description("0114: SO NA MESA DE GESTAO (card E<n>): item recorrente {unit: minute|hour|day|week|month, every?: 1, days?: [mon..sun] (semana), until?: ISO (sem fuso = Brasilia), maxRuns?} — repete a partir de scheduledAt (a 1a execucao; sem ele, daqui a um intervalo; minimo 5 min). Entre as execucoes o item fica 'recorrente'; cada execucao vai para o historico (prmake_work_recurrence)")] JsonElement? recurrence = null,
         CancellationToken ct = default) => Safe(async () =>
     {
         var c = RequireCard(card);
@@ -237,6 +239,7 @@ public class WorkItemMcpTools(
         }
         request.ScheduledAt = scheduledAt;
         request.Parked = parked;
+        request.Recurrence = ParseRecurrence(c, recurrence);
         var origin = CaseClaims.SpecialistOf(User) is not null ? WorkItemOrigin.Specialist : WorkItemOrigin.Template;
         try
         {
@@ -246,7 +249,7 @@ public class WorkItemMcpTools(
                 return (Serialize(new
                 {
                     created.Number, created.Type, created.Title, created.Status, created.Origin, created.TemplateKey, created.Fingerprint,
-                    created.ScheduledAt, created.Parked, schedule = ScheduleNote(created),
+                    created.ScheduledAt, created.Parked, schedule = ScheduleNote(created), recurrence = created.Recurrence,
                     tasks = created.Tasks.OrderBy(t => t.Order).Select(t => new { t.Number, t.Order, t.Kind, t.Title, t.Params })
                 }), $"item #{created.Number} \"{created.Title}\" criado com {created.Tasks.Count} sub-tarefa(s){ScheduleTail(created)}");
             }, ct);
@@ -884,12 +887,96 @@ public class WorkItemMcpTools(
 
     /// <summary>0103: o agendamento do item em texto (Brasília) para o Claude repassar à pessoa.</summary>
     private static string? ScheduleNote(WorkItemResponse item) =>
-        item.ScheduledAt is { } at ? $"agendado para {ScheduleTime.Format(at)} — executa sozinho no horario (maquina de quem agendou)"
+        item.Recurrence is { Active: true } r ? $"recorrente: {r.Label} — proxima execucao em {(r.NextAt is { } n ? ScheduleTime.Format(n) : "-")} (maquina de quem combinou)"
+        : item.ScheduledAt is { } at ? $"agendado para {ScheduleTime.Format(at)} — executa sozinho no horario (maquina de quem agendou)"
         : item.Parked ? "em espera, sem data — a pessoa decide quando executar (ou agenda)"
         : item.NextScheduledAt is { } next ? $"sub-tarefa agendada para {ScheduleTime.Format(next)}"
         : null;
 
     private static string ScheduleTail(WorkItemResponse item) => ScheduleNote(item) is { } note ? $" ({note})" : string.Empty;
+
+    [McpServerTool(Name = "prmake_work_recurrence")]
+    [Description("0114: ITEM RECORRENTE (number = #n do item). action: history (somente leitura: proxima execucao, a em andamento e as " +
+                 "terminadas com o resultado de cada sub-tarefa) | skip-next (cancela SO a proxima execucao — a seguinte fica marcada) | " +
+                 "stop (encerra a recorrencia; parado, o item fecha como item comum) | set (combina/troca a regra num item avulso parado — " +
+                 "so na Mesa de gestao, card E<n>: recurrence {unit, every?, days?, until?, maxRuns?} + firstAt?). Sempre a pedido da " +
+                 "pessoa (menos history). Executar uma vez agora sem mexer na recorrencia: prmake_work_item_execute com runNow.")]
+    public Task<string> Recurrence(string card, [Description("Numero do item (#n)")] long number,
+        [Description("history | skip-next | stop | set")] string action,
+        [Description("set: {unit: minute|hour|day|week|month, every?, days?: [mon..sun], until?, maxRuns?}")] JsonElement? recurrence = null,
+        [Description("set: primeira execucao (ISO-8601; sem fuso = Brasilia; ou +2h). Vazio = daqui a um intervalo")] string? firstAt = null,
+        [Description("Motivo (historico e Timeline)")] string? reason = null,
+        CancellationToken ct = default) => Safe(async () =>
+    {
+        var c = RequireCard(card);
+        var verb = (action ?? string.Empty).Trim().ToLowerInvariant();
+        var item = (await items.ListAsync(c, ct)).FirstOrDefault(i => i.Number == number)
+                   ?? throw new McpException($"#{number} nao e item do card {c}.");
+        if (verb == "history")
+        {
+            var runs = await items.RunsAsync(number, ct, 20);
+            return Serialize(new
+            {
+                runs.Number, runs.Title, runs.Status, recurrence = runs.Recurrence,
+                next = runs.NextAt is { } n ? ScheduleTime.Format(n) : null,
+                current = runs.Current, runs = runs.Runs, runs.More,
+            });
+        }
+        if (!WorkRecurrenceAction.All.Contains(verb))
+            throw new McpException("action: history | skip-next | stop | set.");
+        var rule = verb == WorkRecurrenceAction.Set
+            ? ParseRecurrence(c, recurrence) ?? throw new McpException("set: informe recurrence {unit, every?, ...}.")
+            : null;
+        var what = verb switch
+        {
+            WorkRecurrenceAction.SkipNext => $"cancelar a proxima execucao do item #{number}" + (item.Recurrence?.NextAt is { } next ? $" ({ScheduleTime.Format(next)})" : string.Empty),
+            WorkRecurrenceAction.Stop => $"encerrar a recorrencia do item #{number}",
+            _ => $"tornar o item #{number} recorrente",
+        };
+        var why = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (specialist.Via is { } via) why = why is null ? via : $"{why} ({via})";
+        return await specialist.RunAsync(c, $"Recorrencia do item #{number}", why is null ? what : $"{what} — {why}", async () =>
+        {
+            var result = await items.RecurrenceAsync(number, new WorkItemRecurrenceRequest
+            {
+                Action = verb, Recurrence = rule, FirstAt = firstAt, Reason = reason,
+            }, await ActorAsync(ct), ct);
+            return (Serialize(new { result.Number, result.Title, result.Status, recurrence = result.Recurrence, schedule = ScheduleNote(result) }), what);
+        }, ct);
+    });
+
+    /// <summary>
+    /// 0114: regra de recorrência do MCP — só na Mesa de gestão (épico): no card, a pessoa cria o item recorrente pela
+    /// Bancada (criar item à mão ou Ferramentas).
+    /// </summary>
+    private static WorkRecurrenceInput? ParseRecurrence(string card, JsonElement? value)
+    {
+        if (AsJson(value) is not { } v || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        if (!DevOpsMcpTools.IsEpicKey(card))
+            throw new McpException("Item recorrente pelo especialista so na Mesa de gestao (card E<n>). No card, a pessoa cria pela Bancada: " +
+                                   "novo item (Iniciar: recorrente) ou Ferramentas.");
+        if (v.ValueKind != JsonValueKind.Object)
+            throw new McpException("recurrence deve ser um objeto {unit, every?, days?, until?, maxRuns?}.");
+        var days = v.TryGetProperty("days", out var d) && d.ValueKind == JsonValueKind.Array
+            ? d.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Number ? x.GetRawText() : x.GetString() ?? string.Empty).ToList()
+            : Str(v, "days") is { Length: > 0 } text ? text.Split(',', ' ', ';').Where(x => x.Length > 0).ToList() : null;
+        return new WorkRecurrenceInput
+        {
+            Unit = Str(v, "unit"),
+            Every = Int(v, "every"),
+            Days = days,
+            Until = Str(v, "until"),
+            MaxRuns = Int(v, "maxRuns"),
+        };
+
+        static int? Int(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var p) ? p.ValueKind switch
+            {
+                JsonValueKind.Number when p.TryGetInt32(out var n) => n,
+                JsonValueKind.String when int.TryParse(p.GetString(), out var n) => n,
+                _ => null,
+            } : null;
+    }
 
     [McpServerTool(Name = "prmake_analysis_start")]
     [Description("0106: inicia a ANALISE INICIAL do padrao do card (bug -> analisar-bug; User Story -> analisar-us) — o mesmo botao 'Analisar " +

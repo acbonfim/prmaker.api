@@ -611,6 +611,7 @@ public sealed partial class HomeCardsService(
         WorkItemStatus.Cancelled => "cancelado",
         WorkItemStatus.Reverting => "desfazendo",
         WorkItemStatus.Reverted => "desfeito",
+        WorkItemStatus.Recurring => "recorrente",
         _ => status
     };
 

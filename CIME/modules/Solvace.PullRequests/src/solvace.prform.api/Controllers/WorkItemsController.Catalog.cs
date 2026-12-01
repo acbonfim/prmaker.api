@@ -41,6 +41,10 @@ public partial class WorkItemsController
             try
             {
                 var create = await tools.BuildCreateRequestAsync(c, request, ct);
+                // 0103/0114: agendado, em espera ou recorrente já na criação pela Ferramenta.
+                create.ScheduledAt = request.ScheduledAt;
+                create.Parked = request.Parked;
+                create.Recurrence = request.Recurrence;
                 var origin = CaseClaims.SpecialistOf(User) is not null ? WorkItemOrigin.Specialist : WorkItemOrigin.Template;
                 var created = await _items.CreateAsync(c, create, origin, await ActorAsync(ct), ct);
                 return StatusCode(StatusCodes.Status201Created, created);

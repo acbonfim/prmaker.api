@@ -58,6 +58,10 @@ public interface IWorkItemApplication
     Task<WorkItemResponse> ExecuteAsync(long number, ExecutionActor actor, CancellationToken ct, bool runNow = false);
     /// <summary>0103: agenda (set), deixa em espera sem data (park), tira o agendamento (clear) ou executa agora (run-now) o item.</summary>
     Task<WorkItemResponse> ScheduleAsync(long number, WorkItemScheduleRequest req, ExecutionActor actor, CancellationToken ct);
+    /// <summary>0114: recorrência do item — pular só a próxima execução, encerrar ou combinar/trocar a regra.</summary>
+    Task<WorkItemResponse> RecurrenceAsync(long number, WorkItemRecurrenceRequest req, ExecutionActor actor, CancellationToken ct);
+    /// <summary>0114: histórico de execuções do item recorrente (próxima, em andamento e terminadas).</summary>
+    Task<WorkItemRunsResponse> RunsAsync(long number, CancellationToken ct, int limit = 50);
     /// <summary>
     /// 0103: tique do agendamento (sinais de vida dos executores, no máximo a cada 20 s por instância): itens e sub-tarefas
     /// cujo horário chegou começam, com o pedido na máquina de quem agendou. Devolve quantos foram liberados.
@@ -195,6 +199,8 @@ public interface IWorkItemRepository
     /// pendentes, de item aberto) — os mais antigos primeiro.
     /// </summary>
     Task<(List<long> Items, List<long> Tasks)> GetDueSchedulesAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+    /// <summary>0114: execuções terminadas do item recorrente (mais recentes primeiro) e se há mais.</summary>
+    Task<(List<WorkItemRun> Runs, bool More)> ListRunsAsync(Guid workItemId, int limit, CancellationToken cancellationToken);
     /// <summary>Salva. Conflito de concorrência → <see cref="ExecutionPlanConcurrencyException"/>.</summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);
     /// <summary>Solta só os itens/sub-tarefas/registros rastreados (o plano e a fila no mesmo contexto ficam).</summary>

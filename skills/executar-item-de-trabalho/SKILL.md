@@ -166,6 +166,11 @@ Nao rode o `contexto` da analise nem releia planos/analises inteiras — so o ar
      documento → `prmake_work_deliverable` (o `output` do `complete` tambem e lido, mas a entrega deixa claro).
 6. Proxima sub-tarefa = o `next` da resposta (pula as pausadas e as agendadas — regra 5c). No fim, `prmake_work_item` para conferir: todas
    concluidas → o PRMake conclui o item sozinho.
+7. **Item recorrente (0114)** — `recurrence` no item (status `recurring` entre as execucoes): cada execucao e uma rodada
+   nova — as sub-tarefas ja chegam pendentes e limpas; faca-as como sempre (sem reabrir, cancelar nem mexer na recorrencia).
+   Ao concluir todas, o PRMake guarda a execucao no historico e o item volta a "recorrente" sozinho. Se a sub-tarefa pede
+   comparar com a vez anterior ("o que mudou desde ontem"), leia `prmake_work_recurrence(card, number, "history")` (resultado
+   de cada sub-tarefa nas execucoes anteriores). Nao deu: `fail` como sempre — a execucao fica com falha e a proxima segue marcada.
 
 **3. Relatorio** — 3–6 linhas no chat (item, sub-tarefas feitas, PRs/branches, o que ficou esperando quem). Os marcos
 ja ficam no historico do item; nao duplique na Timeline (so a sub-tarefa `comment` escreve la).

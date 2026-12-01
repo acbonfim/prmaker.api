@@ -15,9 +15,11 @@ public static class WorkItemStatus
     public const string Cancelled = "cancelled";
     public const string Reverting = "reverting";
     public const string Reverted = "reverted";
+    /// <summary>0114: item recorrente parado entre uma execução e a próxima (nem concluído, nem pendente).</summary>
+    public const string Recurring = "recurring";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
-        { Pending, Queued, Running, Waiting, Completed, Failed, Cancelled, Reverting, Reverted };
+        { Pending, Queued, Running, Waiting, Completed, Failed, Cancelled, Reverting, Reverted, Recurring };
 
     /// <summary>Item que não conta na verificação de duplicidade (foi cancelado ou desfeito).</summary>
     public static readonly IReadOnlySet<string> Discarded = new HashSet<string> { Cancelled, Reverted };

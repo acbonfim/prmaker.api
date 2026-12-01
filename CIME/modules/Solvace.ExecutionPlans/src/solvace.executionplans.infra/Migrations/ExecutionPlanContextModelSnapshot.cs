@@ -2216,6 +2216,54 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<Guid?>("PlanId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("RecurrenceAnchor")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RecurrenceDays")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset?>("RecurrenceEndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RecurrenceEndedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("RecurrenceEvery")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int?>("RecurrenceMaxRuns")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RecurrenceRunCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("RecurrenceUnit")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTimeOffset?>("RecurrenceUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RunActor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("RunScheduledFor")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RunStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RunTrigger")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTimeOffset?>("ScheduledAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2545,6 +2593,62 @@ namespace solvace.executionplans.infra.Migrations
                         .IsUnique();
 
                     b.ToTable("WorkItemRelated", "execution");
+                });
+
+            modelBuilder.Entity("solvace.executionplans.domain.Entities.WorkItemRun", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ScheduledFor")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("TasksJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("Tasks")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("WorkItemId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkItemId", "Id");
+
+                    b.ToTable("WorkItemRuns", "execution");
                 });
 
             modelBuilder.Entity("solvace.executionplans.domain.Entities.WorkItemTask", b =>
@@ -3184,6 +3288,15 @@ namespace solvace.executionplans.infra.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("solvace.executionplans.domain.Entities.WorkItemRun", b =>
+                {
+                    b.HasOne("solvace.executionplans.domain.Entities.WorkItem", null)
+                        .WithMany("Runs")
+                        .HasForeignKey("WorkItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("solvace.executionplans.domain.Entities.WorkItemTask", b =>
                 {
                     b.HasOne("solvace.executionplans.domain.Entities.WorkItem", null)
@@ -3216,6 +3329,8 @@ namespace solvace.executionplans.infra.Migrations
             modelBuilder.Entity("solvace.executionplans.domain.Entities.WorkItem", b =>
                 {
                     b.Navigation("Logs");
+
+                    b.Navigation("Runs");
 
                     b.Navigation("Tasks");
                 });

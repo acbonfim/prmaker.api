@@ -208,6 +208,23 @@ public partial class WorkItemsController : ExecutionControllerBase
     public Task<ActionResult<WorkItemResponse>> Schedule([FromRoute] long number, [FromBody] WorkItemScheduleRequest request, CancellationToken ct) =>
         RunItem<WorkItemResponse>(async () => Ok(await _items.ScheduleAsync(number, request, await ActorAsync(ct), ct)));
 
+    /// <summary>
+    /// 0114: recorrência do item — <c>skip-next</c> (cancela só a próxima execução; a seguinte fica marcada), <c>stop</c>
+    /// (encerra; o item fecha como um item comum) ou <c>set</c> (combina/troca a regra, item avulso parado).
+    /// </summary>
+    [HttpPost("{number:long}/recurrence")]
+    public Task<ActionResult<WorkItemResponse>> Recurrence([FromRoute] long number, [FromBody] WorkItemRecurrenceRequest request, CancellationToken ct) =>
+        RunItem<WorkItemResponse>(async () =>
+        {
+            await EnsureSpecialistItemAsync(number, ct);
+            return Ok(await _items.RecurrenceAsync(number, request, await ActorAsync(ct), ct));
+        });
+
+    /// <summary>0114: histórico de execuções — a próxima marcada, a em andamento e as terminadas (mais recentes primeiro).</summary>
+    [HttpGet("{number:long}/runs")]
+    public Task<ActionResult<WorkItemRunsResponse>> Runs([FromRoute] long number, [FromQuery] int? limit, CancellationToken ct) =>
+        RunItem<WorkItemRunsResponse>(async () => Ok(await _items.RunsAsync(number, ct, limit ?? 50)));
+
     /// <summary>Cancela (sub-tarefas abertas e pedido na fila); <c>undo=true</c> desfaz o que já foi feito.</summary>
     [HttpPost("{number:long}/cancel")]
     public Task<ActionResult<WorkItemResponse>> Cancel([FromRoute] long number,
