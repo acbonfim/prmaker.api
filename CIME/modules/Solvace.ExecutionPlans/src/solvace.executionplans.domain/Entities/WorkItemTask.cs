@@ -199,6 +199,16 @@ public partial class WorkItemTask
         return true;
     }
 
+    /// <summary>0113: quem faz a sub-tarefa ainda não terminada acompanha a etapa corrigida no plano.</summary>
+    internal bool FollowStepExecutor(string executor, DateTimeOffset now)
+    {
+        if (WorkTaskStatus.IsDone(Status) || Status is WorkTaskStatus.Cancelled or WorkTaskStatus.Reverted || Executor == executor
+            || !ExecutionExecutor.All.Contains(executor)) return false;
+        Executor = executor;
+        UpdatedAt = now;
+        return true;
+    }
+
     /// <summary>Tipo da sub-tarefa do plano acompanhando a etapa (só pendente; quem chama confere que não foi a pessoa que escolheu).</summary>
     internal bool FollowStepKind(string kind, DateTimeOffset now)
     {
@@ -270,6 +280,10 @@ public partial class WorkItemTask
             case WorkTaskAction.Revert:
                 Require(action, WorkTaskStatus.Completed);
                 Set(WorkTaskStatus.Reverted, now);
+                break;
+            case WorkTaskAction.Retry:
+                Require(action, WorkTaskStatus.Failed);
+                Set(WorkTaskStatus.Pending, now);
                 break;
             default:
                 throw new DomainException($"Ação inválida: '{action}'.");

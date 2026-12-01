@@ -58,6 +58,8 @@ public interface IExecutionPlanRepository
     /// <summary>Chamado na Bancada: chamados e PRs dos planos (só leitura, sem rastrear) para as sub-tarefas espelho.</summary>
     Task<List<ExecutionLink>> GetStepLinksAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken);
     Task<ExecutionLink?> GetLinkAsync(Guid planId, Guid linkId, CancellationToken cancellationToken);
+    /// <summary>0113: de quem é a espera das etapas aguardando (só leitura) — a Bancada decide o botão por ela.</summary>
+    Task<List<(Guid PlanId, string Key, string? WaitingOn)>> GetWaitingStepsAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken);
 
     // Comentários e numeração por card (0031)
     void AddNote(ExecutionNote note);

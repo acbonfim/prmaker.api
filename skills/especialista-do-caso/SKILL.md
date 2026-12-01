@@ -79,6 +79,15 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    nos arquivos do card). Depois, se a etapa seguinte em espera precisa de outra acao da pessoa (ex.: devolver o script
    novo no chamado), ajuste a instrucao dela com `prmake_step` e diga isso na resposta, citando a `#n` nova. Item avulso:
    `prmake_work_item_reopen(redo: [n])`.
+   **Chamado e um so (0113, card 79229).** Script recusado no chamado = o **mesmo chamado** continua: refaca o script
+   (`prmake_work_task_redo`) e ajuste a instrucao da etapa `chamado-*` que ja existe (`prmake_step(card, key, description)`:
+   "Devolva no chamado 2706 o script da #n"). **Nunca** pule a etapa do chamado para criar outra — o PRMake recusa uma
+   segunda etapa de chamado com a primeira aberta. Se o chamado foi marcado "fechado sem resolucao", reabra-o
+   (Reabrir, no menu Chamado da sub-tarefa) em vez de criar etapa. Etapa substituida de verdade por outra (raro):
+   `prmake_work_task_control(card, n, action: "cancel", replacedBy: <#n da nova>)` — as que dependiam dela passam a
+   esperar a nova. Etapa criada com a forma errada (ex.: chamado como do Claude): `prmake_step(card, key, executor: "user",
+   kind: "ticket")`. Etapa nova de chamado/validacao/PR: informe `kind` (`ticket`, `validation`, `pr`) e `executor` no
+   `prmake_work_item_add_task` — sem eles vira tarefa do Claude.
 11. **Transparente, pratico e objetivo.** Tudo o que voce gera ou muda no caso aparece **onde a pessoa olha**: na
    sub-tarefa (resultado e arquivos), no plano ou no item, nunca so na conversa. A resposta diz em uma linha o que mudou
    e onde (`#n`), sem a pessoa precisar procurar.
@@ -334,7 +343,9 @@ tratamento rodando, pausa → aplica → retoma sozinho (o tratamento segue lend
 | Contexto da espera (o que aparece em "Aguardando..." na discussion) | `prmake_handoff(card, text)` — **primeira pessoa**, como quem trata o card ("Vou excluir...", "Abri o chamado..."), sem citar o PRMake ("no PRMake", "conclua a etapa", "Ja resolvi" — o PRMake recusa); diga o que foi feito, o que esta pendente e de quem e **quando** vou conferir ("Depois das 04:30 de Brasilia vou conferir..."); o comentario da discussion **atualiza sozinho** (o mesmo) |
 | Texto da situacao publicado na discussion ("reescreve o resumo na primeira pessoa", "tira esta frase") | `prmake_situation(card)` (le o montado e o publicado) → `prmake_situation_publish(card, markdown)` — **atualiza o mesmo comentario**, nunca cria outro. Mudou so o contexto? Prefira `prmake_handoff`. O texto ajustado vale ate a situacao mudar |
 | Arquivo do plano (script, analise, texto do chamado), link/chamado na etapa, evidencias do card | `prmake_file` / `prmake_link` / `prmake_evidence` — arquivo **novo** ou de etapa ainda nao feita. Versao nova de arquivo que uma etapa **concluida** entregou (script recusado, chamado corrigido) = `prmake_work_task_redo` (regra 10) |
-| Refazer uma entrega ja concluida ("a infra recusou o script com o erro 229", "o DBA pediu outra versao", "refaz o texto do chamado") | `prmake_work_task_redo(card, taskNumber, reason, title, result, files: [{name, content, kind}])` — sub-tarefa nova concluida logo depois da refeita, com os arquivos; depois `prmake_step` na etapa em espera se a pessoa tem outra acao (ex.: "Devolva no chamado 2679 o script revisado da #n") |
+| Refazer uma entrega ja concluida ("a infra recusou o script com o erro 229", "o DBA pediu outra versao", "refaz o texto do chamado") | `prmake_work_task_redo(card, taskNumber, reason, title, result, files: [{name, content, kind}])` — sub-tarefa nova concluida logo depois da refeita, com os arquivos; depois `prmake_step` na etapa **do chamado que ja existe** (ex.: "Devolva no chamado 2679 o script revisado da #n") — nunca pule a etapa do chamado nem crie outra (regra 10) |
+| Sub-tarefa do Claude que falhou ("tenta de novo", "pula essa") | `prmake_work_task(card, n, action: "retry")` (volta a pendente e o plano anda) ou `prmake_work_task_control(card, n, action: "cancel", dependents: keep)` |
+| Etapa com quem-faz/tipo/dependencias errados | `prmake_step(card, key, executor, kind, dependsOn)` — so etapa ainda nao terminada |
 | Registrar algo no plano (decisao, achado, divergencia) | `prmake_log(card, message, kind)` |
 
 Comentario na discussion do DevOps que nao e da situacao (resumo do fechamento, orientacao ao cliente) e publicado pela

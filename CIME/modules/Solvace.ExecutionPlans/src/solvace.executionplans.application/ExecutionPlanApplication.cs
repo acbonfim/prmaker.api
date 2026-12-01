@@ -441,17 +441,36 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
         }
     }
 
-    public async Task<ExecutionStepResponse> CancelStepAsync(Guid planId, string stepKey, string reason, ExecutionActor actor, CancellationToken cancellationToken)
+    public async Task<ExecutionStepResponse> CancelStepAsync(Guid planId, string stepKey, string reason, ExecutionActor actor, CancellationToken cancellationToken,
+        string? replacedBy = null)
     {
         ExecutionStep? step = null;
         var plan = await MutateAsync(planId, p =>
         {
             var why = string.IsNullOrWhiteSpace(reason) ? $"Cancelada por {actor.Name}" : $"{reason.Trim()} — {actor.Name}";
-            step = p.CancelStep(stepKey, why, actor.Name, DateTimeOffset.UtcNow);
+            step = p.CancelStep(stepKey, why, actor.Name, DateTimeOffset.UtcNow, replacedBy);
         }, cancellationToken, actor);
 
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Step, step!.Key, cancellationToken);
         await TriggerResumeAsync(plan, actor, ExecutionRequestSource.UserAction, cancellationToken);
+        return step.ToResponse();
+    }
+
+    public async Task<ExecutionStepResponse> RetryStepAsync(Guid planId, string stepKey, ExecutionActor actor, CancellationToken cancellationToken)
+    {
+        ExecutionStep? step = null;
+        var plan = await MutateAsync(planId, p => { step = p.RetryStep(stepKey, actor.Name, DateTimeOffset.UtcNow); }, cancellationToken, actor);
+        await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Step, step!.Key, cancellationToken);
+        await TriggerResumeAsync(plan, actor, ExecutionRequestSource.UserAction, cancellationToken);
+        return step.ToResponse();
+    }
+
+    public async Task<ExecutionStepResponse> ReshapeStepAsync(Guid planId, string stepKey, string? executor, string? kind, IReadOnlyList<string>? dependsOn,
+        ExecutionActor actor, CancellationToken cancellationToken)
+    {
+        ExecutionStep? step = null;
+        var plan = await MutateAsync(planId, p => { step = p.ReshapeStep(stepKey, executor, kind, dependsOn, DateTimeOffset.UtcNow); }, cancellationToken, actor);
+        await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Step, step!.Key, cancellationToken);
         return step.ToResponse();
     }
 
@@ -561,7 +580,11 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
                     ?? throw new DomainException("Etapa não encontrada.")).ToResponse();
         }
         ExecutionStep? step = null;
-        var plan = await MutateAsync(planId, p => { step = p.ResolveStepByUser(stepKey, note, actor.Name, DateTimeOffset.UtcNow); }, cancellationToken, actor);
+        // 0113: chamado/PR aberto destrava sozinho (ou pelo menu do chamado) — o "Já resolvi" fica para as outras esperas.
+        var key = ExecutionStep.NormalizeKey(stepKey);
+        var openBlocking = (await _repository.GetStepLinksAsync([planId], cancellationToken))
+            .Any(l => l.StepKey == key && l.Status == ExecutionLinkStatus.Open && l.Kind is ExecutionLinkKind.Ticket or ExecutionLinkKind.PullRequest);
+        var plan = await MutateAsync(planId, p => { step = p.ResolveStepByUser(stepKey, note, actor.Name, DateTimeOffset.UtcNow, openBlocking); }, cancellationToken, actor);
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Step, step!.Key, cancellationToken);
         await TriggerResumeAsync(plan, actor, ExecutionRequestSource.UserAction, cancellationToken);
         return step.ToResponse();

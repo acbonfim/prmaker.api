@@ -160,6 +160,10 @@ public partial class ExecutionPlanApplication
                 }
                 else if (p.WaitForPullRequests(step.Key, active, SystemActor.Name, now, false) is not null)
                     changed = true;
+                // 0113: todos os PRs da etapa fechados sem merge → a espera passa para a pessoa (anexar outro PR ou pular).
+                else if (active.Count == 0 && p.WaitAfterClosedPullRequests(step.Key, links.Where(l => l.StepKey == step.Key).ToList(),
+                             SystemActor.Name, now) is not null)
+                    changed = true;
             }
             if (changed || checksChanged) p.Touch(now, fromExecutor: false);
         }, cancellationToken, SystemActor,

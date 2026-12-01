@@ -194,6 +194,20 @@ public partial class WorkItem
     /// Cancela só esta sub-tarefa (o item segue). As que dependem dela: <paramref name="cascade"/> = cancela junto; senão
     /// seguem sem ela. Em andamento só com o executor parado.
     /// </summary>
+    /// <summary>
+    /// 0113: a sub-tarefa cancelada foi substituída por outra — as ainda não feitas que dependiam dela passam a depender da
+    /// substituta (senão ficavam prontas antes da hora).
+    /// </summary>
+    public void ReplaceDependency(long replaced, long replacement, DateTimeOffset now)
+    {
+        var to = FindTask(replacement);
+        if (to.Number == replaced)
+            throw new DomainException("A sub-tarefa não pode ser substituída por ela mesma.");
+        foreach (var t in Tasks.Where(t => t != to && !IsSettled(t) && t.DependsOn.Contains(replaced)))
+            t.SetDependsOn(t.DependsOn.Select(d => d == replaced ? replacement : d));
+        UpdatedAt = now;
+    }
+
     public IReadOnlyList<WorkItemTask> CancelTask(long taskNumber, string? reason, bool cascade, string actor, DateTimeOffset now)
     {
         EnsureAdjustable();

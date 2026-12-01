@@ -152,7 +152,8 @@ public partial class PrmakeMcpTools(
 
     [McpServerTool(Name = "prmake_step")]
     [Description("Atualiza uma etapa: status (pending|running|waiting|completed|failed|cancelled), motivo, atividade (o que esta fazendo agora), checkpoint (onde retomar), waitingOn (answer|user|external). " +
-                 "0096: title/description ajustam o texto da etapa no lugar (so ela; as outras nao mudam) — a sub-tarefa pendente/em espera do item acompanha.")]
+                 "0096: title/description ajustam o texto da etapa no lugar (so ela; as outras nao mudam) — a sub-tarefa pendente/em espera do item acompanha. " +
+                 "0113: executor/kind/dependsOn corrigem a forma de uma etapa ainda nao terminada.")]
     public Task<string> Step(
         string card,
         [Description("Chave da etapa")] string key,
@@ -165,9 +166,14 @@ public partial class PrmakeMcpTools(
         [Description("Titulo novo da etapa (opcional)")] string? title = null,
         [Description("Descricao/instrucao nova da etapa (opcional)")] string? description = null,
         [Description("Resultado da etapa em markdown rico (card 78505) — vai para a sub-tarefa espelho; so 'result' completa o de uma etapa ja concluida")] string? result = null,
+        [Description("0113: quem faz a etapa ainda nao terminada (claude|user) — ex.: etapa de chamado e da pessoa")] string? executor = null,
+        [Description("0113: tipo da etapa ainda nao terminada (task|code|pr|ticket|question|validation)")] string? kind = null,
+        [Description("0113: chaves das etapas que precisam terminar antes desta (lista completa; [] = nenhuma)")] List<string>? dependsOn = null,
         CancellationToken ct = default) => Safe(async () =>
     {
         var planId = await PlanIdAsync(card, phase, ct);
+        if (executor is not null || kind is not null || dependsOn is not null)
+            await plans.ReshapeStepAsync(planId, key, executor, kind, dependsOn, await ActorAsync(ct), ct);
         // 0096: o especialista ajusta etapa que existe — chave errada criaria uma etapa nova sem querer.
         if (specialist.IsSpecialist && (await plans.GetAsync(planId, ct)).Steps.All(s => s.Key != key.Trim().ToLowerInvariant()))
             throw new McpException($"Etapa '{key}' nao existe no plano — confira as chaves com prmake_plan (etapa nova: prmake_work_item_add_task).");

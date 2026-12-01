@@ -438,7 +438,8 @@ public class WorkItemMcpTools(
         [Description("Tipo da sub-tarefa (catalogo WorkItemTaskKinds: research, sql-query, env-reproduction, env-validation, code, pr, task...; no plano, sem ele o PRMake deduz)")] string? kind = null,
         [Description("Item espelho do plano: chave da etapa antes da qual entra (padrao: a em andamento/espera). Item avulso: numero da sub-tarefa ainda nao feita (pendente, em espera ou com falha) antes da qual entra (padrao: no fim)")] string? before = null,
         [Description("first = no inicio (antes da primeira ainda nao feita — ex.: 'antes de tudo, peca o HAR no card'); last = no fim. Sem before nem position: item espelho = antes da etapa atual; avulso = no fim")] string? position = null,
-        [Description("Item avulso: claude (padrao) ou user")] string? executor = null,
+        [Description("Quem faz: claude (padrao) ou user. 0113: no item espelho tambem — etapa de chamado (kind ticket) nasce da pessoa")] string? executor = null,
+        [Description("0113, item espelho: chaves das etapas (ou #n das sub-tarefas) que precisam terminar antes desta")] List<string>? dependsOn = null,
         [Description("Item avulso: parametros da sub-tarefa {repository, branch, environment, steps, expected, ...} (objeto ou JSON em texto)")] JsonElement? @params = null,
         [Description("Executar agora (a pessoa pediu para ja fazer)")] bool execute = false,
         [Description("0103: a sub-tarefa so comeca neste horario (ISO-8601; sem fuso = Brasilia; ou relativo \"+2h30m\")")] string? scheduledAt = null,
@@ -484,13 +485,18 @@ public class WorkItemMcpTools(
         }
 
         var plan = await plans.GetAsync(planId, ct);
+        // 0113 (card 79229): o tipo da etapa vem do kind (chamado/PR/validação têm regras próprias: o chamado destrava pela
+        // resolução, o PR pelo merge) e o executor é o informado — antes toda etapa nova era "task" do Claude.
+        var stepKind = StepKindOf(kind);
         var definition = new ExecutionStepDefinition
         {
             Key = NewStepKey(title, plan.Steps.Select(s => s.Key)),
             Title = title,
             Description = text,
-            Executor = ExecutionExecutor.Claude,
+            Executor = string.IsNullOrWhiteSpace(executor) ? (stepKind == ExecutionStepKind.Ticket ? null : ExecutionExecutor.Claude) : executor.Trim().ToLowerInvariant(),
+            Kind = stepKind,
             TaskKind = string.IsNullOrWhiteSpace(kind) ? null : kind.Trim(),
+            DependsOn = dependsOn is { Count: > 0 } ? dependsOn.Select(d => StepKeyOf(current, d)).ToList() : null,
         };
         return await specialist.RunAsync(c, $"Acrescentar sub-tarefa ao item #{number}", title, async () =>
         {
@@ -693,11 +699,12 @@ public class WorkItemMcpTools(
         [Description("cancel com dependentes: cancel (cancela junto) | keep (seguem sem ela)")] string? dependents = null,
         [Description("Retomar a execucao depois (padrao: so se parou a execucao ou ao continuar item ja comecado)")] bool? execute = null,
         [Description("schedule: horario (ISO-8601; sem fuso = Brasilia; ou relativo \"+2h30m\")")] string? at = null,
+        [Description("0113, cancel: numero (#n) da sub-tarefa que SUBSTITUI esta — quem dependia desta passa a esperar a substituta")] long? replacedBy = null,
         CancellationToken ct = default) =>
-        Control(card, taskNumber, action, position, before, reason, dependents, execute, ct, at);
+        Control(card, taskNumber, action, position, before, reason, dependents, execute, ct, at, replacedBy);
 
     private Task<string> Control(string card, long taskNumber, string action, string? position, long? before, string? reason,
-        string? dependents, bool? execute, CancellationToken ct, string? at = null) => Safe(async () =>
+        string? dependents, bool? execute, CancellationToken ct, string? at = null, long? replacedBy = null) => Safe(async () =>
     {
         var c = RequireCard(card);
         var owner = (await items.ListAsync(c, ct)).FirstOrDefault(i => i.Tasks.Any(t => t.Number == taskNumber))
@@ -722,6 +729,7 @@ public class WorkItemMcpTools(
             var item = await items.ControlTaskAsync(taskNumber, new WorkTaskControlRequest
             {
                 Action = verb, Position = position, Before = before, Reason = why, Dependents = dependents, Execute = execute, At = at,
+                ReplacedBy = replacedBy is { } r ? $"#{r}" : null,
             }, await ActorAsync(ct), ct);
             return (Serialize(new
             {
@@ -734,6 +742,29 @@ public class WorkItemMcpTools(
             }), $"{what}{(item.Status is WorkItemStatus.Queued or WorkItemStatus.Running ? " — execucao segue na ordem nova" : string.Empty)}");
         }, ct);
     });
+
+    /// <summary>0113: tipo da etapa a partir do kind da sub-tarefa (ticket, pr, validation...; o resto é task).</summary>
+    public static string? StepKindOf(string? kind)
+    {
+        var k = kind?.Trim().ToLowerInvariant();
+        return k switch
+        {
+            null or "" => null,
+            ExecutionStepKind.Ticket or ExecutionStepKind.PullRequest or ExecutionStepKind.Validation or ExecutionStepKind.Code or ExecutionStepKind.Question => k,
+            "env-validation" => ExecutionStepKind.Validation,
+            _ => null,
+        };
+    }
+
+    /// <summary>0113: dependência informada como chave de etapa ou como #n de sub-tarefa do item espelho.</summary>
+    private static string StepKeyOf(WorkItemResponse item, string reference)
+    {
+        var r = reference.Trim();
+        if (long.TryParse(r.TrimStart('#'), out var n))
+            return item.Tasks.FirstOrDefault(t => t.Number == n)?.StepKey
+                   ?? throw new McpException($"A sub-tarefa #{n} nao e etapa do plano do item #{item.Number} (dependsOn).");
+        return r;
+    }
 
     /// <summary>Chave da etapa a partir do título (sem acento, minúsculas, '-'), única no plano.</summary>
     public static string NewStepKey(string title, IEnumerable<string> existing)
@@ -899,13 +930,14 @@ public class WorkItemMcpTools(
     });
 
     [McpServerTool(Name = "prmake_work_task")]
-    [Description("Registra o andamento de uma sub-tarefa de item de trabalho: action start | complete | fail | wait | skip | revert | resolve. " +
+    [Description("Registra o andamento de uma sub-tarefa de item de trabalho: action start | complete | fail | wait | skip | revert | resolve | retry. " +
                  "result = markdown curto (em fail/wait: o motivo / o que a pessoa precisa fazer); output = fatos (pr, number, repository, " +
                  "branch, target, commit, commits, created, from); undo = {action, params} de como desfazer (ao concluir); links = " +
                  "[{kind: pr|branch|commit|doc, title, url}] para o item. resolve = \"Ja resolvi\" da pessoa numa sub-tarefa do Claude " +
-                 "em espera (result = o que ela fez): volta a pendente e o item e retomado.")]
+                 "em espera (result = o que ela fez): volta a pendente e o item e retomado. 0113: retry = \"Tentar de novo\" na sub-tarefa que " +
+                 "falhou (volta a pendente; no plano, a etapa e o plano voltam a andar).")]
     public Task<string> TaskAction(string card, [Description("Numero da sub-tarefa (#n)")] long taskNumber,
-        [Description("start | complete | fail | wait | skip | revert | resolve")] string action,
+        [Description("start | complete | fail | wait | skip | revert | resolve | retry")] string action,
         string? result = null,
         [Description("Objeto JSON (ou o JSON em texto) com as saidas")] JsonElement? output = null,
         [Description("{action, params} (ou o JSON em texto) — como desfazer")] JsonElement? undo = null,
@@ -917,7 +949,7 @@ public class WorkItemMcpTools(
                     ?? throw new McpException($"A sub-tarefa #{taskNumber} nao e de um item do card {c}.");
         var verb = (action ?? string.Empty).Trim().ToLowerInvariant();
         // "Ja resolvi" e acao da pessoa (repassada pelo especialista), nao mudanca do plano.
-        if (verb != "resolve" && specialist.IsSpecialist && owner.PlanId is not null && owner.Tasks.First(t => t.Number == taskNumber).StepKey is not null)
+        if (verb is not ("resolve" or WorkTaskAction.Retry) && specialist.IsSpecialist && owner.PlanId is not null && owner.Tasks.First(t => t.Number == taskNumber).StepKey is not null)
             throw new McpException($"A sub-tarefa #{taskNumber} espelha a etapa '{owner.Tasks.First(t => t.Number == taskNumber).StepKey}' do plano " +
                                    "— mude pela etapa (prmake_advance conclui; prmake_step muda status/motivo/titulo/descricao); para mover, pausar, " +
                                    "continuar ou cancelar so ela: prmake_work_task_control.");

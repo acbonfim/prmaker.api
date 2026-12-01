@@ -56,6 +56,10 @@ public partial class ExecutionPlanApplication
                 case WorkTaskControl.Cancel:
                     var dependents = p.DependentsOf(key);
                     var mode = request.Dependents?.Trim().ToLowerInvariant();
+                    var replacedBy = string.IsNullOrWhiteSpace(request.ReplacedBy) ? null : request.ReplacedBy.Trim();
+                    // 0113: substituída por outra → as dependentes passam a esperar a substituta.
+                    if (replacedBy is not null)
+                        mode = WorkTaskControl.DependentsKeep;
                     if (dependents.Count > 0 && mode is not (WorkTaskControl.DependentsCancel or WorkTaskControl.DependentsKeep))
                         throw new DomainException($"Dependem desta etapa: {string.Join(", ", dependents.Select(d => $"'{d.Key}' ({d.Title})"))} — " +
                                                   "informe dependents: cancel (cancelar junto) ou keep (seguem sem ela).");
@@ -65,7 +69,8 @@ public partial class ExecutionPlanApplication
                     foreach (var t in targets)
                     {
                         if (t.Status == ExecutionStatus.Running) interrupted.Add(t.Key);
-                        p.CancelStep(t.Key, t == current ? why : $"Cancelada junto com '{key}' (dependia dela) — {actor.Name}", actor.Name, now);
+                        p.CancelStep(t.Key, t == current ? why : $"Cancelada junto com '{key}' (dependia dela) — {actor.Name}", actor.Name, now,
+                            t == current ? replacedBy : null);
                         cancelled.Add(t.Key);
                     }
                     break;

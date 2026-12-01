@@ -200,7 +200,10 @@ public static class CardSituation
                 ChangesRequested = l.ChangesRequested, ReviewersPending = l.ReviewersPending, OpenedAt = l.CreatedAt,
                 MergedAt = l.Status == ExecutionLinkStatus.Merged ? l.StatusChangedAt : null
             }).ToList();
-        r.Tickets = links.Where(l => l.Kind == ExecutionLinkKind.Ticket && l.Status == ExecutionLinkStatus.Open)
+        // 0113: chamado de etapa pulada/cancelada (substituída por outra) não é mais espera do card.
+        var cancelledSteps = plan.Steps.Where(s => s.Status == ExecutionStatus.Cancelled).Select(s => s.Key).ToHashSet();
+        r.Tickets = links.Where(l => l.Kind == ExecutionLinkKind.Ticket && l.Status == ExecutionLinkStatus.Open
+                                     && !cancelledSteps.Contains(l.StepKey))
             .OrderBy(l => l.CreatedAt)
             .Select(l => new CardSituationTicket
             {

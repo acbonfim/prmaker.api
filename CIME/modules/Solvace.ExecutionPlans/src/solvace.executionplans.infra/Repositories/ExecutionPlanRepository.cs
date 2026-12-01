@@ -187,6 +187,18 @@ public class ExecutionPlanRepository : IExecutionPlanRepository
     public Task<List<ExecutionLink>> GetLinksAsync(Guid planId, CancellationToken cancellationToken) =>
         _context.Links.Where(l => l.PlanId == planId).OrderByDescending(l => l.CreatedAt).ToListAsync(cancellationToken);
 
+    public async Task<List<(Guid PlanId, string Key, string? WaitingOn)>> GetWaitingStepsAsync(IReadOnlyCollection<Guid> planIds,
+        CancellationToken cancellationToken)
+    {
+        if (planIds.Count == 0)
+            return [];
+        var rows = await _context.Steps.AsNoTracking()
+            .Where(s => planIds.Contains(s.PlanId) && s.Status == ExecutionStatus.Waiting)
+            .Select(s => new { s.PlanId, s.Key, s.WaitingOn })
+            .ToListAsync(cancellationToken);
+        return rows.Select(r => (r.PlanId, r.Key, r.WaitingOn)).ToList();
+    }
+
     public Task<List<ExecutionLink>> GetStepLinksAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken) =>
         planIds.Count == 0
             ? Task.FromResult(new List<ExecutionLink>())
