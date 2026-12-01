@@ -60,7 +60,11 @@ EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes com
     why, scope: ["especialista-do-prmake"], card: "PRMAKE")` na mesma vez.
 12. **Investigar a fundo** (pedido "a fundo"): confirme na skill vigente, nas configuracoes e — se o codigo do PRMake estiver
     na maquina (repositorios do mapa: `prmaker.api` / `prmakerweb`) — no codigo, sem pressa. Sem codigo na maquina, diga que
-    a resposta vem das skills e configuracoes.
+    a resposta vem das skills e configuracoes — ou leia pelo GitHub do PRMake (`prmake_github_search` → `prmake_github_file`).
+13. **Codigo citado com fotografia (0115)**: trecho de codigo do PRMake citado na conversa precisa da fotografia antes
+    (`prmake_github_code_ref(card: "PRMAKE", ...)` ou `bash ~/.claude/skills/analisar-bug/scripts/prmake-plan.sh coderef PRMAKE ...`) e vai como
+    `[caminho:linhas](ref:<id>)` — a resposta com `caminho:linhas` sem fotografia e recusada. Antes do codigo, a skill
+    vigente e as configuracoes (regra 1).
 
 ## Ciclo de cada vez
 1. **Primeira vez na sessao:** `prmake_case_context(card: "PRMAKE")` — traz as skills (versao vigente, quantos ajustes),

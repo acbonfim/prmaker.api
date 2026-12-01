@@ -152,14 +152,17 @@ public partial class GitHubService
     }
 
     /// <summary>REST do GitHub no mesmo endereço e com o mesmo token do Octokit (GitHub Enterprise: &lt;host&gt;/api/v3/).</summary>
-    private async Task<JsonDocument> RestAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    private Task<JsonDocument> RestAsync(HttpMethod method, string path, object? body, CancellationToken ct) =>
+        RestAsync(method, path, body, "application/vnd.github+json", ct);
+
+    private async Task<JsonDocument> RestAsync(HttpMethod method, string path, object? body, string accept, CancellationToken ct)
     {
         var baseAddress = Client.Connection.BaseAddress;
         if (!baseAddress.AbsoluteUri.EndsWith('/')) baseAddress = new Uri(baseAddress.AbsoluteUri + "/");
         using var request = new HttpRequestMessage(method, new Uri(baseAddress, path));
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
         request.Headers.UserAgent.ParseAdd("SolvacePRForm");
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        request.Headers.Accept.ParseAdd(accept);
         if (body is not null)
             request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         var http = _httpClientFactory.CreateClient();

@@ -36,7 +36,10 @@ public class CodeCitationGate(IExecutionPlanApplication plans, IPluginConfigurat
         }
 
         var heads = await plans.GetCardCodeRefHeadsAsync(plan.CardNumber, ct);
-        return Missing(text.ToString(), heads, plan.CardNumber);
+        var missing = Missing(text.ToString(), heads, plan.CardNumber);
+        if (missing is null)
+            await PromoteAsync(plan.CardNumber, text.ToString(), heads, ct);
+        return missing;
     }
 
     /// <summary>
@@ -51,7 +54,28 @@ public class CodeCitationGate(IExecutionPlanApplication plans, IPluginConfigurat
         var heads = await plans.GetCardCodeRefHeadsAsync(card, ct);
         if (Missing(text, heads, card, "crie de novo") is { } missing)
             return missing;
-        return WithoutCodeCitation(parts, card);
+        if (WithoutCodeCitation(parts, card) is { } bare)
+            return bare;
+        await PromoteAsync(card, text, heads, ct);
+        return null;
+    }
+
+    /// <summary>
+    /// 0115: as fotografias da conversa citadas por um item/plano/análise que passou ficam com o card — limpar a conversa
+    /// não deixa o item com link vazio. Best-effort.
+    /// </summary>
+    private async Task PromoteAsync(string card, string text, IReadOnlyList<ExecutionCodeRefHeadResponse> heads, CancellationToken ct)
+    {
+        var cited = CodeCitations.Check(text, heads).CitedRefs;
+        if (cited.Count == 0) return;
+        try
+        {
+            await plans.PromoteCardCodeRefsAsync(card, cited, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Não promoveu as fotografias da conversa citadas no card {Card}.", card);
+        }
     }
 
     /// <summary>Sub-tarefas/etapas de código sem nenhuma citação (null = tudo certo). Público para teste.</summary>

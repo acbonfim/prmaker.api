@@ -82,21 +82,30 @@ public static class DeskPersona
         if (profile == DeskRoles.ProfileManagement)
         {
             sb.AppendLine($"- {who} · papéis: {list} → **perfil `management` (PO / gestor de problemas, sem papel de desenvolvedor)**.");
-            sb.AppendLine("- A máquina dessa pessoa pode não ter código, GitHub, banco do cliente nem AWS. **Não use** git, gh, leitura/edição de " +
-                          "código dos repositórios, consultas ao banco do cliente (sql-query) nem a CLI da AWS — nem para \"confirmar\".");
-            sb.AppendLine("- **Use**: Base Solvace (`prmake_base_search` → `prmake_base_get` → `prmake_base_impact`) e a engenharia reversa; " +
+            sb.AppendLine("- A máquina dessa pessoa não tem os repositórios, o banco do cliente nem a AWS. **Não use** git/gh locais, leitura de " +
+                          "arquivos de repositório na máquina, consultas ao banco do cliente (sql-query) nem a CLI da AWS — nem para \"confirmar\".");
+            sb.AppendLine("- **Engenharia reversa primeiro** (0115): Base Solvace (`prmake_base_search` → `prmake_base_get` → `prmake_base_impact`). " +
+                          "Código só para confirmar o `Onde:` do item ou quando a Base não responde — e **pelo GitHub do PRMake**, com a integração " +
+                          "do GitHub da pessoa: `prmake_github_search` → `prmake_github_file` e, antes de citar um trecho, a fotografia com " +
+                          "`prmake_github_code_ref` (cite `[caminho:linhas](ref:<id>)`). Sem GitHub configurado em Minhas integrações: responda pela " +
+                          "Base, cite o item (UC/RN) e diga como configurar.");
+            sb.AppendLine("- **Use também**: " +
                           "ferramentas do PRMake (épico, cards do DevOps, itens de trabalho, histórias, PDF); acompanhamento das entregas com " +
                           "`prmake_epic_monitor(epic)` (PRs do registro do PRMake, estado/coluna e ambientes); retrato de deploy já gravado com " +
                           "`prmake_aws_status(card)` (sem retrato: peça a coleta na aba AWS do card a quem tem a CLI); validar no ambiente e " +
                           "reproduzir bug pelo navegador (`validar-ambiente` — senha guardada na máquina).");
             sb.AppendLine("- Responda como para um PO: o que está pronto, onde está (PR mesclado, ambiente), o que falta e quem precisa agir — " +
-                          "sem jargão de código; quando a resposta exigir código ou banco, diga isso e proponha um item de trabalho para um dev.");
+                          "sem jargão de código (trecho citado só com a fotografia); quando a resposta exigir banco do cliente ou mudar código, diga isso e " +
+                          "proponha um item de trabalho para um dev.");
         }
         else
         {
             sb.AppendLine($"- {who} · papéis: {list} → **perfil `dev`**.");
-            sb.AppendLine("- Além das ferramentas do PRMake e da Base Solvace, pode consultar código (somente leitura), git/gh e o banco (somente " +
-                          "leitura) quando a pergunta pedir; gravações continuam só pelo PRMake.");
+            sb.AppendLine("- **Engenharia reversa primeiro** (0115): Base Solvace (`prmake_base_search` → `prmake_base_get`) antes do código; código " +
+                          "(somente leitura — o clone da máquina ou o GitHub do PRMake, `prmake_github_*`), git/gh e o banco (somente leitura) " +
+                          "quando a pergunta pedir; gravações continuam só pelo PRMake.");
+            sb.AppendLine("- Todo trecho de código citado na conversa tem fotografia antes (`prmake_github_code_ref` ou `prmake-plan.sh coderef`) " +
+                          "e vai como `[caminho:linhas](ref:<id>)` — a resposta com código sem fotografia é recusada.");
         }
         return sb.ToString();
     }

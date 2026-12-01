@@ -204,7 +204,9 @@ public class CaseChatApplication(
     /// 0090 (<c>/clear</c>): limpa a conversa para todos — para a resposta em andamento, apaga (DeletedAt) as mensagens,
     /// tira da tela e do contexto os arquivos, pontos, propostas e ações de antes (filtro pela data da limpeza), dá como
     /// substituída a proposta pendente e como não autorizada a ação pendente, e esquece a sessão do Claude do especialista
-    /// (a próxima resposta começa do zero, só com o contexto do caso). Nada sai do banco; fica a mensagem do sistema.
+    /// (a próxima resposta começa do zero, só com o contexto do caso). 0115: os arquivos da conversa e as fotografias de
+    /// código que ela gerou (as que nenhum item/plano/análise cita) saem do banco; as mensagens ficam com <c>DeletedAt</c> e
+    /// fica a mensagem do sistema.
     /// </summary>
     public async Task ClearAsync(string cardNumber, CaseActor actor, CancellationToken cancellationToken)
     {
@@ -250,8 +252,11 @@ public class CaseChatApplication(
             }
         }
         await cases.DeleteMessagesUpToAsync(card, last, now, cancellationToken);
+        await cases.DeleteFilesUpToAsync(card, now, cancellationToken);
+        await planApp.DeleteCardCodeRefsAsync(card, onlyConversation: true, cancellationToken);
         await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Cleared, by = actor.Name }, cancellationToken);
-        await SystemMessageAsync(card, $"{actor.Name} limpou a conversa — o especialista recomeça do zero (o plano, os itens de trabalho e o card não mudam).",
+        await SystemMessageAsync(card, $"{actor.Name} limpou a conversa — os arquivos e as fotografias de código da conversa foram apagados e o especialista " +
+                                       "recomeça do zero (o plano, os itens de trabalho e o card não mudam).",
             cancellationToken);
     }
 
@@ -613,6 +618,9 @@ public class CaseChatApplication(
     {
         RequireSpecialist(actor);
         var card = CaseChat.NormalizeCard(cardNumber);
+        // 0115: código citado na conversa precisa de fotografia — quem lê (inclusive sem o código) abre o trecho.
+        if (CodeCitations.Extract(request.Text).Count > 0 || CodeCitations.RefLinks(request.Text).Count > 0)
+            UnphotographedError(card, CodeCitations.Check(request.Text, await planApp.GetCardCodeRefHeadsAsync(card, cancellationToken)));
         var now = DateTimeOffset.UtcNow;
         var fileNumbers = (request.Files ?? []).Distinct().ToList();
         // 0107: valida a escolha antes de gravar (erro volta para o especialista corrigir).
@@ -659,6 +667,25 @@ public class CaseChatApplication(
                 await Task.Delay(Random.Shared.Next(10, 50) * attempt, cancellationToken);
             }
         }
+    }
+
+    /// <summary>
+    /// 0115: recusa a resposta com código sem fotografia e diz como corrigir (GitHub do PRMake em qualquer perfil, o clone
+    /// local no perfil dev, ou o item da Base no lugar do caminho). Público para teste.
+    /// </summary>
+    public static void UnphotographedError(string card, CodeCitations.CitationCheck check)
+    {
+        if (check.Ok) return;
+        static string List(IReadOnlyList<string> items) => string.Join(", ", items.Take(8)) + (items.Count > 8 ? $" (e mais {items.Count - 8})" : "");
+        var sb = new StringBuilder("0115: a resposta cita código sem a fotografia — quem lê a conversa (inclusive quem não tem o código) veria um link vazio.");
+        if (check.Missing.Count > 0) sb.Append(" Citações sem fotografia: ").Append(List(check.Missing)).Append('.');
+        if (check.UnknownRefs.Count > 0) sb.Append(" Links ref: sem fotografia: ").Append(List(check.UnknownRefs)).Append('.');
+        sb.Append($" Antes de responder, grave cada trecho no caso {card}: pelo GitHub do PRMake (qualquer perfil) ")
+          .Append($"`prmake_github_code_ref(card: \"{card}\", reference, repository, path, startLine, endLine, branch)`; com o repositório na máquina ")
+          .Append($"(perfil dev), `prmake-plan.sh coderef {card} <ref> --repo <repositorio> --file <caminho> --lines A-B --branch <branch>`. ")
+          .Append("Cite com [caminho:linhas](ref:<ref>) e mande a resposta de novo. Sem acesso ao código: tire o caminho:linha e cite o item da ")
+          .Append("Base Solvace (UC-…/RN-…).");
+        throw new DomainException(sb.ToString());
     }
 
     /// <summary>Arquivo gerado pelo especialista (imagem, script, CSV): fica na conversa e entra numa resposta pelo número.</summary>

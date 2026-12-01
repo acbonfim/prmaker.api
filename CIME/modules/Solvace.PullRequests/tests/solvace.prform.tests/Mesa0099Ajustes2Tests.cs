@@ -160,7 +160,11 @@ public class Mesa0099Ajustes2Tests
         Assert.Contains(DeskPersona.Heading, md);
         Assert.Contains("Ana PO", md);
         Assert.Contains("perfil `management`", md);
-        Assert.Contains("**Não use** git, gh", md);
+        Assert.Contains("**Não use** git/gh locais", md);
+        // 0115: código pelo GitHub do PRMake, depois da engenharia reversa, com fotografia.
+        Assert.Contains("prmake_github_search", md);
+        Assert.Contains("prmake_github_code_ref", md);
+        Assert.Contains("Engenharia reversa primeiro", md);
         Assert.Contains("prmake_epic_monitor", md);
         Assert.Contains("prmake_aws_status", md);
         Assert.Contains("prmake_base_search", md);

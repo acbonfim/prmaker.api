@@ -35,6 +35,13 @@ public interface IGitHubService
 
     // 0106: review do PR (pedido de mudanças): ler, responder comentário, comentar na conversa e pedir nova revisão.
     Task<PullRequestReviewsResponse> GetPullRequestReviewsAsync(string repository, int number, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// 0115: arquivo numa branch/commit (padrão: a branch padrão do repositório), lido no commit da branch agora. Erros
+    /// (sem acesso, não achou) como <see cref="InvalidOperationException"/> com a mensagem para quem pediu.
+    /// </summary>
+    Task<GitHubFileResponse> GetFileAsync(string repository, string path, string? gitRef, CancellationToken cancellationToken = default);
+    /// <summary>0115: busca de código (API de busca do GitHub, branch padrão) num repositório ou na organização do plugin.</summary>
+    Task<IReadOnlyList<GitHubCodeHit>> SearchCodeAsync(string? repository, string query, int max, CancellationToken cancellationToken = default);
     Task<string?> ReplyToReviewCommentAsync(string repository, int number, long commentId, string body, CancellationToken cancellationToken = default);
     Task<string?> CommentOnPullRequestAsync(string repository, int number, string body, CancellationToken cancellationToken = default);
     Task RequestReviewAsync(string repository, int number, IReadOnlyCollection<string> reviewers, CancellationToken cancellationToken = default);

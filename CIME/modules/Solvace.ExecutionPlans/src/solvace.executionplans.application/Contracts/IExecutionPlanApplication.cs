@@ -90,7 +90,13 @@ public interface IExecutionPlanApplication
     Task<ExecutionCodeRefResponse> PatchCodeRefAsync(Guid planId, string reference, ExecutionCodeRefPatch patch, ExecutionActor actor, CancellationToken cancellationToken);
     Task DeleteCodeRefAsync(Guid planId, string reference, ExecutionActor actor, CancellationToken cancellationToken);
     /// <summary>Grava pelo card: no plano do card ou, sem plano, como fotografia do card (PlanId nulo).</summary>
-    Task<ExecutionCodeRefResponse> SaveCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeCapture capture, ExecutionActor actor, CancellationToken cancellationToken);
+    /// <remarks>0115: <paramref name="fromConversation"/> = citada pelo especialista na conversa (sempre no card, apagada no <c>/clear</c>).</remarks>
+    Task<ExecutionCodeRefResponse> SaveCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeCapture capture, ExecutionActor actor,
+        CancellationToken cancellationToken, bool fromConversation = false);
+    /// <summary>0115: refs citadas por item/plano/análise deixam de ser só da conversa.</summary>
+    Task<int> PromoteCardCodeRefsAsync(string cardNumber, IReadOnlyCollection<string> references, CancellationToken cancellationToken);
+    /// <summary>0115: apaga as fotografias do card sem plano — só as da conversa ou todas.</summary>
+    Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken);
     /// <summary>Ajusta pelo card: no plano do card (ou outra ref do card) ou, sem plano, a fotografia do card.</summary>
     Task<ExecutionCodeRefResponse> PatchCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeRefPatch patch, ExecutionActor actor, CancellationToken cancellationToken);
     Task<List<ExecutionCodeRefHeadResponse>> GetCodeRefHeadsAsync(Guid planId, CancellationToken cancellationToken);

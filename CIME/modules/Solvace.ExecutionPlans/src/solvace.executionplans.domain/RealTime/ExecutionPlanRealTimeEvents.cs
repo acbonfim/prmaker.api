@@ -67,6 +67,8 @@ public static class ExecutionPlanRealTimeEvents
         public const string Filters = "filters";
         /// <summary>Ajustes 2: histórias/bugs do épico mudaram (criada, editada, descartada, convertida) — payload com <c>story</c> (número).</summary>
         public const string Stories = "stories";
+        /// <summary>0115: épico excluído (com a conversa, os itens e as fotografias) — quem está nele sai.</summary>
+        public const string Deleted = "deleted";
     }
 
     public static class WorkItemActions

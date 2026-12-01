@@ -390,6 +390,16 @@ public class ExecutionPlanRepository : IExecutionPlanRepository
     public Task<int> CountCardCodeRefsAsync(string cardNumber, CancellationToken cancellationToken) =>
         _context.CodeRefs.CountAsync(r => r.PlanId == null && r.CardNumber == cardNumber, cancellationToken);
 
+    public Task<int> PromoteCardCodeRefsAsync(string cardNumber, IReadOnlyCollection<string> references, CancellationToken cancellationToken) =>
+        _context.CodeRefs
+            .Where(r => r.PlanId == null && r.CardNumber == cardNumber && r.FromConversation && references.Contains(r.Ref))
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.FromConversation, false), cancellationToken);
+
+    public Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken) =>
+        _context.CodeRefs
+            .Where(r => r.PlanId == null && r.CardNumber == cardNumber && (!onlyConversation || r.FromConversation))
+            .ExecuteDeleteAsync(cancellationToken);
+
     public Task<List<WorkItemFile>> GetCardWorkItemFilesByNameAsync(string cardNumber, string name, CancellationToken cancellationToken)
     {
         var wanted = name.ToLower();

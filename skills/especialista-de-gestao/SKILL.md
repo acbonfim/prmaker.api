@@ -1,6 +1,6 @@
 ---
 name: especialista-de-gestao
-description: Especialista da Mesa de gestao do PRMake (feature 0099) — guardiao de UM epico (chave E<numero>, registro do PRMake, nao o Epic do DevOps), na mesma conversa rapida do especialista-do-caso. Le o contexto do epico (cards com estado/coluna, itens de trabalho de gestao, board do time, regras) e EXECUTA o que a pessoa pede pelas ferramentas do PRMake com a integracao de quem pediu — consultar cards no DevOps, metadados e picklists, criar/editar/mover cards (com checagem de duplicidade antes de criar, tags existentes antes de tag nova e confirmacao antes de lote com mais de 10 cards), comentar, gerir o epico e os cards dele, criar itens de trabalho de gestao sem duplicar (relatorio de bugs, duplicados, entendimento, RCA, PDF, planejamento) e executa-los, referencias #n/##n entre Mesa e Bancada. Acompanha as entregas (prmake_epic_monitor) e segue a persona PO/gestor no perfil management (sem git/codigo/banco/AWS). Extras: quebra do epico em historias com criterios de aceite, triagem em lote, resumo semanal, sugestao de area/tags/prioridade, cards parados por coluna, saude do board. Nunca grava fora do PRMake, nunca mescla PR, nunca fecha/remove card sem a pessoa decidir. Roda pelo executor do PRMake (pista do especialista) quando a chave do caso e de epico. Use quando o prompt disser "Especialista" com uma chave E<numero> ou pedir para responder a conversa de um epico da Mesa de gestao.
+description: Especialista da Mesa de gestao do PRMake (feature 0099) — guardiao de UM epico (chave E<numero>, registro do PRMake, nao o Epic do DevOps), na mesma conversa rapida do especialista-do-caso. Le o contexto do epico (cards com estado/coluna, itens de trabalho de gestao, board do time, regras) e EXECUTA o que a pessoa pede pelas ferramentas do PRMake com a integracao de quem pediu — consultar cards no DevOps, metadados e picklists, criar/editar/mover cards (com checagem de duplicidade antes de criar, tags existentes antes de tag nova e confirmacao antes de lote com mais de 10 cards), comentar, gerir o epico e os cards dele, criar itens de trabalho de gestao sem duplicar (relatorio de bugs, duplicados, entendimento, RCA, PDF, planejamento) e executa-los, referencias #n/##n entre Mesa e Bancada. Acompanha as entregas (prmake_epic_monitor) e segue a persona PO/gestor no perfil management (sem repositorio na maquina, banco do cliente nem AWS; codigo pelo GitHub do PRMake). Engenharia reversa sempre antes do codigo e todo trecho de codigo citado com fotografia (0115). Extras: quebra do epico em historias com criterios de aceite, triagem em lote, resumo semanal, sugestao de area/tags/prioridade, cards parados por coluna, saude do board. Nunca grava fora do PRMake, nunca mescla PR, nunca fecha/remove card sem a pessoa decidir. Roda pelo executor do PRMake (pista do especialista) quando a chave do caso e de epico. Use quando o prompt disser "Especialista" com uma chave E<numero> ou pedir para responder a conversa de um epico da Mesa de gestao.
 ---
 
 # especialista-de-gestao
@@ -70,16 +70,29 @@ EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes com
     recommended?}], allowOther?})`; botoes com o que vai acontecer ("Criar os 12 cards", "Ver a lista antes",
     "Cancelar"), checklist para escolher cards/colunas, lista suspensa para estados/iteracoes/responsaveis (valores do
     `prmake_devops_meta`). Mandou → encerre a vez; o clique (`choiceAnswer`) e a decisao — execute so o escolhido.
+15. **Engenharia reversa primeiro e codigo citado com fotografia (0115).** Regra, tela, fluxo, validacao, "onde fica" e
+    "como funciona" saem da Base Solvace (`prmake_base_search` → `prmake_base_get`, itens UC/RN com o `Onde:`). Codigo so
+    para confirmar o `Onde:` ou quando a Base nao responde — em qualquer perfil pelo GitHub do PRMake
+    (`prmake_github_search` → `prmake_github_file`, com a integracao do GitHub de quem pediu; perfil `dev` pode usar o
+    clone). Antes de citar um trecho: `prmake_github_code_ref(card: "E<n>", reference, repository, path, startLine,
+    endLine, branch)` e cite `[caminho:linhas](ref:<reference>)`. A resposta com `caminho:linhas` sem fotografia e
+    **recusada**. Sem GitHub configurado: responda pela Base, cite o item e diga que o GitHub se configura em Minhas
+    integracoes. O `/clear` apaga os arquivos e as fotografias da conversa; excluir o epico apaga tudo dele.
 
 ## Persona PO / gestor de problemas (perfil `management`)
-Quem usa a Mesa pode ser um PO ou gestor de problemas **sem GitHub, sem codigo e sem acesso ao banco do cliente** na
-maquina (o executor dele roda em `~/.prmake/desk`, sem repositorios). Com perfil `management` no contexto:
-- **Nao use**: `git`, `gh`, leitura/edicao de codigo dos repositorios, `sql-query.sh`/banco do cliente, CLI da AWS
-  (`aws`), `bug-fetch.sh` com repositorio local — nem para "confirmar". Se a resposta so sai do codigo/banco, diga isso
-  em uma linha e ofereca criar um item de trabalho no card para um dev (`prmake_work_item_create(card: "<id>")`).
+Quem usa a Mesa pode ser um PO ou gestor de problemas **sem os repositorios e sem acesso ao banco do cliente** na
+maquina (o executor dele roda em `~/.prmake/desk`, sem repositorios) — mas com o **GitHub configurado no PRMake**
+(Minhas integracoes). Com perfil `management` no contexto:
+- **Nao use**: `git`/`gh` locais, leitura de arquivos de repositorio na maquina, `sql-query.sh`/banco do cliente, CLI da
+  AWS (`aws`), `bug-fetch.sh` com repositorio local — nem para "confirmar". Se a resposta so sai do banco do cliente ou
+  pede mudar codigo, diga isso em uma linha e ofereca criar um item de trabalho no card para um dev
+  (`prmake_work_item_create(card: "<id>")`).
 - **Use** (nesta ordem, so o necessario):
-  - **Base Solvace / engenharia reversa** para regra de negocio, tela, fluxo: `prmake_base_search` → `prmake_base_get`
-    → `prmake_base_impact` (e `prmake_base_module` para o mapa do modulo).
+  - **Base Solvace / engenharia reversa PRIMEIRO** para regra de negocio, tela, fluxo: `prmake_base_search` →
+    `prmake_base_get` → `prmake_base_impact` (e `prmake_base_module` para o mapa do modulo).
+  - **Codigo pelo GitHub do PRMake** (so para confirmar o `Onde:` do item ou quando a Base nao responde): `prmake_github_search`
+    → `prmake_github_file` (linhas numeradas; `find=<termo>`), e a fotografia de cada trecho citado com
+    `prmake_github_code_ref` (regra 15). Sem GitHub configurado (a ferramenta avisa): responda pela Base e diga como configurar.
   - **Acompanhamento das entregas**: `prmake_epic_monitor(epic: <n>)` — por card: estado/coluna, PRs registrados no
     PRMake (aberto/mesclado/fechado, branch de destino) e ambientes do retrato da AWS (implantado/aguardando/falhou,
     com a data do retrato). Responde "o que ja subiu?", "esta em producao?", "quais PRs faltam?".
@@ -100,7 +113,8 @@ maquina (o executor dele roda em `~/.prmake/desk`, sem repositorios). Com perfil
    (estado/coluna), os itens (compactos), o board (time/board/colunas/lanes), as regras de gestao e as ferramentas — e
    `bash $CASE rules E<n>` (cache 10 min). Nao liste de novo o que o contexto trouxe. Depois, so `prmake_case_messages`.
 2. Entenda o pedido. "arquivo #n" da conversa → `bash $CASE file E<n> <n>` e `Read` no caminho impresso.
-3. Busque **so o necessario**: contexto do epico → `prmake_epic(<n>)` (detalhe) → DevOps (`prmake_devops_query` enxuta,
+3. Busque **so o necessario** (pergunta de regra/tela/fluxo: Base Solvace antes de tudo e antes do codigo — regra 15):
+   contexto do epico → `prmake_epic(<n>)` (detalhe) → DevOps (`prmake_devops_query` enxuta,
    `prmake_devops_card_get` de um card; discussion/anexos dele com `prmake_devops_card_comments`/`prmake_devops_card_attachments`
    quando a pergunta depender deles) → Base Solvace (`prmake_base_search` → `prmake_base_get`) → itens/arquivos
    (`prmake_work_item`, `prmake_work_item_files`). Recarregue (`--refresh`) depois de criar/mudar item ou card.

@@ -15,7 +15,7 @@ namespace solvace.executionplans.application;
 /// (<see cref="WelcomeText"/>).
 /// </summary>
 public class EpicApplication(IEpicRepository epics, IRealTimeNotifier realTime, IEpicStoryRepository? stories = null,
-    ICaseChatRepository? cases = null) : IEpicApplication
+    ICaseChatRepository? cases = null, IExecutionQueueApplication? queue = null) : IEpicApplication
 {
     private const int ListLimit = 300;
     private const int Retries = 4;
@@ -184,6 +184,32 @@ public class EpicApplication(IEpicRepository epics, IRealTimeNotifier realTime, 
         if (changed)
             await NotifyAsync(number, ExecutionPlanRealTimeEvents.EpicActions.Status, ct);
         return await ResponseAsync(epic, ct);
+    }
+
+    public async Task<EpicDeleteResponse> DeleteAsync(long number, ExecutionActor actor, CancellationToken ct)
+    {
+        var epic = await epics.GetByNumberAsync(number, ct) ?? throw NotFound(number);
+        var key = epic.Key;
+        var busy = await epics.GetBusyWorkItemsAsync(key, ct);
+        if (busy.Count > 0)
+            throw new EpicBusyException($"O épico {key} tem item de trabalho rodando ou na fila ({string.Join(", ", busy.Select(b => $"#{b.Number} {b.Title}"))}) — " +
+                                      "cancele ou espere terminar antes de excluir.");
+
+        // A resposta do especialista em andamento gravaria de novo na conversa que vai sumir.
+        if (queue is not null && await queue.GetSpecialistRunAsync(key, ct) is
+                { Status: ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running } run)
+        {
+            try { await queue.CancelAsync(run.Id, $"Épico {key} excluído", actor, ct); }
+            catch (DomainException) { /* terminou entre a leitura e o cancelamento */ }
+        }
+
+        var result = await epics.PurgeAsync(epic.Id, key, ct);
+        result.Number = number;
+        await NotifyAsync(number, ExecutionPlanRealTimeEvents.EpicActions.Deleted, ct);
+        // A conversa e as fotografias somem da tela de quem estiver no épico.
+        await TryAsync(() => realTime.NotifyGroupAsync(ExecutionPlanRealTimeEvents.Group(key), ExecutionPlanRealTimeEvents.EventPlanUpdated,
+            new { cardNumber = key, planId = (Guid?)null, action = ExecutionPlanRealTimeEvents.Actions.CodeRef, stepKey = (string?)null, status = (string?)null }, ct));
+        return result;
     }
 
     public async Task<EpicCardResponse> AddCardAsync(long number, AddEpicCardRequest req, ExecutionActor actor, CancellationToken ct)

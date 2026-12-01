@@ -97,13 +97,16 @@ public partial class ExecutionPlanApplication
     /// Grava pelo card (<c>PUT ExecutionPlan/card/{card}/code-refs/{ref}</c>): card com plano = o mesmo de
     /// <see cref="SaveCodeRefAsync"/> no plano do card (<see cref="ExecutionCodeRef.PlanForCard"/>); sem plano (itens de
     /// trabalho avulsos) = fotografia do card, com <c>PlanId</c> nulo e o mesmo limite por card.
+    /// 0115 (<paramref name="fromConversation"/>): o especialista citou o trecho na conversa — fica sempre no card (fora do
+    /// plano: o <c>/clear</c> apaga sem mexer no plano) e, se for nova, marcada como da conversa.
     /// </summary>
     public async Task<ExecutionCodeRefResponse> SaveCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeCapture capture,
-        ExecutionActor actor, CancellationToken cancellationToken)
+        ExecutionActor actor, CancellationToken cancellationToken, bool fromConversation = false)
     {
         var card = NormalizeCodeRefCard(cardNumber);
         var key = ExecutionCodeRef.NormalizeRef(reference);
-        if (ExecutionCodeRef.PlanForCard(await _repository.GetCardPlanStatusesAsync(card, cancellationToken)) is { } planId)
+        if (!fromConversation
+            && ExecutionCodeRef.PlanForCard(await _repository.GetCardPlanStatusesAsync(card, cancellationToken)) is { } planId)
             return await SaveCodeRefAsync(planId, key, capture, actor, cancellationToken);
 
         var saved = await WriteCardLevelCodeRefAsync(card, key, async now =>
@@ -115,6 +118,8 @@ public partial class ExecutionPlanApplication
                     throw new DomainException($"O card já tem {ExecutionCodeRef.MaxPerPlan} fotografias de código.");
                 codeRef = new ExecutionCodeRef(null, card, key, actor.Name, now);
                 codeRef.Capture(capture, now);
+                if (fromConversation)
+                    codeRef.MarkConversation();
                 _repository.AddCodeRef(codeRef);
             }
             else
@@ -124,6 +129,42 @@ public partial class ExecutionPlanApplication
             return codeRef;
         }, cancellationToken);
         return saved.ToResponse();
+    }
+
+    /// <summary>
+    /// 0115: refs do card citadas por item de trabalho, plano ou análise (as que passaram pelo <c>CodeCitationGate</c>) deixam
+    /// de ser só da conversa — o <c>/clear</c> não as apaga. Devolve quantas mudaram.
+    /// </summary>
+    public async Task<int> PromoteCardCodeRefsAsync(string cardNumber, IReadOnlyCollection<string> references, CancellationToken cancellationToken)
+    {
+        var keys = references.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim().ToLowerInvariant()).Distinct().ToList();
+        if (keys.Count == 0) return 0;
+        return await _repository.PromoteCardCodeRefsAsync(NormalizeCodeRefCard(cardNumber), keys, cancellationToken);
+    }
+
+    /// <summary>
+    /// 0115: apaga as fotografias do card — só as da conversa (<c>/clear</c>) ou todas (épico excluído). Avisa a tela.
+    /// </summary>
+    public async Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken)
+    {
+        var card = NormalizeCodeRefCard(cardNumber);
+        var removed = await _repository.DeleteCardCodeRefsAsync(card, onlyConversation, cancellationToken);
+        if (removed > 0)
+        {
+            try
+            {
+                await _realTimeNotifier.NotifyGroupAsync(
+                    ExecutionPlanRealTimeEvents.Group(card),
+                    ExecutionPlanRealTimeEvents.EventPlanUpdated,
+                    new { cardNumber = card, planId = (Guid?)null, action = ExecutionPlanRealTimeEvents.Actions.CodeRef, stepKey = (string?)null, status = (string?)null },
+                    cancellationToken);
+            }
+            catch
+            {
+                // best-effort
+            }
+        }
+        return removed;
     }
 
     /// <summary>

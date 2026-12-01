@@ -63,6 +63,13 @@ public partial class ExecutionCodeRef
     /// <summary>Notas por faixa de linhas (JSON: <see cref="ExecutionCodeAnnotation"/>).</summary>
     public List<ExecutionCodeAnnotation> Annotations { get; private set; } = [];
 
+    /// <summary>
+    /// 0115: fotografia gravada pela conversa do caso (o especialista citou o trecho numa resposta). Limpar a conversa
+    /// (<c>/clear</c>) e excluir o épico apagam as da conversa; item de trabalho, plano ou análise que citam a ref a promovem
+    /// (<see cref="Promote"/>) — aí ela fica com o card.
+    /// </summary>
+    public bool FromConversation { get; private set; }
+
     public string CreatedBy { get; private set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? UpdatedAt { get; private set; }
@@ -130,6 +137,17 @@ public partial class ExecutionCodeRef
         Proposal = null;
         Annotations = [];
         Apply(new ExecutionCodeRefPatch(capture.Change, capture.Title, capture.Why, capture.Proposal, capture.Annotations), now);
+    }
+
+    /// <summary>0115: a fotografia passou a ser da conversa (gravada de novo pelo especialista numa resposta).</summary>
+    public void MarkConversation() => FromConversation = true;
+
+    /// <summary>0115: citada por item de trabalho/plano/análise — deixa de ser só da conversa (o <c>/clear</c> não a apaga).</summary>
+    public bool Promote()
+    {
+        if (!FromConversation) return false;
+        FromConversation = false;
+        return true;
     }
 
     /// <summary>Ajuste sem nova fotografia (MCP <c>prmake_code_ref</c>): só o que vier preenchido muda.</summary>

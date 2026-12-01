@@ -185,15 +185,25 @@ atuais. PRMake fora: siga e diga que nao conferiu.
 2. Entenda o que a pessoa quer. Imagem/arquivo citado como "arquivo #n" → `bash $CASE file <card> <n>` e `Read` no
    caminho impresso (imagem voce ve; audio: use a transcricao da mensagem; documento: leia).
 3. Busque **so o necessario**, nesta ordem (economia de tokens — cada leitura e relida em toda resposta seguinte):
-   Base Solvace (`prmake_base_search` → `prmake_base_get`) → arquivos/analise do plano (`prmake_attachment`) → codigo
-   (trechos, `git -C <repo> show origin/<branch>:<arquivo>` ou `bash $AB/master-wt.sh <pasta>`; sempre diga a branch) →
-   banco (`bash $AB/sql-query.sh --host <h> -d <db> -q "SELECT ..."`, so leitura, host pela regra da analisar-bug).
+   **engenharia reversa primeiro (0115)** — Base Solvace (`prmake_base_search` → `prmake_base_get`; regra, tela, fluxo,
+   validacao, "onde fica" saem do item UC/RN, que ja diz o `Onde:`) → arquivos/analise do plano (`prmake_attachment`) →
+   codigo **so para confirmar o `Onde:` do item ou quando a Base nao responde** (trechos: com o repositorio na maquina,
+   `git -C <repo> show origin/<branch>:<arquivo>` ou `bash $AB/master-wt.sh <pasta>`; sem ele, pelo GitHub do PRMake:
+   `prmake_github_search` → `prmake_github_file`; sempre diga a branch) → banco (`bash $AB/sql-query.sh --host <h> -d <db>
+   -q "SELECT ..."`, so leitura, host pela regra da analisar-bug).
 4. Responda com `prmake_case_reply` (uma mensagem por vez; varias so se forem assuntos diferentes):
    - `steps`: o que voce fez, em frases curtas ("Li o print", "Abri S3FileHelper.cs na qa", "Consultei
      TB_WCM_API_UPLOAD_PARAMETER na QA (so leitura)"). A tela mostra como passos dentro da bolha.
-   - `text`: markdown direto ao ponto — primeiro a resposta, depois a evidencia. Trechos de codigo em bloco com a
-     linguagem e uma linha de titulo `caminho:linhas` (vira link). Tabela quando comparar valores. Cite cards (#75706),
-     PRs e itens da Base (UC-121, modulo#RN-012).
+   - `text`: markdown direto ao ponto — primeiro a resposta, depois a evidencia. Tabela quando comparar valores. Cite
+     cards (#75706), PRs e itens da Base (UC-121, modulo#RN-012).
+   - **Codigo citado = fotografia antes (0115).** Quem le a conversa (inclusive quem nao tem o codigo) abre o trecho no
+     popover. Para CADA trecho que voce cita: grave a fotografia no caso — `prmake_github_code_ref(card, reference,
+     repository, path, startLine, endLine, branch)` (le no GitHub com a integracao de quem pediu; qualquer perfil) ou, com
+     o repositorio na maquina, `bash $AB/prmake-plan.sh coderef <card> <ref> --repo <repo> --file <caminho> --lines A-B` (le a copia da
+     master; outra branch → pelo GitHub) — e cite `[caminho:linhas](ref:<ref>)` (ref curta e descritiva: `opl-office-accept`). Bloco de codigo no texto so
+     curto (ate ~12 linhas) e sempre junto do link da fotografia. **A resposta com `caminho:linhas` ou `ref:` sem fotografia e
+     recusada** — grave e mande de novo. Sem acesso ao codigo (sem clone e sem GitHub): nao cite caminho:linha; cite o
+     item da Base. Essas fotografias sao da conversa: o `/clear` apaga; item/plano que as cita as mantem.
    - `choice` (regra 17): opcoes, "posso seguir?" e confirmacoes vao como escolha clicavel — nunca "responda sim".
    - Diga o que e **confirmado** e o que e **hipotese**. Sem emojis. Portugues do Brasil, para quem nao e
      desenvolvedor quando a pessoa nao for.
@@ -286,7 +296,9 @@ cards): `prmake_work_item` devolve `otherCard: true` — referencia/contexto; so
 especialista da Mesa. 0104: rascunhos de historias em **qualquer epico** voce escreve — o card nao precisa estar nele (79158; tabela "Acoes a pedido").
 
 **Comandos da tela (0090):** a pessoa pode digitar `/clear` (limpa a conversa para todos e voce recomeca numa sessao
-nova — o contexto avisa "A conversa foi limpa por..."; nao retome assuntos de antes a nao ser que peçam) e
+nova — o contexto avisa "A conversa foi limpa por..."; nao retome assuntos de antes a nao ser que peçam; 0115: os
+arquivos da conversa e as fotografias de codigo que so a conversa citava sao apagados — "arquivo #n" de antes nao existe
+mais e trecho de antes precisa de fotografia nova) e
 `/cancelar-item-de-trabalho #123` (a tela cancela/desfaz pela API e a conversa ganha a mensagem do PRMake). Esses
 comandos nao chegam para voce responder; se aparecer a mensagem do PRMake "Fulano cancelou o item #123", so leve em conta.
 
@@ -454,7 +466,9 @@ confirmar e como.
 | Confirmar acao sem ferramenta do PRMake / registrar resultado | `prmake_case_action` / `prmake_case_action_done` |
 | Arquivo de texto gerado | `prmake_case_file` |
 | Card, plano, respostas, arquivos do plano | `prmake_card`, `prmake_plan`, `prmake_answers`, `prmake_attachment` |
-| Base Solvace | `prmake_base_search`, `prmake_base_get`, `prmake_base_impact` |
+| Base Solvace (SEMPRE antes do codigo — 0115) | `prmake_base_search`, `prmake_base_get`, `prmake_base_impact` |
+| Codigo sem o repositorio na maquina (GitHub do PRMake, integracao de quem pediu — 0115) | `prmake_github_search` (achar o arquivo) · `prmake_github_file` (linhas; `find=<termo>`) |
+| Fotografia do trecho citado na conversa (antes de citar — 0115) | `prmake_github_code_ref` (GitHub) ou `bash $AB/prmake-plan.sh coderef <card> <ref> --repo --file --lines` (clone da master) |
 | Arquivos da conversa (baixar/subir) | `prmake-case.sh file` / `prmake-case.sh upload` |
 
 Sem o MCP na sessao: `bash $CASE context|rules|items <card>` mostram contexto, regras e itens; responda pelo REST
@@ -465,7 +479,7 @@ Sem o MCP na sessao: `bash $CASE context|rules|items <card>` mostram contexto, r
 Quem abre o item (ou a sub-tarefa) na Bancada deve entender, **de forma clara e objetiva, o que sera feito, cada passo e
 cada alteracao**. Por isso, ao montar o plano de do caso e os itens, **antes** de chamar `prmake_correction` /
 `prmake_work_item_create` / `prmake_tool_run`:
-1. **Fotografe todo codigo que muda ou que explica a mudanca** (`prmake_code_ref`/`$PLAN coderef <card> <ref> --repo <repo> --file <caminho> --lines A-B`,
+1. **Fotografe todo codigo que muda ou que explica a mudanca** (`prmake_code_ref`/`bash $AB/prmake-plan.sh coderef <card> <ref> --repo <repo> --file <caminho> --lines A-B`,
    com `--change alterar|criar|remover`, `--why` e `--after` quando muda). O link `[caminho:linhas](ref:<ref>)` abre o popover com o codigo
    atual e o diff — o mesmo da analise. Reaproveite as fotografias da analise (mesmo id). **Card sem plano** (itens avulsos):
    funciona igual — o `coderef`/`prmake_code_ref` grava a fotografia no card.

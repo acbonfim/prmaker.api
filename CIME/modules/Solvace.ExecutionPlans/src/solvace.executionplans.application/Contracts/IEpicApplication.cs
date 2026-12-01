@@ -44,6 +44,13 @@ public interface IEpicApplication
     Task<int> CaptureMentionsAsync(string card, IReadOnlyCollection<long> numbers, ExecutionActor actor, CancellationToken ct);
     /// <summary>Markdown do épico para o contexto do Especialista de gestão (dados, cards, board preferido).</summary>
     Task<string> ContextMarkdownAsync(long number, CancellationToken ct);
+    /// <summary>
+    /// 0115: exclui o épico e tudo o que nasceu nele — cards ligados (só o vínculo), histórias, a conversa <c>E{n}</c> (mensagens,
+    /// arquivos, pontos, propostas, ações, leitores), os itens de trabalho <c>E{n}</c> (sub-tarefas, arquivos, entregas), os
+    /// relatados que apontam para eles e as fotografias de código. Recusa (<see cref="DomainException"/>) com item rodando ou
+    /// na fila; para a resposta do especialista em andamento. Os pedidos da fila ficam (histórico de uso e custo).
+    /// </summary>
+    Task<EpicDeleteResponse> DeleteAsync(long number, ExecutionActor actor, CancellationToken ct);
 }
 
 /// <summary>0099: épicos — mesmo banco/contexto do plano (schema <c>execution</c>).</summary>
@@ -58,6 +65,10 @@ public interface IEpicRepository
     Task<List<Epic>> ListByNumbersAsync(IReadOnlyCollection<long> numbers, CancellationToken ct);
     /// <summary>Épicos (com os cards, rastreados) com esses números — para a menção <c>#épico</c>.</summary>
     Task<List<Epic>> GetByNumbersAsync(IReadOnlyCollection<long> numbers, CancellationToken ct);
+    /// <summary>0115: itens de trabalho do épico em execução ou na fila (número e título) — impedem a exclusão.</summary>
+    Task<List<(long Number, string Title)>> GetBusyWorkItemsAsync(string key, CancellationToken ct);
+    /// <summary>0115: apaga, numa transação, o épico e tudo o que tem a chave dele (ver <see cref="IEpicApplication.DeleteAsync"/>).</summary>
+    Task<EpicDeleteResponse> PurgeAsync(Guid epicId, string key, CancellationToken ct);
     /// <summary>Ajustes 1: o JSON das tags de todos os épicos (só essa coluna).</summary>
     Task<List<string>> ListTagsJsonAsync(CancellationToken ct);
     /// <summary>Épicos (sem rastrear) em que o card está.</summary>

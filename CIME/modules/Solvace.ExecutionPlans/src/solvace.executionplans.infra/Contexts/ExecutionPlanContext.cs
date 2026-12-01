@@ -293,6 +293,8 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.Implemented).HasColumnType("text");
             entity.Property(e => e.ImplementedSha).HasMaxLength(64);
             entity.Property(e => e.CreatedBy).IsRequired().HasMaxLength(200);
+            // 0115: gravada pela conversa do caso (o /clear apaga). Sem default no modelo (false é o padrão do bool).
+            entity.Property(e => e.FromConversation).IsRequired();
             entity.OwnsMany(e => e.Annotations, a => a.ToJson());
 
             // PlanId nulo = fotografia do card sem plano (itens de trabalho avulsos): a FK segue, opcional.

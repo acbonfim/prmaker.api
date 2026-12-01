@@ -11,6 +11,50 @@ public class EpicRepository(ExecutionPlanContext context) : IEpicRepository
 {
     public void Add(Epic epic) => context.Epics.Add(epic);
 
+    public async Task<List<(long Number, string Title)>> GetBusyWorkItemsAsync(string key, CancellationToken ct) =>
+        (await context.WorkItems.AsNoTracking()
+            .Where(i => i.CardNumber == key && (i.Status == WorkItemStatus.Running || i.Status == WorkItemStatus.Queued
+                                                || i.Status == WorkItemStatus.Reverting))
+            .OrderBy(i => i.Number)
+            .Select(i => new { i.Number, i.Title })
+            .ToListAsync(ct))
+        .Select(i => (i.Number, i.Title)).ToList();
+
+    /// <summary>
+    /// 0115: tudo numa transação, direto no banco (as tabelas filhas têm FK em cascata: conteúdo dos arquivos, sub-tarefas,
+    /// logs, execuções, arquivos e entregas dos itens; cards e histórias do épico). Os pedidos da fila ficam.
+    /// </summary>
+    public async Task<EpicDeleteResponse> PurgeAsync(Guid epicId, string key, CancellationToken ct)
+    {
+        var strategy = context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await context.Database.BeginTransactionAsync(ct);
+            var result = new EpicDeleteResponse { Key = key };
+            var itemNumbers = await context.WorkItems.Where(i => i.CardNumber == key).Select(i => i.Number).ToListAsync(ct);
+
+            result.Messages = await context.CaseMessages.Where(m => m.CardNumber == key).ExecuteDeleteAsync(ct);
+            result.Files = await context.CaseFiles.Where(f => f.CardNumber == key).ExecuteDeleteAsync(ct);
+            await context.CasePoints.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
+            await context.CaseProposals.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
+            await context.CaseActions.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
+            await context.CaseReaders.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
+            await context.CaseChats.Where(x => x.CardNumber == key).ExecuteDeleteAsync(ct);
+
+            await context.WorkItemRelateds.Where(r => r.CardNumber == key || itemNumbers.Contains(r.RelatedItemNumber)).ExecuteDeleteAsync(ct);
+            await context.WorkItemDeliverables.Where(d => d.CardNumber == key).ExecuteDeleteAsync(ct);
+            result.WorkItems = await context.WorkItems.Where(i => i.CardNumber == key).ExecuteDeleteAsync(ct);
+            result.CodeRefs = await context.CodeRefs.Where(r => r.CardNumber == key).ExecuteDeleteAsync(ct);
+
+            result.Cards = await context.EpicCards.CountAsync(c => c.EpicId == epicId, ct);
+            result.Stories = await context.EpicStories.CountAsync(st => st.EpicId == epicId, ct);
+            await context.Epics.Where(e => e.Id == epicId).ExecuteDeleteAsync(ct);
+
+            await tx.CommitAsync(ct);
+            return result;
+        });
+    }
+
     public Task<Epic?> GetByNumberAsync(long number, CancellationToken ct) =>
         context.Epics.Include(e => e.Cards).FirstOrDefaultAsync(e => e.Number == number, ct);
 
