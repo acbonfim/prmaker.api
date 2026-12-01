@@ -42,11 +42,14 @@ public class GovernanceStandardsController(IGovernanceStandardsApplication stand
     }
 
     [HttpPost("check")]
-    public async Task<IActionResult> Check([FromBody] StandardCheckInput input, CancellationToken ct)
+    public async Task<IActionResult> Check([FromBody] StandardCheckInput input, [FromServices] GovernanceCardScope scope, CancellationToken ct)
     {
         if (input.Text is { Length: > MaxText }) return BadRequest(new { message = $"Texto maior que {MaxText / 1000} KB." });
         var caller = GovernanceCaller.From(HttpContext);
         var source = caller.Source is GovernanceSource.Executor or GovernanceSource.Specialist ? caller.Source : input.Source;
+        // O hook do terminal fora de um card tratado pelo PRMake (ex.: o desenvolvimento do próprio PRMake) não confere nem registra.
+        if (!await scope.InScopeAsync(source, input.Card, ct))
+            return Ok(new { decision = GovernanceDecisionKind.Allow, mode = (string?)null, wouldDecide = GovernanceDecisionKind.Allow, findings = Array.Empty<object>() });
         var r = await standards.CheckAsync(input with { Source = source }, caller.Actor, ct);
         return Ok(new { decision = r.Decision, mode = r.Mode, wouldDecide = r.WouldDecide, findings = r.Findings });
     }

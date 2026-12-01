@@ -148,6 +148,7 @@ builder.Services.AddSingleton<solvace.prform.Skills.SkillsCatalog>();
 builder.Services.AddSingleton<solvace.prform.Skills.ISkillOverlay, solvace.prform.Skills.SkillOverlayProvider>();
 builder.Services.AddSingleton<solvace.prform.Skills.SkillsService>();
 builder.Services.AddScoped<solvace.prform.Governance.SkillsGovernanceService>();
+builder.Services.AddScoped<solvace.prform.Governance.GovernanceCardScope>();
 builder.Services.AddScoped<solvace.prform.Governance.SmartActionsService>();
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.IPrmakeGovernanceContext, solvace.prform.Governance.PrmakeGovernanceContext>();
 // Base de conhecimento Solvace (0033): configuração do KC vem do plugin "Knowledge Center Configurations".

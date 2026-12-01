@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using solvace.governance.application;
 using solvace.governance.application.Contracts;
 using solvace.governance.domain;
+using solvace.governance.domain.Engine;
 using solvace.governance.domain.Entities;
 using solvace.prform.Governance;
 
@@ -17,7 +18,8 @@ namespace solvace.prform.Controllers;
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
 [Authorize]
-public class GovernanceController(IGovernanceApplication governance, IGovernanceEventSink sink) : ControllerBase
+public class GovernanceController(IGovernanceApplication governance, IGovernanceEventSink sink, GovernanceCardScope scope,
+    IGovernancePolicyProvider policy) : ControllerBase
 {
     private const int MaxHookEvents = 200;
     private const int MaxInputLength = 4_000;
@@ -27,6 +29,9 @@ public class GovernanceController(IGovernanceApplication governance, IGovernance
     public async Task<ActionResult<EvaluateResponse>> Evaluate([FromBody] EvaluateRequest request, CancellationToken ct)
     {
         var caller = Caller(request.Source);
+        // Fora dos cards tratados pelo PRMake (ex.: o desenvolvimento do próprio PRMake no terminal): não avalia nem registra.
+        if (!await scope.InScopeAsync(caller.Source, request.CardNumber, ct))
+            return Ok(EvaluateResponse.From(GovernanceDecision.Allow((await policy.GetAsync(ct)).Settings.Mode)));
         var trimmed = request with { Input = Cut(request.Input, MaxInputLength) };
         var engine = GovernanceApplication.ToEngineRequest(trimmed, caller.Source, caller.Actor);
         var decision = await governance.EvaluateAsync(engine, ct);
@@ -57,7 +62,7 @@ public class GovernanceController(IGovernanceApplication governance, IGovernance
 
     /// <summary>Lote de eventos dos hooks do Claude Code (terminal ou executor).</summary>
     [HttpPost("hooks/events")]
-    public IActionResult HookEvents([FromBody] List<HookEventRequest> events)
+    public async Task<IActionResult> HookEvents([FromBody] List<HookEventRequest> events, CancellationToken ct)
     {
         if (events is null || events.Count == 0) return NoContent();
         if (events.Count > MaxHookEvents) return BadRequest(new { message = $"No máximo {MaxHookEvents} eventos por lote." });
@@ -65,6 +70,8 @@ public class GovernanceController(IGovernanceApplication governance, IGovernance
         foreach (var e in events.Where(e => !string.IsNullOrWhiteSpace(e.Event)))
         {
             var caller = Caller(e.Source ?? GovernanceSource.Hook);
+            // Só a sessão de um card tratado pelo PRMake entra na trilha (o desenvolvimento do PRMake não conta).
+            if (!await scope.InScopeAsync(caller.Source, e.CardNumber, ct)) continue;
             var evt = e.Event.StartsWith("claude:") ? e.Event["claude:".Length..] : e.Event;
             var started = e.StartedAt is { } s && s <= now.AddMinutes(5) && s > now.AddDays(-7) ? s : now;
             sink.Enqueue(new GovernanceEventData
