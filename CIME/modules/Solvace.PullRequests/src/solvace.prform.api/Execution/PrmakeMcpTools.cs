@@ -171,7 +171,7 @@ public partial class PrmakeMcpTools(
         [Description("0113: chaves das etapas que precisam terminar antes desta (lista completa; [] = nenhuma)")] List<string>? dependsOn = null,
         CancellationToken ct = default) => Safe(async () =>
     {
-        var planId = await PlanIdAsync(card, phase, ct);
+        var planId = await StepPlanIdAsync(card, phase, key, ct);
         if (executor is not null || kind is not null || dependsOn is not null)
             await plans.ReshapeStepAsync(planId, key, executor, kind, dependsOn, await ActorAsync(ct), ct);
         // 0096: o especialista ajusta etapa que existe — chave errada criaria uma etapa nova sem querer.
@@ -543,7 +543,7 @@ public partial class PrmakeMcpTools(
         [Description("Resultado da etapa (markdown rico) — vai para a sub-tarefa espelho assim que a etapa conclui")] string? result = null,
         CancellationToken ct = default) => Safe(async () =>
     {
-        var planId = await PlanIdAsync(card, phase, ct);
+        var planId = await StepPlanIdAsync(card, phase, from, ct);
         var actor = await ActorAsync(ct);
         // 0052: módulo com engenharia reversa completa — a investigação só conclui consultando a base ou citando item/lacuna.
         if (await reverse.CheckGateAsync(card, from, string.Join("\n", new[] { message, result }.Where(t => !string.IsNullOrWhiteSpace(t))), ct) is { } gate)
@@ -879,6 +879,23 @@ public partial class PrmakeMcpTools(
         if (open.Count > 1 && await queue.ActivePlanIdAsync(card, ct) is { } active && open.Any(s => s.Id == active))
             return active;
         return (open.FirstOrDefault() ?? candidates[0]).Id;
+    }
+
+    /// <summary>
+    /// Card 79218: sem phase, a etapa vai para o plano que TEM essa chave. Antes, depois de criar a correção, o
+    /// <c>prmake_advance(from: "propor-solucoes")</c> caía na correção (o plano padrão) e criava lá uma etapa avulsa
+    /// "propor-solucoes". Chave que nenhum plano tem continua no plano padrão (a skill pode declarar etapa nova assim).
+    /// </summary>
+    private async Task<Guid> StepPlanIdAsync(string card, string? phase, string key, CancellationToken ct)
+    {
+        var planId = await PlanIdAsync(card, phase, ct);
+        if (!string.IsNullOrWhiteSpace(phase)) return planId;
+        var k = ExecutionStep.NormalizeKey(key);
+        if ((await plans.GetAsync(planId, ct)).Steps.Any(s => s.Key == k)) return planId;
+        foreach (var other in (await plans.GetByCardAsync(card.Trim(), ct)).Where(s => s.Id != planId && s.Status != ExecutionStatus.Cancelled))
+            if ((await plans.GetAsync(other.Id, ct)).Steps.Any(s => s.Key == k))
+                return other.Id;
+        return planId;
     }
 
     private async Task<ExecutionActor> ActorAsync(CancellationToken ct)

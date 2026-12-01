@@ -47,7 +47,8 @@ MANIFEST=".prmake-skill.json"
 HOOK_CMD='bash "$HOME/.claude/skills/.prmake/prmake-skills.sh" update --quiet'
 
 QUIET=0
-BLOCKED=()   # skills que o update nao atualizou por terem arquivo alterado a mao (avisadas no stdout do hook)
+BLOCKED=()   # skills que o update nao atualizou por terem arquivo alterado a mao (so com PRMAKE_SKILLS_KEEP_LOCAL=1)
+BACKED_UP=() # skills atualizadas por cima de mudancas locais (copia guardada em .prmake/local-backup)
 FORCE=0
 say()  { [[ $QUIET -eq 1 ]] || echo "$*"; }
 warn() { echo "AVISO: $*" >&2; }
@@ -140,24 +141,44 @@ catalog() {
 
 local_version() { [[ -f "$SKILLS_DIR/$1/$MANIFEST" ]] && jq -r '.version // empty' "$SKILLS_DIR/$1/$MANIFEST"; }
 
-# Arquivos da skill instalada que diferem do que foi instalado (edição à mão).
+# Hash do conteúdo sem CR: no Windows o mesmo arquivo com CRLF (git/editor) não conta como edição (card 79218).
+sha256_lf() { tr -d '\r' < "$1" > "$TMP/.lf" && sha256 "$TMP/.lf"; }
+
+# Arquivos da skill instalada que diferem do que foi instalado (edição à mão; só quebra de linha não conta).
 modified_files() {
   local dir="$SKILLS_DIR/$1" f rel expected
   [[ -f "$dir/$MANIFEST" ]] || return 0
   jq -r '.files | to_entries[] | "\(.key)\t\(.value)"' "$dir/$MANIFEST" | while IFS=$'\t' read -r rel expected; do
     f="$dir/$rel"
-    if [[ ! -f "$f" ]] || [[ "$(sha256 "$f")" != "$expected" ]]; then echo "$rel"; fi
+    if [[ ! -f "$f" ]]; then echo "$rel"
+    elif [[ "$(sha256 "$f")" != "$expected" && "$(sha256_lf "$f")" != "$expected" ]]; then echo "$rel"; fi
   done
+}
+
+# Card 79218: a skill é do PRMake — edição local não pode deixar a máquina numa versão velha (o tratamento travava no meio
+# do plano). Guarda a cópia dos arquivos mudados e atualiza. PRMAKE_SKILLS_KEEP_LOCAL=1 mantém o jeito antigo (não atualiza).
+backup_local() { # <nome> <arquivos mudados (um por linha)>
+  local name="$1" dest rel
+  dest="$TOOL_DIR/local-backup/$name-$(date -u +%Y%m%d-%H%M%S)"
+  while IFS= read -r rel; do
+    [[ -n "$rel" && -f "$SKILLS_DIR/$name/$rel" ]] || continue
+    mkdir -p "$dest/$(dirname "$rel")" && cp "$SKILLS_DIR/$name/$rel" "$dest/$rel"
+  done <<<"$2"
+  echo "$dest"
 }
 
 install_one() { # <nome> <versão> <modo: install|update>
   local name="$1" version="$2" mode="$3" dir="$SKILLS_DIR/$1" changed
   if [[ "$mode" == "update" && $FORCE -eq 0 ]]; then
     changed="$(modified_files "$name")"
-    if [[ -n "$changed" ]]; then
-      warn "$name tem arquivos alterados à mão ($(echo "$changed" | tr '\n' ' ')) — não atualizei. Use: prmake-skills.sh update --force $name"
-      BLOCKED+=("$name (arquivos alterados à mão: $(echo "$changed" | tr '\n' ' ' | sed 's/ $//'))")
+    if [[ -n "$changed" && "${PRMAKE_SKILLS_KEEP_LOCAL:-0}" == "1" ]]; then
+      warn "$name tem arquivos alterados à mão ($(echo "$changed" | tr '\n' ' ')) — não atualizei (PRMAKE_SKILLS_KEEP_LOCAL=1). Use: prmake-skills.sh update --force $name"
+      BLOCKED+=("$name")
       return 0
+    elif [[ -n "$changed" ]]; then
+      local kept; kept="$(backup_local "$name" "$changed")"
+      warn "$name tinha $(echo "$changed" | grep -c .) arquivo(s) mudado(s) nesta máquina — guardei a cópia em $kept e atualizei"
+      BACKED_UP+=("$name → $kept")
     fi
   fi
 
@@ -1178,8 +1199,12 @@ case "$cmd" in
       say "Skills do PRMake já estão na versão publicada."
     fi
     # O aviso vai no stdout (o stderr do hook SessionStart some): sem isso a skill fica velha sem ninguém saber.
+    if [[ ${#BACKED_UP[@]} -gt 0 ]]; then
+      echo "Mudancas locais nas skills foram guardadas antes de atualizar: ${BACKED_UP[*]}."
+    fi
     if [[ ${#BLOCKED[@]} -gt 0 ]]; then
-      echo "ATENCAO: skills do PRMake NAO atualizadas — ${BLOCKED[*]}. A versao instalada esta desatualizada: avise o usuario e, se ele concordar, rode: bash \"\$HOME/.claude/skills/.prmake/prmake-skills.sh\" update --force <skill>"
+      # Texto para a pessoa, em linguagem simples (card 79218: o aviso tecnico ia cru para a tela do plano).
+      echo "ATENCAO: a skill ${BLOCKED[*]} desta maquina esta desatualizada e nao foi atualizada (PRMAKE_SKILLS_KEEP_LOCAL=1). Se uma etapa depender disso, trave-a com este texto para a pessoa, sem detalhes tecnicos: \"A skill ${BLOCKED[*]} desta maquina esta desatualizada. Para atualizar, rode no terminal: bash ~/.claude/skills/.prmake/prmake-skills.sh update --force ${BLOCKED[*]} — e depois clique em Ja resolvi.\""
     fi
     ;;
 

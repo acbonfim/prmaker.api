@@ -141,6 +141,13 @@ Elas chegam "adiadas": carregue as que vai usar **uma vez, no inicio**, num unic
 plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o script: `bash $PLAN use <card> correction`.
 
 ## Regras que valem sempre
+- **O que a pessoa le e para a pessoa (card 79218).** Motivo de espera/bloqueio (`block`, `wait`, `step ... waiting`),
+  pergunta, resultado e situacao aparecem na tela de quem trata o card: linguagem simples, dizendo **o que aconteceu e
+  o que fazer**. Nunca: numero de feature ou de regra interna do PRMake (0075, 0087...), "a copia local", nome de script
+  ou funcao interna da skill, caminhos de arquivo da skill, jargao do Claude Code. Skill desatualizada ou comando que
+  falta na skill: trave com **"A skill <nome> desta maquina esta desatualizada. Para atualizar, rode no terminal: `bash
+  ~/.claude/skills/.prmake/prmake-skills.sh update --force <nome>` e depois clique em Ja resolvi."** **Nunca** edite
+  nem sugira editar arquivos de `~/.claude/skills` para contornar uma regra ou suprir um comando (a governanca barra).
 - **Plano de execucao obrigatorio**: tudo o que voce produz vai para o plano em pedacos; `control` entre etapas;
   nunca encerre a vez com algo pendente de fora sem o vigia (`watch` **em segundo plano**), exceto no modo executor.
   O PRMake escreve sozinho os marcos na Timeline — nao duplique.

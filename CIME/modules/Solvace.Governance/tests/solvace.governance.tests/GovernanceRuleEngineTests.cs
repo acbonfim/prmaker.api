@@ -109,6 +109,42 @@ public class GovernanceRuleEngineTests
         Assert.Equal(GovernanceDecisionKind.Allow, Enforce(r with { Path = "/Users/x/repos/a/Program.cs", Input = "Program.cs" }).Decision);
     }
 
+    [Theory]
+    [InlineData("sed -i 's/x/y/' ~/.claude/skills/analisar-bug/scripts/prmake-plan.sh")]
+    [InlineData("echo 'coderef() { :; }' >> \"$HOME/.claude/skills/analisar-bug/scripts/prmake-plan.sh\"")]
+    [InlineData("cat novo.sh | tee /c/Users/wagner/.claude/skills/analisar-bug/scripts/prmake-plan.sh")]
+    [InlineData("cp /tmp/prmake-plan.sh ~/.claude/skills/analisar-bug/scripts/prmake-plan.sh")]
+    [InlineData("perl -pi -e 's/a/b/' C:\\Users\\w\\.claude\\skills\\analisar-bug\\SKILL.md")]
+    public void Editing_installed_skills_is_blocked(string command)
+    {
+        // Card 79218: a "opção 2" era editar o script da skill na mão para ter o comando que faltava.
+        var d = Enforce(Bash(command));
+        Assert.Equal(GovernanceDecisionKind.Block, d.Decision);
+        Assert.Contains(d.Rules, h => h.Key == "protect-skills-shell");
+    }
+
+    [Theory]
+    [InlineData("bash ~/.claude/skills/analisar-bug/scripts/prmake-plan.sh contexto 79218")]
+    [InlineData("bash ~/.claude/skills/analisar-bug/scripts/sql-query.sh prod1 db 'select 1' > /tmp/out.txt")]
+    [InlineData("bash \"$HOME/.claude/skills/.prmake/prmake-skills.sh\" update --force analisar-bug")]
+    [InlineData("cat ~/.claude/skills/analisar-bug/SKILL.md")]
+    [InlineData("cp ~/.claude/skills/analisar-bug/references/analise-template.md ./analise.md")]
+    public void Using_and_updating_skills_is_allowed(string command) =>
+        Assert.Equal(GovernanceDecisionKind.Allow, Enforce(Bash(command)).Decision);
+
+    [Fact]
+    public void File_tools_cannot_edit_installed_skills()
+    {
+        var r = new GovernanceRequest
+        {
+            Source = GovernanceSource.Hook, Tool = "Edit", Path = "C:\\Users\\wagner\\.claude\\skills\\analisar-bug\\scripts\\prmake-plan.sh",
+            Input = "{}", Roles = ["user"]
+        };
+        Assert.Contains(Enforce(r).Rules, h => h.Key == "protect-skills");
+        Assert.Equal(GovernanceDecisionKind.Allow, Enforce(r with { Tool = "Read" }).Decision);
+        Assert.Equal(GovernanceDecisionKind.Allow, Enforce(r with { Path = "/Users/x/repos/prform.api/skills/analisar-bug/SKILL.md" }).Decision);
+    }
+
     [Fact]
     public void Http_actions_are_matched_by_glob_and_warn_wins_over_monitor()
     {
