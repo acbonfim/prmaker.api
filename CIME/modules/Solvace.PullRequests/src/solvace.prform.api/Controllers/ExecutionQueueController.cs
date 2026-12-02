@@ -168,6 +168,9 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
 
     /// <summary>0112: chave das orientações a mais do especialista pela conversa (card, épico ou PRMAKE).</summary>
     public static string SpecialistInstructionsKey(string card) =>
+        SpecialistInstructionsKeyOfCase(ChatKey.CaseOf(card));
+
+    private static string SpecialistInstructionsKeyOfCase(string card) =>
         PrmakeKey.Is(card) ? solvace.prform.Skills.SkillsConfigurationKeys.SpecialistPrmakeInstructions
         : EpicKey.IsEpic(card) ? solvace.prform.Skills.SkillsConfigurationKeys.SpecialistDeskInstructions
         : solvace.prform.Skills.SkillsConfigurationKeys.SpecialistCaseInstructions;

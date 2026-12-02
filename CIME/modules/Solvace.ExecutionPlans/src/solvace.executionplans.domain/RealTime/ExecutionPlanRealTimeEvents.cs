@@ -107,6 +107,10 @@ public static class ExecutionPlanRealTimeEvents
         public const string Point = "point";
         public const string Proposal = "proposal";
         public const string Action = "action";
+        /// <summary>0116: conversas do caso mudaram (nova, título, última interação, excluída) — no grupo do caso, com <c>key</c>.</summary>
+        public const string Threads = "threads";
+        /// <summary>0116: esta conversa a mais foi excluída — quem está nela volta para a lista.</summary>
+        public const string ThreadDeleted = "threadDeleted";
     }
 
     public static class Actions

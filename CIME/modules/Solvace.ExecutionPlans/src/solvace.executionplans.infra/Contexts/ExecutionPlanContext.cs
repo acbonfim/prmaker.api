@@ -32,6 +32,7 @@ public class ExecutionPlanContext : DbContext
     public DbSet<CaseProposal> CaseProposals { get; set; }
     public DbSet<CaseAction> CaseActions { get; set; }
     public DbSet<CaseReader> CaseReaders { get; set; }
+    public DbSet<CaseThread> CaseThreads { get; set; }
     // 0085: itens de trabalho do card.
     public DbSet<WorkItem> WorkItems { get; set; }
     public DbSet<WorkItemTask> WorkItemTasks { get; set; }
@@ -295,6 +296,7 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.CreatedBy).IsRequired().HasMaxLength(200);
             // 0115: gravada pela conversa do caso (o /clear apaga). Sem default no modelo (false é o padrão do bool).
             entity.Property(e => e.FromConversation).IsRequired();
+            entity.Property(e => e.ConversationKey).HasMaxLength(100);
             entity.OwnsMany(e => e.Annotations, a => a.ToJson());
 
             // PlanId nulo = fotografia do card sem plano (itens de trabalho avulsos): a FK segue, opcional.
@@ -475,6 +477,20 @@ public class ExecutionPlanContext : DbContext
 
             entity.HasIndex(e => new { e.CardNumber, e.Number }).IsUnique();
             entity.HasIndex(e => e.MessageId);
+        });
+
+        // 0116: conversas a mais com o especialista (épico/PRMAKE) — a principal não tem linha.
+        modelBuilder.Entity<CaseThread>(entity =>
+        {
+            entity.ToTable("CaseThreads");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.CaseKey).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(CaseThread.MaxTitleLength + 2);
+            entity.Property(e => e.TitleSource).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.CreatedByName).IsRequired().HasMaxLength(200);
+            entity.Ignore(e => e.Key);
+            entity.HasIndex(e => new { e.CaseKey, e.Number }).IsUnique();
         });
 
         modelBuilder.Entity<CaseFileContent>(entity =>

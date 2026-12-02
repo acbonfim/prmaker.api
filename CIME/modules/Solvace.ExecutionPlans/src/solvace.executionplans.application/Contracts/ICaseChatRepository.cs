@@ -59,6 +59,20 @@ public interface ICaseChatRepository
     void AddAction(CaseAction action);
 
     /// <summary>Salva. Número repetido (duas mensagens ao mesmo tempo) → <see cref="CaseNumberConflictException"/>.</summary>
+    // 0116: conversas a mais (épico/PRMAKE)
+    Task<List<CaseThread>> GetThreadsAsync(string caseKey, CancellationToken cancellationToken);
+    /// <summary>Conversa a mais, rastreada.</summary>
+    Task<CaseThread?> GetThreadAsync(string caseKey, int number, CancellationToken cancellationToken);
+    Task<int> GetMaxThreadNumberAsync(string caseKey, CancellationToken cancellationToken);
+    void AddThread(CaseThread thread);
+    /// <summary>Última mensagem (não apagada) de cada conversa: quando, quem e o começo do texto.</summary>
+    Task<Dictionary<string, CaseLastMessage>> GetLastMessagesAsync(IReadOnlyCollection<string> chatKeys, CancellationToken cancellationToken);
+    /// <summary>
+    /// Apaga de verdade (direto no banco) tudo da conversa <paramref name="chatKey"/>: mensagens, arquivos (com o conteúdo),
+    /// pontos, propostas, ações, leitores, estado e o registro da conversa a mais. Devolve quantas mensagens apagou.
+    /// </summary>
+    Task<int> DeleteConversationAsync(string chatKey, CancellationToken cancellationToken);
+
     Task SaveChangesAsync(CancellationToken cancellationToken);
     void ClearTracking();
 }
@@ -67,3 +81,6 @@ public record CaseParticipant(Guid? UserId, string Name, int Messages, DateTimeO
 
 /// <summary>Duas gravações pegaram o mesmo número por card ao mesmo tempo — basta tentar de novo.</summary>
 public class CaseNumberConflictException(Exception inner) : Exception("Número repetido na conversa do caso.", inner);
+
+/// <summary>0116: última mensagem de uma conversa (lista das conversas).</summary>
+public record CaseLastMessage(DateTimeOffset At, string AuthorKind, string AuthorName, string? Text);

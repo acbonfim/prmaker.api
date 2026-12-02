@@ -97,12 +97,13 @@ public partial class ExecutionPlanApplication
     /// Grava pelo card (<c>PUT ExecutionPlan/card/{card}/code-refs/{ref}</c>): card com plano = o mesmo de
     /// <see cref="SaveCodeRefAsync"/> no plano do card (<see cref="ExecutionCodeRef.PlanForCard"/>); sem plano (itens de
     /// trabalho avulsos) = fotografia do card, com <c>PlanId</c> nulo e o mesmo limite por card.
-    /// 0115 (<paramref name="fromConversation"/>): o especialista citou o trecho na conversa — fica sempre no card (fora do
-    /// plano: o <c>/clear</c> apaga sem mexer no plano) e, se for nova, marcada como da conversa.
+    /// 0115 (<paramref name="conversation"/>): o especialista citou o trecho na conversa — fica sempre no card (fora do
+    /// plano: o <c>/clear</c> apaga sem mexer no plano) e, se for nova, marcada como da conversa (0116: qual conversa).
     /// </summary>
     public async Task<ExecutionCodeRefResponse> SaveCardCodeRefAsync(string cardNumber, string reference, ExecutionCodeCapture capture,
-        ExecutionActor actor, CancellationToken cancellationToken, bool fromConversation = false)
+        ExecutionActor actor, CancellationToken cancellationToken, string? conversation = null)
     {
+        var fromConversation = !string.IsNullOrWhiteSpace(conversation);
         var card = NormalizeCodeRefCard(cardNumber);
         var key = ExecutionCodeRef.NormalizeRef(reference);
         if (!fromConversation
@@ -119,7 +120,7 @@ public partial class ExecutionPlanApplication
                 codeRef = new ExecutionCodeRef(null, card, key, actor.Name, now);
                 codeRef.Capture(capture, now);
                 if (fromConversation)
-                    codeRef.MarkConversation();
+                    codeRef.MarkConversation(conversation);
                 _repository.AddCodeRef(codeRef);
             }
             else
@@ -144,11 +145,13 @@ public partial class ExecutionPlanApplication
 
     /// <summary>
     /// 0115: apaga as fotografias do card — só as da conversa (<c>/clear</c>) ou todas (épico excluído). Avisa a tela.
+    /// 0116: <paramref name="conversation"/> = só as dessa conversa (a principal leva também as sem conversa, de antes da 0116).
     /// </summary>
-    public async Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken)
+    public async Task<int> DeleteCardCodeRefsAsync(string cardNumber, bool onlyConversation, CancellationToken cancellationToken,
+        string? conversation = null)
     {
         var card = NormalizeCodeRefCard(cardNumber);
-        var removed = await _repository.DeleteCardCodeRefsAsync(card, onlyConversation, cancellationToken);
+        var removed = await _repository.DeleteCardCodeRefsAsync(card, onlyConversation, conversation, cancellationToken);
         if (removed > 0)
         {
             try
@@ -247,13 +250,14 @@ public partial class ExecutionPlanApplication
     }
 
     /// <summary>Cabeças do card: uma por ref — a mais recente, se a mesma ref foi fotografada em mais de um plano.</summary>
+    /// <remarks>0116: pela chave de uma conversa a mais (<c>E123~2</c>), as do caso — as fotografias vivem no caso.</remarks>
     public async Task<List<ExecutionCodeRefHeadResponse>> GetCardCodeRefHeadsAsync(string cardNumber, CancellationToken cancellationToken) =>
-        LatestByRef(await _repository.GetCodeRefHeadsAsync(cardNumber.Trim(), null, cancellationToken)).ToList();
+        LatestByRef(await _repository.GetCodeRefHeadsAsync(ChatKey.CaseOf(cardNumber), null, cancellationToken)).ToList();
 
     public async Task<ExecutionCodeRefResponse> GetCardCodeRefAsync(string cardNumber, string reference, CancellationToken cancellationToken)
     {
         var key = ExecutionCodeRef.NormalizeRef(reference);
-        var head = LatestByRef(await _repository.GetCodeRefHeadsAsync(cardNumber.Trim(), null, cancellationToken))
+        var head = LatestByRef(await _repository.GetCodeRefHeadsAsync(ChatKey.CaseOf(cardNumber), null, cancellationToken))
                        .FirstOrDefault(h => h.Ref == key)
                    ?? throw new ExecutionPlanNotFoundException($"Ref '{key}' não encontrada no card.");
         var codeRef = await _repository.GetCodeRefAsync(head.Id, cancellationToken)

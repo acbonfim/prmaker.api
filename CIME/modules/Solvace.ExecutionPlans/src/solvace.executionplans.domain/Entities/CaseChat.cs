@@ -43,8 +43,16 @@ public class CaseChat
         var c = (card ?? string.Empty).Trim().TrimStart('#');
         if (c.Length is 0 or > 100)
             throw new DomainException("Card inválido.");
+        // 0116: conversa a mais do caso (E123~2, PRMAKE~3) — só épico e PRMAKE; a chave do caso normalizada.
+        if (c.Contains(ChatKey.Separator))
+        {
+            var caseKey = NormalizeCard(ChatKey.CaseOf(c));
+            if (!ChatKey.Supports(caseKey) || ChatKey.NumberOf(c) is not { } n)
+                throw new DomainException("Conversa inválida — conversas a mais só na Mesa de gestão (épico) e no Especialista do PRMake.");
+            return ChatKey.Of(caseKey, n);
+        }
         // 0112: a conversa do Especialista do PRMake é uma só, qualquer que seja a caixa.
-        return PrmakeKey.Is(c) ? PrmakeKey.Value : c;
+        return PrmakeKey.Is(c) ? PrmakeKey.Value : EpicKey.Normalize(c) ?? c;
     }
 
     /// <param name="requestedAt">Quando o pedido do executor foi criado: sessão de pedido anterior à limpeza não volta.</param>

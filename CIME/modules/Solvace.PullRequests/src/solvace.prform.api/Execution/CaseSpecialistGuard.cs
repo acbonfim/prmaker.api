@@ -7,6 +7,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using solvace.executionplans.application;
 using solvace.executionplans.application.Contracts;
+using solvace.executionplans.domain.Entities;
 
 namespace solvace.prform.Execution;
 
@@ -15,6 +16,8 @@ public static class CaseClaims
 {
     public const string Card = "caseCard";
     public const string Request = "caseRequest";
+    /// <summary>0116: a conversa do pedido (a principal = a chave do caso; a mais = <c>E123~2</c>).</summary>
+    public const string Chat = "caseChat";
     /// <summary>r5: quem pediu a resposta (posto pelo <see cref="CaseSpecialistMiddleware"/> a cada chamada).</summary>
     public const string RequestedById = "caseRequestedById";
     public const string RequestedByName = "caseRequestedBy";
@@ -22,6 +25,12 @@ public static class CaseClaims
     public const string OwnerExternalId = "caseOwnerExternalId";
 
     public static string? CardOf(ClaimsPrincipal user) => user.FindFirst(Card)?.Value;
+
+    /// <summary>
+    /// 0116: conversa do pedido (<c>E123~2</c>); sem a claim (tokens de antes ou a principal), a do caso. O <see cref="Card"/>
+    /// fica com a chave do caso — os escopos (épico, card) seguem iguais.
+    /// </summary>
+    public static string? ChatOf(ClaimsPrincipal user) => user.FindFirst(Chat)?.Value ?? CardOf(user);
 
     public static Guid? RequestOf(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirst(Request)?.Value, out var id) ? id : null;
@@ -48,7 +57,7 @@ public class CaseTokenIssuer(IConfiguration configuration)
     {
         JwtRegisteredClaimNames.Jti, JwtRegisteredClaimNames.Exp, JwtRegisteredClaimNames.Nbf, JwtRegisteredClaimNames.Iat,
         JwtRegisteredClaimNames.Aud, JwtRegisteredClaimNames.Iss, ExecutorClaims.WorkerId, ExecutorClaims.CredentialId,
-        CaseClaims.Card, CaseClaims.Request, CaseClaims.RequestedById, CaseClaims.RequestedByName, CaseClaims.OwnerExternalId
+        CaseClaims.Card, CaseClaims.Request, CaseClaims.RequestedById, CaseClaims.RequestedByName, CaseClaims.OwnerExternalId, CaseClaims.Chat
     };
 
     public string Issue(ClaimsPrincipal worker, Guid requestId, string cardNumber)
@@ -60,7 +69,10 @@ public class CaseTokenIssuer(IConfiguration configuration)
             .Where(c => !Skip.Contains(c.Type))
             .Select(c => new Claim(c.Type, c.Value))
             .ToList();
-        claims.Add(new Claim(CaseClaims.Card, cardNumber));
+        // 0116: o caso (escopos) e a conversa do pedido (onde o especialista responde).
+        claims.Add(new Claim(CaseClaims.Card, ChatKey.CaseOf(cardNumber)));
+        if (ChatKey.IsThread(cardNumber))
+            claims.Add(new Claim(CaseClaims.Chat, cardNumber));
         claims.Add(new Claim(CaseClaims.Request, requestId.ToString()));
         claims.Add(new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()));
         var key = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(secret));
@@ -164,11 +176,13 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
             return;
         }
         var card = CaseClaims.CardOf(context.User) ?? string.Empty;
+        // 0116: o pedido é da conversa (a principal ou uma a mais) — o especialista só escreve nela.
+        var chat = CaseClaims.ChatOf(context.User) ?? card;
 
         var requester = await cache.GetOrCreateAsync($"casetoken:{requestId}", entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = CacheFor;
-            return queue.GetActiveSpecialistRequesterAsync(requestId.Value, card, context.RequestAborted);
+            return queue.GetActiveSpecialistRequesterAsync(requestId.Value, chat, context.RequestAborted);
         });
         if (requester is null)
         {
@@ -197,9 +211,10 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
 
         if (CaseChatPath().Match(path) is { Success: true } m)
         {
-            if (!string.Equals(Uri.UnescapeDataString(m.Groups["card"].Value).TrimStart('#'), card, StringComparison.Ordinal))
+            if (!string.Equals(Uri.UnescapeDataString(m.Groups["card"].Value).TrimStart('#'), chat, StringComparison.Ordinal))
             {
-                await DenyAsync(context, StatusCodes.Status403Forbidden, "O especialista só conversa no card dele.");
+                await DenyAsync(context, StatusCodes.Status403Forbidden,
+                    chat == card ? "O especialista só conversa no card dele." : $"O especialista só conversa na conversa dele ({chat}).");
                 return;
             }
             await next(context);

@@ -29,6 +29,8 @@ public class CaseReplyRequest
     public List<int>? Files { get; set; }
     /// <summary>0107: escolha clicável (botões, escolha única, checklist ou lista suspensa).</summary>
     public CaseChoiceRequest? Choice { get; set; }
+    /// <summary>0116: título da conversa a mais (o especialista resume o assunto na 1ª resposta).</summary>
+    public string? Title { get; set; }
 }
 
 /// <summary>0107: o que o especialista oferece para a pessoa clicar.</summary>
@@ -90,4 +92,10 @@ public class CaseActionFinishRequest
 {
     public bool Ok { get; set; } = true;
     public string? Result { get; set; }
+}
+
+/// <summary>0116: título da conversa a mais (dado pela pessoa).</summary>
+public class CaseThreadTitleRequest
+{
+    public string? Title { get; set; }
 }

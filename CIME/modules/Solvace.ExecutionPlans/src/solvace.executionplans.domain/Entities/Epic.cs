@@ -473,7 +473,7 @@ public static class PrmakeKey
 public static class OwnerKey
 {
     /// <summary>É card do DevOps? (nem épico nem PRMAKE)</summary>
-    public static bool IsCard(string? key) => !EpicKey.IsEpic(key) && !PrmakeKey.Is(key);
+    public static bool IsCard(string? key) => !EpicKey.IsEpic(ChatKey.CaseOf(key)) && !PrmakeKey.Is(ChatKey.CaseOf(key));
 
     /// <summary>Chave normalizada do dono: épico (<c>E12</c>), <c>PRMAKE</c> ou o próprio texto.</summary>
     public static string Normalize(string key) => PrmakeKey.Is(key) ? PrmakeKey.Value : EpicKey.Normalize(key) ?? key;

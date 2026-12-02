@@ -440,7 +440,7 @@ public class ExecutionPlanController : ControllerBase
         [FromBody] SaveExecutionCodeRefRequest request, CancellationToken ct) =>
         Run<ExecutionCodeRefResponse>(async () =>
             Ok(await _application.SaveCardCodeRefAsync(cardNumber, reference, request.ToCapture(), await GetActorAsync(ct, executor: IsExecutorRequest()), ct,
-                fromConversation: solvace.prform.Execution.CaseClaims.SpecialistOf(User) is not null)));
+                solvace.prform.Execution.CaseClaims.SpecialistOf(User) is not null ? solvace.prform.Execution.CaseClaims.ChatOf(User) ?? cardNumber : null)));
 
     /// <summary>Ajusta pelo card (mesma regra do PUT): por quê, notas, proposta ou o diff feito, sem nova fotografia.</summary>
     [HttpPatch("card/{cardNumber}/code-refs/{reference}")]
