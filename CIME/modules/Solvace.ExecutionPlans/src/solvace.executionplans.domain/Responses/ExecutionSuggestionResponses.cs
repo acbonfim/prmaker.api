@@ -6,7 +6,7 @@ namespace solvace.executionplans.domain.Responses;
 public class ExecutionSuggestionResponse
 {
     public Guid Id { get; set; }
-    public Guid PlanId { get; set; }
+    public Guid? PlanId { get; set; }
     public string Kind { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string? Text { get; set; }

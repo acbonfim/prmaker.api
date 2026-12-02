@@ -121,8 +121,14 @@ tela do PRMake): substitua `{cardNumber}`, `{title}` (título do card), `{reproS
 `{description}` (`desc.txt`), `{rootCause}` (`rca.txt`) e `{context}` e siga-o, mantendo o formato abaixo.
 `{context}` = markdown com as seções `## Situação do card` (número, título, tipo, estado e área de
 `card.json`, e `Evidência de solução: SIM (...)` citando o que existe entre PR/descrição/RCA/commits),
-`## Problema relatado` (`description.txt`), `## Descrição do PR` (`desc.txt`), `## Root cause` (`rca.txt`)
-e `## Alterações de código` (`diff.txt`). Vazio: use as regras desta seção.
+`## Problema relatado` (`description.txt`), `## Descrição do PR` (`desc.txt`), `## Root cause` (`rca.txt`),
+`## Alterações de código` (`diff.txt`) e `## Tratamento do card` (0117: a saída de
+`bash ~/.claude/skills/analisar-bug/scripts/prmake-plan.sh handling <card>` — TODOS os itens de trabalho do card, chamados,
+PRs e a situação atual; sem ela, siga sem a seção). Vazio: use as regras desta seção.
+
+> **0117 — o card é maior que esta branch.** Antes do passo 3, leia o tratamento do card (`prmake-plan.sh handling <card>`):
+> se outros itens fizeram parte da solução (ex.: paliativo no banco por chamado além da correção de código), a descrição, o
+> RCA (Applied Solution e Modified files/.../Altered data) e o resumo contam **tudo**, não só o diff desta branch.
 
 **Nunca invente**: use só o que está nos arquivos do passo 2 e no texto gerado no passo 3. Se não houver
 evidência de solução (sem diff/descrição/RCA), não diga que o problema foi corrigido.

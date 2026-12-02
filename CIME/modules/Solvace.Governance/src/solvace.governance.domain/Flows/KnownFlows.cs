@@ -223,6 +223,35 @@ public static class KnownFlows
             Detours = [ExtraCheck],
             Closing = "Classificação duplicated.",
         },
+        new()
+        {
+            Key = "bug-tratamento-pelos-itens", Type = FlowType.Bug, Title = "Bug tratado pelos itens, sem a análise do botão",
+            When = "A pessoa já trouxe a análise pronta ou quer um caminho atípico (ex.: paliativo no banco por chamado + correção " +
+                   "pontual de código) — o card segue por itens de trabalho, sem plano (0117, card 79155).",
+            Signals = ["análise feita fora", "paliativo + correção", "prmake_handling_start"],
+            Stages =
+            [
+                S("comecar-tratamento", "Começar o tratamento (contexto de quem já analisou)", "task", A,
+                    "prmake_handling_start com o que a pessoa já sabe — ou o 1º item de tratamento, que já começa sozinho. O botão " +
+                    "\"Analisar bug\" some; estimativa inicial e publicar a situação viram sugestões."),
+                S("itens-da-solucao", "Itens da solução (dados, código, configuração, chamado, PR)", "task", C,
+                    "Cada item concluído; a situação do card sai dos itens (chamado, PR, o que espera a pessoa) e cada item " +
+                    "concluído sugere lançar horas."),
+                S("fechamento-tratamento", "Fechamento do tratamento", "task", C,
+                    "Ferramenta fechamento-tratamento (sugerida quando os itens terminam): texto do PRMake e RCA de TODOS os itens, " +
+                    "root cause, classificação + Bug Type, resumo PT/EN e Remaining zerado."),
+                S("estado-final", "Estado final do card", "task", U,
+                    "Ready for QA depois da validação em QA, ou Test in Production com autorização — o fechamento não move o card."),
+            ],
+            Detours =
+            [
+                D("A pessoa pede a análise do padrão no meio do caminho",
+                    "prmake_analysis_start: a análise parte dos itens já feitos (não refaz) e o card passa a seguir o plano."),
+                D("Um item da solução falhou ou foi recusado", "Tentar de novo, pular ou refazer a sub-tarefa no próprio item; o fechamento espera."),
+                ExtraCheck,
+            ],
+            Closing = "Pelo item fechamento-tratamento; o estado final segue a regra do fluxo (Ready for QA / Test in Production).",
+        },
 
         // ───────────────────────────────────────────────────────────── US
         new()

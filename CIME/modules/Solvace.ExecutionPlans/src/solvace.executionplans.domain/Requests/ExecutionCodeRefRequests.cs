@@ -75,3 +75,9 @@ public class PatchExecutionCodeRefRequest
 
     public ExecutionCodeRefPatch ToPatch() => new(Change, Title, Why, Proposal, Annotations, Implemented, ImplementedSha);
 }
+
+/// <summary>0117: começar o tratamento sem plano — o que a pessoa já sabe (análise feita fora, o caminho escolhido).</summary>
+public class StartCardHandlingRequest
+{
+    public string? Note { get; set; }
+}

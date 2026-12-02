@@ -87,6 +87,7 @@ builder.Services.AddScoped<solvace.prform.Execution.CodeCitationGate>();  // 007
 builder.Services.AddScoped<solvace.prform.Execution.EvidenceGate>();  // 0076: evidências do card abertas na análise
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.IExecutionCardEvidenceSource, solvace.prform.Execution.ExecutionCardEvidenceSource>();
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.IExecutionCardDevOps, solvace.prform.Execution.ExecutionCardDevOps>();  // 0075: Dev Test in QA, situação
+builder.Services.AddScoped<solvace.executionplans.application.Contracts.ICardHandlingClosing, solvace.prform.Execution.CardHandlingClosing>();  // 0117: fechamento do card tratado pelos itens
 builder.Services.AddMemoryCache();
 // 0070: respostas comprimidas (documentos da engenharia reversa chegam a 1 MB de markdown; o export, a 8 MB).
 builder.Services.AddResponseCompression(o =>

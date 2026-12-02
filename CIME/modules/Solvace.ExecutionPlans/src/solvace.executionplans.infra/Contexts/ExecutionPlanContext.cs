@@ -23,6 +23,8 @@ public class ExecutionPlanContext : DbContext
     public DbSet<ExecutionUserSettings> UserSettings { get; set; }
     public DbSet<ExecutionCodeRef> CodeRefs { get; set; }
     public DbSet<ExecutionSuggestion> Suggestions { get; set; }
+    // 0117: card em tratamento sem plano (só itens de trabalho).
+    public DbSet<CardHandling> CardHandlings { get; set; }
     // 0080: Especialista do caso.
     public DbSet<CaseChat> CaseChats { get; set; }
     public DbSet<CaseMessage> CaseMessages { get; set; }
@@ -325,8 +327,22 @@ public class ExecutionPlanContext : DbContext
             entity.OwnsMany(e => e.Actions, a => a.ToJson());
             entity.Ignore(e => e.IsOpen);
 
-            entity.HasOne<ExecutionPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
+            // 0117: PlanId nulo = card em tratamento sem plano (só itens de trabalho).
+            entity.HasOne<ExecutionPlan>().WithMany().HasForeignKey(e => e.PlanId).IsRequired(false).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.CardNumber, e.DedupKey }).IsUnique();
+        });
+
+        // 0117: tratamento do card sem plano (quem começou, publicar a situação, comentário da situação).
+        modelBuilder.Entity<CardHandling>(entity =>
+        {
+            entity.ToTable("CardHandlings");
+            entity.HasKey(e => e.CardNumber);
+            entity.Property(e => e.CardNumber).HasMaxLength(100);
+            entity.Property(e => e.StartedBy).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Origin).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Note).HasMaxLength(CardHandling.MaxNoteLength);
+            entity.Property(e => e.SituationPostedText).HasMaxLength(CardHandling.MaxPostedTextLength);
+            entity.Property(e => e.SituationPostedBy).HasMaxLength(200);
         });
 
         // 0039: fila de execução, executores e configurações do usuário.

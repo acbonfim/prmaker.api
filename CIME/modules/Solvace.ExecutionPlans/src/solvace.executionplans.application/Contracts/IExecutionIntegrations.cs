@@ -61,10 +61,18 @@ public interface IExecutionCardDevOps
     Task<(bool Ok, string Message)> LogHoursAsync(string cardNumber, decimal hours, CancellationToken cancellationToken);
     /// <summary>0078: o que o assistente sugere (Skills Configurations).</summary>
     Task<ExecutionAssistantSettings> GetAssistantSettingsAsync(CancellationToken cancellationToken);
+    /// <summary>0117: o que falta para fechar o card no DevOps (root cause, classificações, Bug Type, Remaining); null = não deu para ler.</summary>
+    Task<CardClosingPendencies?> GetClosingPendenciesAsync(string cardNumber, CancellationToken cancellationToken);
 }
 
 /// <summary>0078: horas do card no DevOps.</summary>
 public record CardEffort(decimal? OriginalEstimate, decimal? CompletedWork, decimal? RemainingWork);
+
+/// <summary>0117: tipo e estado do card e as pendências do fechamento (vazio = nada falta).</summary>
+public record CardClosingPendencies(string? Type, string? State, IReadOnlyList<string> Missing)
+{
+    public bool IsBug => string.Equals(Type, "Bug", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// 0078: assistente do card — ligado, etapas que sugerem lançar horas (<c>corrigir-*</c> = prefixo), horas por etapa e a
@@ -115,4 +123,13 @@ public interface IExecutionCardEvidenceSource
 public interface IExecutionTimelineWriter
 {
     Task WriteAsync(string cardNumber, string markdown, Guid? userId, string actorName, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// 0117: monta (ferramenta <c>fechamento-tratamento</c>) e, se pedido, executa o fechamento do card tratado pelos itens — com a
+/// integração e na máquina de quem pediu. Ok = item criado; Message = o que dizer na sugestão.
+/// </summary>
+public interface ICardHandlingClosing
+{
+    Task<(bool Ok, string Message, long? Number)> CreateAsync(string cardNumber, bool execute, ExecutionActor actor, CancellationToken cancellationToken);
 }

@@ -35,6 +35,7 @@
 #                                                        foi feito, o que se espera e de quem, riscos, como retomar — vai no
 #                                                        resumo "Situacao atual" do card e no handover (vazio limpa)
 #   situation   <card>                                   0075: a situacao atual do card (o que esta sendo aguardado), em markdown
+#   handling    <card>                                   0117: o tratamento do card inteiro (planos, TODOS os itens, situacao, fechamento) em markdown
 #   coderef     <card> <ref> --implemented <sha> --file <caminho> --dir <worktree>
 #                                                        0075 (correcao): grava o diff REAL do commit na ref
 #   upload      <card> <arquivo> [kind] [key] [descricao] envia um arquivo (kind: script|analysis|data|image|attachment)
@@ -849,6 +850,14 @@ case "$CMD" in
     jq -r '"OK handoff — situacao: \(.icon) \(.title)\(if .next then " · proximo: \(.next)" else "" end)"' "$TMP/resp"
     ;;
 
+  handling)
+    # 0117: o tratamento do card inteiro (planos, TODOS os itens, situacao, pendencias do fechamento) — contexto dos textos.
+    api GET "/card/$CARD/handling"
+    [[ "$CODE" =~ ^2 ]] || die "HTTP $CODE em handling: $(resp_error)"
+    mkdir -p "$CARD_DIR/analises"
+    jq -r '.markdown' "$TMP/resp" | tee "$CARD_DIR/analises/tratamento.md"
+    ;;
+
   situation)
     api GET "/card/$CARD/situation"
     [[ "$CODE" =~ ^2 ]] || die "HTTP $CODE em situation: $(resp_error)"
@@ -1301,7 +1310,9 @@ case "$CMD" in
     ;;
 
   save-pr-text)
-    require_plan; DESC_FILE="${1:?arquivo da descricao}"; RCA_FILE="${2:-}"; KEY="${3:-}"
+    # 0117: card tratado so pelos itens (sem plano) tambem grava o texto no card; os arquivos ficam no item (result/arquivos).
+    HAS_PLAN=""; [[ -n "$(plan_id)" ]] && { require_plan; HAS_PLAN=1; }
+    DESC_FILE="${1:?arquivo da descricao}"; RCA_FILE="${2:-}"; KEY="${3:-}"
     [[ -s "$DESC_FILE" ]] || die "descricao vazia: $DESC_FILE"
     USER_ID="$(printf '%s' "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | sed -n 's/.*"ExternalId":"\([^"]*\)".*/\1/p')"
     [[ -n "$USER_ID" ]] || die "nao consegui extrair o ExternalId do token"
@@ -1313,6 +1324,10 @@ case "$CMD" in
       -H "x-api-key: $TOKEN" -H 'content-type: application/json' --data-binary "@$TMP/reg.json" 2>/dev/null)"
     [[ "$CODE" =~ ^2 ]] || die "HTTP $CODE ao salvar a descricao no card: $(resp_error)"
     echo "OK descricao$( [[ -n "$RCA" ]] && echo ' e root cause') salvos no card $CARD (aparecem no 'Abrir PR' do PRMake)"
+    if [[ -z "$HAS_PLAN" ]]; then
+      echo "(card sem plano: anexe desc/RCA no item com prmake_work_item_file e cite no resultado da sub-tarefa)"
+      exit 0
+    fi
     # Guarda tambem no plano (aba Analises), com o repositorio no nome (pr/<repo>/desc.md -> pr-descricao-<repo>.md).
     SUFFIX="$(basename "$(cd "$(dirname "$DESC_FILE")" && pwd)")"; [[ "$SUFFIX" == "pr" || "$SUFFIX" == "." ]] && SUFFIX="$CARD"
     mkdir -p "$CARD_DIR/analises"

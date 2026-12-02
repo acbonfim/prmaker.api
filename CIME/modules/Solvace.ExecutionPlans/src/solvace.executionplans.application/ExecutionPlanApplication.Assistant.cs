@@ -13,10 +13,14 @@ namespace solvace.executionplans.application;
 /// </summary>
 public partial class ExecutionPlanApplication
 {
-    public async Task<List<ExecutionSuggestionResponse>> GetSuggestionsAsync(string cardNumber, CancellationToken cancellationToken) =>
-        (await _repository.GetSuggestionsAsync(cardNumber.Trim(), cancellationToken))
+    public async Task<List<ExecutionSuggestionResponse>> GetSuggestionsAsync(string cardNumber, CancellationToken cancellationToken)
+    {
+        // 0117: card tratado só pelos itens (sem plano) também tem o assistente.
+        await CheckHandlingAsync(cardNumber.Trim(), cancellationToken);
+        return (await _repository.GetSuggestionsAsync(cardNumber.Trim(), cancellationToken))
             .OrderBy(s => s.IsOpen ? 0 : 1).ThenByDescending(s => s.CreatedAt)
             .Select(ExecutionSuggestionResponse.From).ToList();
+    }
 
     public async Task<ExecutionSuggestionResponse> ActOnSuggestionAsync(Guid suggestionId, string action, ExecutionActor actor, CancellationToken cancellationToken)
     {
@@ -60,8 +64,9 @@ public partial class ExecutionPlanApplication
     public async Task<CardSituationResponse> SetCardSituationAutoPostAsync(string cardNumber, bool? autoPost, ExecutionActor actor, CancellationToken cancellationToken)
     {
         var card = cardNumber.Trim();
-        var planId = await _repository.GetCurrentPlanIdAsync(card, cancellationToken)
-                     ?? throw new ExecutionPlanNotFoundException("O card não tem plano.");
+        // 0117: card tratado pelos itens (sem plano) guarda a escolha no registro do tratamento.
+        if (await _repository.GetCurrentPlanIdAsync(card, cancellationToken) is not { } planId)
+            return await SetItemsSituationAutoPostAsync(card, autoPost, actor, cancellationToken);
         var plan = await MutateAsync(planId, p => p.SetSituationAutoPost(autoPost, DateTimeOffset.UtcNow), cancellationToken, actor);
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Situation, null, cancellationToken);
         if (autoPost == true)
@@ -106,6 +111,8 @@ public partial class ExecutionPlanApplication
             case ExecutionSuggestionKind.LogHours:
                 var hours = decimal.Parse(action.TrimEnd('h'), CultureInfo.InvariantCulture);
                 return await _devOps.LogHoursAsync(s.CardNumber, hours, cancellationToken);
+            case ExecutionSuggestionKind.Closing:
+                return await RunClosingSuggestionAsync(s, action, actor, cancellationToken);
             case ExecutionSuggestionKind.SituationAutoPost:
                 if (action == "always" && actor.UserId is { } userId)
                     await _repository.SetSituationAutoPostAsync(userId, true, cancellationToken);
@@ -129,27 +136,7 @@ public partial class ExecutionPlanApplication
         {
             var settings = await _devOps.GetAssistantSettingsAsync(cancellationToken);
             if (!settings.Enabled) return;
-            var now = DateTimeOffset.UtcNow;
-            var added = false;
-
-            var effort = await _devOps.GetEffortAsync(plan.CardNumber, cancellationToken);
-            if (effort is { OriginalEstimate: null or 0m })
-                added |= await AddSuggestionAsync(new ExecutionSuggestion(plan.Id, plan.CardNumber, ExecutionSuggestionKind.InitialEstimate, "initial-estimate",
-                    "Registrar a estimativa inicial?",
-                    "O card ainda não tem estimativa no DevOps. Registro a estimativa inicial configurada (Original Estimate e Remaining Work)" +
-                    $" — a média do time é {Hours(settings.AverageHours)} por card.",
-                    [new() { Key = "apply", Label = "Registrar estimativa", Primary = true }, new() { Key = "skip", Label = "Agora não" }], now), cancellationToken);
-
-            var own = plan.CreatedByUserId is { } owner ? await _repository.GetSituationAutoPostAsync(owner, cancellationToken) : null;
-            if (own is null)
-                added |= await AddSuggestionAsync(new ExecutionSuggestion(plan.Id, plan.CardNumber, ExecutionSuggestionKind.SituationAutoPost, "situation-auto-post",
-                    "Publicar os resumos de espera na discussion?",
-                    "Quando o card ficar esperando algo — chamado, replicar no ambiente, aprovação do PR, validação em QA — posso publicar " +
-                    "um resumo na discussion do DevOps e mantê-lo atualizado (sempre o mesmo comentário).",
-                    [new() { Key = "card", Label = "Sim, neste card", Primary = true }, new() { Key = "always", Label = "Sim, sempre" },
-                     new() { Key = "no", Label = "Não, eu publico" }], now), cancellationToken);
-
-            if (added)
+            if (await AddStartSuggestionsAsync(plan.Id, plan.CardNumber, plan.CreatedByUserId, settings, cancellationToken))
                 await NotifySuggestionAsync(plan, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -173,23 +160,8 @@ public partial class ExecutionPlanApplication
             var step = done.LastOrDefault(s => settings.SuggestsHoursFor(s.Key));
             if (step is null || await _repository.SuggestionExistsAsync(plan.CardNumber, $"log-hours:{step.Key}", cancellationToken)) return;
 
-            var effort = await _devOps.GetEffortAsync(plan.CardNumber, cancellationToken);
-            var h = settings.HoursPerStep;
-            var text = $"*{step.Title}* concluída.";
-            if (effort is not null)
-            {
-                var completed = effort.CompletedWork ?? 0m;
-                var remaining = effort.RemainingWork ?? 0m;
-                text += $" Hoje o card tem {Hours(completed)} em Completed e {Hours(remaining)} em Remaining; lançando {Hours(h)} fica " +
-                        $"{Hours(completed + h)} e {Hours(Math.Max(0m, remaining - h))}.";
-                if (completed + h > settings.AverageHours)
-                    text += $" Passa da média do time ({Hours(settings.AverageHours)} por card) — vale conferir se a complexidade justifica.";
-            }
-            if (await AddSuggestionAsync(new ExecutionSuggestion(plan.Id, plan.CardNumber, ExecutionSuggestionKind.LogHours, $"log-hours:{step.Key}",
-                    $"Lançar {Hours(h)} em Completed — {step.Title}", text,
-                    [new() { Key = $"{h.ToString(CultureInfo.InvariantCulture)}h", Label = $"Lançar {Hours(h)}", Primary = true },
-                     new() { Key = $"{(h * 2).ToString(CultureInfo.InvariantCulture)}h", Label = $"Lançar {Hours(h * 2)}" },
-                     new() { Key = "skip", Label = "Agora não" }], DateTimeOffset.UtcNow), cancellationToken))
+            if (await AddSuggestionAsync(LogHoursSuggestion(plan.Id, plan.CardNumber, $"log-hours:{step.Key}", step.Title, settings,
+                    await _devOps.GetEffortAsync(plan.CardNumber, cancellationToken)), cancellationToken))
                 await NotifySuggestionAsync(plan, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -222,7 +194,7 @@ public partial class ExecutionPlanApplication
     private Task NotifySuggestionAsync(ExecutionPlan plan, CancellationToken cancellationToken) =>
         NotifySuggestionAsync(plan.CardNumber, plan.Id, cancellationToken);
 
-    private async Task NotifySuggestionAsync(string card, Guid planId, CancellationToken cancellationToken)
+    private async Task NotifySuggestionAsync(string card, Guid? planId, CancellationToken cancellationToken)
     {
         try
         {

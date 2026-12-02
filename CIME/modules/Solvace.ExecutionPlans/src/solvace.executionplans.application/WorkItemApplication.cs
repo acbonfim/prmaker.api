@@ -1414,12 +1414,18 @@ public partial class WorkItemApplication : IWorkItemApplication
     private Task NotifyAsync(WorkItem item, string action, long? taskNumber, CancellationToken ct) =>
         NotifyAsync(item.CardNumber, item.Number, item.Status, action, taskNumber, ct);
 
-    private async Task NotifyAsync(string cardNumber, long number, string status, string action, long? taskNumber, CancellationToken ct) =>
+    private async Task NotifyAsync(string cardNumber, long number, string status, string action, long? taskNumber, CancellationToken ct)
+    {
         await TryAsync(() => _realTime.NotifyGroupAsync(
             ExecutionPlanRealTimeEvents.Group(cardNumber),
             ExecutionPlanRealTimeEvents.EventWorkItemsUpdated,
             new { cardNumber, number, taskNumber, action, status },
             ct));
+        // 0117: card tratado pelos itens (sem plano) — sugestões (horas, fechamento) e situação automática acompanham.
+        if (action is not (ExecutionPlanRealTimeEvents.WorkItemActions.Activity or ExecutionPlanRealTimeEvents.WorkItemActions.Related
+                or ExecutionPlanRealTimeEvents.WorkItemActions.Request))
+            await TryAsync(() => PlanApp.OnWorkItemChangedAsync(cardNumber, number, action, ct));
+    }
 
     /// <summary>Tempo real e timeline são best-effort: nunca quebram a operação.</summary>
     private static async Task TryAsync(Func<Task> action)

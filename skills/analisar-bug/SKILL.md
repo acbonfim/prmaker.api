@@ -297,6 +297,10 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   itens separados com `prmake_work_item_create(..., planPhase: "correction")`, **depois** de conferir em
   `prmake_work_items` que nao existe item com o mesmo objetivo. Nomes de branch/titulo so do `branches`/`prmake_rules`
   (`BranchSuffixByTarget`: release-version → `-rv`). Detalhes: `$REF correcao 7`.
+- **Card ja tratado pelos itens (0117, card 79155)**: se o card ja tem itens de tratamento fora de plano (paliativo,
+  correcao pontual, chamado — `bash $PLAN handling <card>`), a analise **parte deles**: nao refaz o que ja foi feito, cita
+  os itens (`#n`) na causa e nas solucoes e o fechamento conta tudo (itens + correcao). RCA/resumo do fechamento sempre do
+  `handling` (todos os itens), nunca so do diff da branch.
 - **Item da analise (ajustes 0085)**: ao criar o plano de analise o servidor ja cria o item "Analise inicial do bug
   #<card>" (sub-tarefas = etapas, sincronizadas sozinhas) — **nao crie outro item manualmente** para a analise; ao fim,
   o plano de correcao gera os itens da entrega.

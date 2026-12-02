@@ -282,10 +282,13 @@ public class ExecutionPlanRepository : IExecutionPlanRepository
         if (plan is null || plan.SituationCommentId is not null)
             return plan?.SituationCommentId;
         return await _context.Plans.AsNoTracking()
-            .Where(p => p.CardNumber == plan.CardNumber && p.SituationCommentId != null)
-            .OrderByDescending(p => p.SituationPostedAt)
-            .Select(p => p.SituationCommentId)
-            .FirstOrDefaultAsync(cancellationToken);
+                   .Where(p => p.CardNumber == plan.CardNumber && p.SituationCommentId != null)
+                   .OrderByDescending(p => p.SituationPostedAt)
+                   .Select(p => p.SituationCommentId)
+                   .FirstOrDefaultAsync(cancellationToken)
+               // 0117: card tratado pelos itens antes do plano — o plano continua no mesmo comentário.
+               ?? await _context.CardHandlings.AsNoTracking().Where(h => h.CardNumber == plan.CardNumber)
+                   .Select(h => h.SituationCommentId).FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task SetSituationPostedAsync(Guid planId, int commentId, string markdown, string by, DateTimeOffset at, CancellationToken cancellationToken) =>
@@ -326,6 +329,11 @@ public class ExecutionPlanRepository : IExecutionPlanRepository
         _context.Artifacts.Include(a => a.Content).FirstOrDefaultAsync(a => a.PlanId == planId && a.Id == artifactId, cancellationToken);
 
     // Assistente do card (0078)
+
+    public Task<CardHandling?> FindCardHandlingAsync(string cardNumber, CancellationToken cancellationToken) =>
+        _context.CardHandlings.FirstOrDefaultAsync(h => h.CardNumber == cardNumber, cancellationToken);
+
+    public void AddCardHandling(CardHandling handling) => _context.CardHandlings.Add(handling);
 
     public void AddSuggestion(ExecutionSuggestion suggestion) => _context.Suggestions.Add(suggestion);
 

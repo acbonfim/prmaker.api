@@ -25,7 +25,8 @@ public partial class ExecutionPlanApplication
     {
         var card = cardNumber.Trim();
         var planId = await _repository.GetSituationPlanIdAsync(card, cancellationToken);
-        var situation = planId is { } id ? await BuildSituationAsync(id, true, cancellationToken) : CardSituation.Build(null, [], [], [], _ => false, card);
+        // 0117: sem plano, a situação sai dos itens de tratamento do card.
+        var situation = planId is { } id ? await BuildSituationAsync(id, true, cancellationToken) : await BuildItemsSituationAsync(card, cancellationToken);
         if (withDevOps && _devOps is not null)
         {
             try
@@ -62,8 +63,8 @@ public partial class ExecutionPlanApplication
         if (_devOps is null)
             throw new DomainException("Integração com o DevOps indisponível.");
         var card = cardNumber.Trim();
-        var planId = await _repository.GetSituationPlanIdAsync(card, cancellationToken)
-                     ?? throw new ExecutionPlanNotFoundException("O card não tem plano.");
+        if (await _repository.GetSituationPlanIdAsync(card, cancellationToken) is not { } planId)
+            return await PublishItemsSituationAsync(card, html, markdown, actor, cancellationToken);
         var situation = await GetSituationAsync(card, true, cancellationToken);
         // 0078: texto editado pela pessoa vale como está (o PRMake só converte para o HTML da discussion).
         var text = string.IsNullOrWhiteSpace(markdown) ? situation.Markdown : markdown.Trim();

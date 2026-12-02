@@ -12,7 +12,8 @@ public class ExecutionSuggestion
     public const int MaxResultLength = 500;
 
     public Guid Id { get; private set; }
-    public Guid PlanId { get; private set; }
+    /// <summary>0117: null = card em tratamento sem plano (só itens de trabalho).</summary>
+    public Guid? PlanId { get; private set; }
     public string CardNumber { get; private set; } = string.Empty;
     /// <summary><see cref="ExecutionSuggestionKind"/>.</summary>
     public string Kind { get; private set; } = string.Empty;
@@ -32,7 +33,7 @@ public class ExecutionSuggestion
 
     protected ExecutionSuggestion() { }
 
-    public ExecutionSuggestion(Guid planId, string cardNumber, string kind, string dedupKey, string title, string? text,
+    public ExecutionSuggestion(Guid? planId, string cardNumber, string kind, string dedupKey, string title, string? text,
         IEnumerable<ExecutionSuggestionAction> actions, DateTimeOffset now)
     {
         Id = Guid.NewGuid();
@@ -102,4 +103,6 @@ public static class ExecutionSuggestionKind
     public const string LogHours = "log-hours";
     /// <summary>Publicar sozinho os resumos de espera (chamado, replicar no ambiente, PR, QA) na discussion.</summary>
     public const string SituationAutoPost = "situation-auto-post";
+    /// <summary>0117: card tratado pelos itens, tudo feito e o fechamento pendente no DevOps — montar e executar o fechamento.</summary>
+    public const string Closing = "closing";
 }

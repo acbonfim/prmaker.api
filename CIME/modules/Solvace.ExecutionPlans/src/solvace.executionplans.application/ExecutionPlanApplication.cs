@@ -29,12 +29,16 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
     private readonly IExecutionCardEvidenceSource? _evidence;
     /// <summary>0085: itens de trabalho (o plano de correção gera o item; as etapas sincronizam as sub-tarefas).</summary>
     private readonly IWorkItemApplication? _workItems;
+    /// <summary>0117: fechamento do card tratado pelos itens (sugestão "Fechar o card pelo PRMake?").</summary>
+    private readonly ICardHandlingClosing? _closing;
 
     public ExecutionPlanApplication(IExecutionPlanRepository repository, IRealTimeNotifier realTimeNotifier,
         IExecutionPullRequestSource pullRequests, IExecutionTimelineWriter timeline, IExecutionCardRegistrar? cards = null,
         IExecutionResumeTrigger? resumeTrigger = null, IExecutionCardDevOps? devOps = null, IExecutionCardEvidenceSource? evidence = null,
-        IWorkItemApplication? workItems = null, ILessonSignalSink? signals = null, IPullRequestReviewHandler? reviews = null)
+        IWorkItemApplication? workItems = null, ILessonSignalSink? signals = null, IPullRequestReviewHandler? reviews = null,
+        ICardHandlingClosing? closing = null)
     {
+        _closing = closing;
         _signals = signals;
         _reviews = reviews;
         _workItems = workItems;
