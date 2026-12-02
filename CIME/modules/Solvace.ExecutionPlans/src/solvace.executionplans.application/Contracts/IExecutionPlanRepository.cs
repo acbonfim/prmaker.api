@@ -116,6 +116,11 @@ public interface IExecutionPlanRepository
     Task<ExecutionSuggestion?> FindSuggestionAsync(Guid id, CancellationToken cancellationToken);
     Task<List<ExecutionSuggestion>> GetSuggestionsAsync(string cardNumber, CancellationToken cancellationToken);
 
+    // Tratamento do card sem plano (0117)
+    /// <summary>Registro do tratamento sem plano do card, rastreado (null = nunca começou).</summary>
+    Task<CardHandling?> FindCardHandlingAsync(string cardNumber, CancellationToken cancellationToken);
+    void AddCardHandling(CardHandling handling);
+
     // Fotografias do código citado (0075)
     /// <summary>Ref do plano, rastreada (upsert).</summary>
     Task<ExecutionCodeRef?> FindCodeRefAsync(Guid planId, string reference, CancellationToken cancellationToken);

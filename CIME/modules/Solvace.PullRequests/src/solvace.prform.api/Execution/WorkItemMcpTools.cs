@@ -997,6 +997,37 @@ public class WorkItemMcpTools(
         }, ct);
     });
 
+    [McpServerTool(Name = "prmake_handling", ReadOnly = true)]
+    [Description("0117: o TRATAMENTO do card inteiro em markdown — planos (se houver), TODOS os itens de trabalho (descricao, sub-tarefas com " +
+                 "resultado, chamados, PRs), a situacao atual e o que falta para fechar no DevOps (root cause, classificacao, Bug Type, Remaining). " +
+                 "E a fonte dos textos do fechamento (texto do PRMake/RCA, resumo PT/EN, root cause): use-a sempre que gerar esses textos, com ou " +
+                 "sem plano — o card pode ter sido tratado so por itens (analise feita fora, fluxo atipico).")]
+    public Task<string> Handling(string card, CancellationToken ct = default) => Safe(async () =>
+    {
+        var h = await plans.GetHandlingAsync(RequireCard(card), true, ct);
+        return h.Markdown;
+    });
+
+    [McpServerTool(Name = "prmake_handling_start")]
+    [Description("0117: comeca o tratamento do card SEM a analise do botao — a pessoa ja trouxe a analise pronta ou quer um fluxo atipico " +
+                 "(ex.: paliativo no banco + correcao pontual de codigo). Registra quem comecou e o contexto (note), e o PRMake passa a " +
+                 "acompanhar como faria com o plano: estimativa inicial, publicar os resumos de espera, horas a cada item concluido, situacao " +
+                 "a partir dos itens e, com os itens feitos, a sugestao de fechar o card (ferramenta fechamento-tratamento). O primeiro item " +
+                 "de tratamento (fix, data, ticket, PR, ajuste...) ja comeca sozinho — chame esta para registrar o contexto antes dos itens. " +
+                 "Recusa se o card ja tem plano.")]
+    public Task<string> HandlingStart(string card,
+        [Description("O que a pessoa ja sabe e o caminho escolhido (ex.: 'analise feita fora: causa X; paliativo no banco + correcao no repo Y')")] string? note = null,
+        CancellationToken ct = default) => Safe(async () =>
+    {
+        var c = RequireCard(card);
+        return await specialist.RunAsync(c, "Comecar o tratamento do card sem a analise do botao", note, async () =>
+        {
+            var h = await plans.StartHandlingAsync(c, note, await ActorAsync(ct), ct);
+            return (Serialize(new { h.CardNumber, h.Started, h.StartedBy, h.HandlingItems, h.HasPlan }),
+                "tratamento comecado: sugestoes, situacao e fechamento acompanham os itens do card");
+        }, ct);
+    });
+
     [McpServerTool(Name = "prmake_analysis_items")]
     [Description("Cria os itens de trabalho a partir da analise ja respondida que terminou sem plano de implementacao/correcao (ex.: a " +
                  "pessoa respondeu 'so a analise por enquanto'): o mesmo botao 'Criar itens da analise' da Bancada — o Claude do tratamento " +

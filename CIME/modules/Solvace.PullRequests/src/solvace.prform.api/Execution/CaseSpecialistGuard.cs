@@ -144,7 +144,9 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
         // 0112: ajustes das skills, ações e ferramentas pela Governança (só admin; o Especialista do PRMake grava a pedido).
         "prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save",
         // 0113: fluxos conhecidos (só admin) e o fluxo que o plano do caso segue.
-        "prmake_gov_flow_save", "prmake_gov_flow_reset", "prmake_plan_flow"
+        "prmake_gov_flow_save", "prmake_gov_flow_reset", "prmake_plan_flow",
+        // 0117: tratamento do card sem a análise do botão (registra e passa a acompanhar como o plano).
+        "prmake_handling_start"
     };
 
     /// <summary>

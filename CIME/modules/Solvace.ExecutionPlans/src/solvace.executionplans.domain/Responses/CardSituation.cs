@@ -295,6 +295,85 @@ public static class CardSituation
     }
 
     /// <summary>
+    /// 0117 (card 79155): situação do card tratado só pelos itens de trabalho (sem plano) — os mesmos tipos do plano, lidos
+    /// das sub-tarefas dos itens de tratamento: chamado aberto, chamado por abrir, PR esperando o merge e o que espera a
+    /// pessoa. Feito = itens concluídos.
+    /// </summary>
+    public static CardSituationResponse BuildFromItems(string cardNumber, IReadOnlyList<WorkItemResponse> items, string delivery = "correção")
+    {
+        var r = new CardSituationResponse { CardNumber = cardNumber, Delivery = delivery };
+        var handling = items.Where(i => CardHandlingRules.IsHandlingItem(i.Type, i.Status, i.PlanId)).OrderBy(i => i.Number).ToList();
+        if (handling.Count == 0)
+            return Finish(r);
+
+        r.Done = handling.Where(i => CardHandlingRules.IsDone(i.Status)).Select(i => $"#{i.Number} {i.Title}").ToList();
+        var open = handling.Where(i => !CardHandlingRules.IsDone(i.Status))
+            .SelectMany(i => i.Tasks.OrderBy(t => t.Order).Select(t => (Item: i, Task: t)))
+            .Where(x => x.Task.Status is WorkTaskStatus.Pending or WorkTaskStatus.Running or WorkTaskStatus.Waiting)
+            .ToList();
+        var waits = new List<(string Kind, DateTimeOffset? Since, string Title, string? Note)>();
+
+        foreach (var (item, task) in open.Where(x => x.Task.Kind == WorkTaskKind.Ticket))
+        {
+            if (task.Links.FirstOrDefault(l => l.Kind == ExecutionLinkKind.Ticket) is { } ticket && ticket.Status == ExecutionLinkStatus.Open)
+                r.Tickets.Add(new CardSituationTicket
+                {
+                    Url = ticket.Url, Title = ticket.Title ?? "chamado", Status = ticket.Status,
+                    StepTitle = $"#{task.Number} {task.Title}", OpenedAt = task.StartedAt ?? item.UpdatedAt, OpenedBy = item.CreatedByName,
+                });
+            else if (task.Executor == ExecutionExecutor.User && task.Status == WorkTaskStatus.Waiting)
+                waits.Add((CardSituationKind.TicketToOpen, task.StartedAt ?? item.UpdatedAt, $"#{task.Number} {task.Title}", null));
+        }
+        if (r.Tickets.Count > 0)
+            waits.Insert(0, (CardSituationKind.Ticket, r.Tickets.Min(t => (DateTimeOffset?)t.OpenedAt), r.Tickets[0].StepTitle!, null));
+
+        foreach (var (item, task) in open.Where(x => x.Task.Kind == WorkTaskKind.PullRequest && x.Task.Status == WorkTaskStatus.Waiting))
+        {
+            var pr = item.Links.LastOrDefault(l => l.Kind == WorkItemLinkKind.PullRequest);
+            r.PullRequests.Add(new CardSituationPullRequest
+            {
+                Url = pr?.Url ?? string.Empty, Title = pr?.Title ?? task.Title, Status = ExecutionLinkStatus.Open,
+                Repository = task.Params.GetValueOrDefault("repository"), TargetBranch = task.Params.GetValueOrDefault("target"),
+                OpenedAt = task.StartedAt ?? item.UpdatedAt,
+            });
+            waits.Add((CardSituationKind.PullRequestReview, task.StartedAt ?? item.UpdatedAt, $"#{task.Number} {task.Title}", null));
+        }
+
+        var user = open.Where(x => x.Task.Status == WorkTaskStatus.Waiting && x.Task.Kind is not (WorkTaskKind.Ticket or WorkTaskKind.PullRequest)
+                                   && (x.Task.Executor == ExecutionExecutor.User || x.Task.WaitingOn is "user" or "answer")).ToList();
+        foreach (var (_, task) in user)
+        {
+            var note = task.Result is { } reason && PublicVoice.IsClean(reason) ? FirstLine(reason) : null;
+            r.UserSteps.Add(task.Result is { } why ? $"#{task.Number} {task.Title}: {FirstLine(why)}" : $"#{task.Number} {task.Title}");
+            r.UserStepsPublic.Add(note is null ? task.Title : $"{task.Title}: {note}");
+        }
+        if (user.Count > 0)
+            waits.Add((CardSituationKind.User, user.Min(x => x.Task.StartedAt ?? x.Item.UpdatedAt), $"#{user[0].Task.Number} {user[0].Task.Title}",
+                user[0].Task.Result is { } n && PublicVoice.IsClean(n) ? FirstLine(n) : null));
+
+        if (waits.Count > 0)
+        {
+            var main = waits[0];
+            r.Kind = main.Kind;
+            r.Since = main.Since;
+            r.StepTitle = main.Title;
+            r.StepNote = main.Note;
+            r.AlsoWaiting = waits.Skip(1).Select(w => CardSituationKind.Title(w.Kind)).Distinct().Where(t => t != CardSituationKind.Title(main.Kind)).ToList();
+            r.Next = r.Kind switch
+            {
+                CardSituationKind.Ticket => $"Quando o chamado for atendido, a {r.Delivery} segue.",
+                CardSituationKind.TicketToOpen => $"Abro o chamado; a {r.Delivery} segue quando ele for atendido.",
+                CardSituationKind.PullRequestReview => $"Com a revisão e o merge do PR, a {r.Delivery} segue.",
+                CardSituationKind.User => $"Assim que isso estiver resolvido, sigo com a {r.Delivery}.",
+                _ => null,
+            };
+        }
+        else if (handling.All(i => CardHandlingRules.IsDone(i.Status)))
+            r.Next = "Fechamento do card: texto do PRMake, root cause, classificação, resumo PT/EN e horas.";
+        return Finish(r);
+    }
+
+    /// <summary>
     /// Card 79047: rodadas de PRs — uma rodada nova começa com PR aberto depois de outro já mesclado. Com duas ou mais,
     /// o histórico conta a entrega publicada, os ajustes pedidos depois (etapas "pedido-*" que não são de PR) e os PRs novos.
     /// </summary>

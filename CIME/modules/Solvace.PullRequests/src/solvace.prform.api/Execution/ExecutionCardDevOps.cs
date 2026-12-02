@@ -110,6 +110,28 @@ public class ExecutionCardDevOps(
         }
     }
 
+    public async Task<CardClosingPendencies?> GetClosingPendenciesAsync(string cardNumber, CancellationToken cancellationToken)
+    {
+        if (!OwnerKey.IsCard(cardNumber)) return null;
+        try
+        {
+            var card = await azure.GetCardFullAsync(cardNumber.Trim(), cancellationToken);
+            if (card is null || card.Error is not null) return null;
+            string? Field(string name) => card.Fields.TryGetValue(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            var a = card.Alerts;
+            var missing = new List<string>();
+            if (a.MissingRootCause) missing.Add("root cause");
+            if (a.MissingResolutionType || a.MissingGeneralClassification || a.MissingClassification) missing.Add("classificação");
+            if (a.MissingBugType) missing.Add("Bug Type");
+            if (a.RemainingNotZero) missing.Add("Remaining zerado");
+            return new CardClosingPendencies(Field("System.WorkItemType"), Field("System.State"), missing);
+        }
+        catch (Exception e) when (e is PersonalIntegrationRequiredException or InvalidOperationException or HttpRequestException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     private async Task<(bool Ok, string Message)> RunAsync(string cardNumber, Func<IDevOpsActionsService, Task<solvace.azure.domain.Models.DevOpsActionResponse>> action,
         CancellationToken cancellationToken)
     {

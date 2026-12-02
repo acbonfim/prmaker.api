@@ -324,6 +324,60 @@ namespace solvace.executionplans.infra.Migrations
                     b.ToTable("BaseQuestions", "execution");
                 });
 
+            modelBuilder.Entity("solvace.executionplans.domain.Entities.CardHandling", b =>
+                {
+                    b.Property<string>("CardNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool?>("SituationAutoPost")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("SituationCommentId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("SituationPostedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SituationPostedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SituationPostedText")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StartedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("StartedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SuggestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("CardNumber");
+
+                    b.ToTable("CardHandlings", "execution");
+                });
+
             modelBuilder.Entity("solvace.executionplans.domain.Entities.CaseAction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2014,7 +2068,7 @@ namespace solvace.executionplans.infra.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
-                    b.Property<Guid>("PlanId")
+                    b.Property<Guid?>("PlanId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("ResolvedAt")
@@ -3263,8 +3317,7 @@ namespace solvace.executionplans.infra.Migrations
                     b.HasOne("solvace.executionplans.domain.Entities.ExecutionPlan", null)
                         .WithMany()
                         .HasForeignKey("PlanId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.OwnsMany("solvace.executionplans.domain.Entities.ExecutionSuggestionAction", "Actions", b1 =>
                         {

@@ -352,6 +352,19 @@ public class ExecutionPlanController : ControllerBase
     public Task<ActionResult<CardEvidenceResponse>> SkipEvidence([FromRoute] Guid id, [FromBody] SkipExecutionEvidenceRequest request, CancellationToken ct) =>
         Run<CardEvidenceResponse>(async () => Ok(await _application.SkipEvidenceAsync(id, request.Reason ?? string.Empty, await GetActorAsync(ct, executor: IsExecutorRequest()), ct)));
 
+    // ── 0117: tratamento do card sem depender da análise do botão ──────────────────────────────────
+
+    /// <summary>Contexto do tratamento: planos, TODOS os itens de trabalho, situação e o que falta para fechar (markdown incluso).</summary>
+    [HttpGet("card/{cardNumber}/handling")]
+    public Task<ActionResult<CardHandlingResponse>> GetHandling([FromRoute] string cardNumber, [FromQuery] bool devops = true, CancellationToken ct = default) =>
+        Run<CardHandlingResponse>(async () => Ok(await _application.GetHandlingAsync(cardNumber, devops, ct)));
+
+    /// <summary>Começa o tratamento sem plano (análise feita fora, fluxo atípico): sugestões, situação e fechamento como no plano.</summary>
+    [HttpPost("card/{cardNumber}/handling/start")]
+    public Task<ActionResult<CardHandlingResponse>> StartHandling([FromRoute] string cardNumber, [FromBody] StartCardHandlingRequest? request, CancellationToken ct) =>
+        Run<CardHandlingResponse>(async () =>
+            Ok(await _application.StartHandlingAsync(cardNumber, request?.Note, await GetActorAsync(ct, executor: IsExecutorRequest()), ct)));
+
     // ── 0075: situação atual do card ───────────────────────────────────────────────────────────────
 
     /// <summary>O que o card está aguardando (chamado, aprovação/merge, QA, resposta, você), com os fatos e o contexto da passagem.</summary>
