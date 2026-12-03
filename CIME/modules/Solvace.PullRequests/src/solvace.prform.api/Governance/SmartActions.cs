@@ -246,6 +246,14 @@ public static class SmartActionsCatalog
                 Tool("reproduzir-bug-no-ambiente", "Ferramenta: reproduzir o bug no ambiente")
             ]),
 
+        new("sentry", "fluxos", "Sentry (módulos revamp)", "Investigar o erro no Sentry e conferir depois do deploy (só leitura, token de cada pessoa).",
+            [RunsExecutor, RunsSkill],
+            [
+                TaskKind("sentry", "Sub-tarefa: Sentry (investigar / conferir depois do deploy)"),
+                Tool("investigar-no-sentry", "Ferramenta: investigar o erro no Sentry"),
+                Tool("conferir-no-sentry", "Ferramenta: conferir o erro no Sentry depois do deploy")
+            ]),
+
         // ── Servidor ──────────────────────────────────────────────────────────────────────────────
         new("promotion-parse", "servidor", "Leitura do pedido de promoção", "A IA lê a mensagem de promoção e monta a lista de PRs.",
             [RunsServer],

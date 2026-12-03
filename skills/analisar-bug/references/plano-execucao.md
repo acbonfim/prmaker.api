@@ -64,7 +64,8 @@ bash $PLAN status <card> completed "" "$CARD_DIR/analises/analise-inicial.md"   
   surgir. Keys: minusculas, numeros, `-`/`_`, estaveis (nunca renomeie uma key).
 Etapas padrao da analise (o `start` cria se voce nao passar outras; vem do PRMake — `AnalysisDefaultSteps` do Skills
 Configurations, 0063): `identificar-card`, `coletar-dados`, `consultar-base` (Base Solvace antes do codigo; a trava da
-engenharia reversa vale aqui), `investigar-codigo` (confirmar no codigo), `consultar-ambiente` (cancele com motivo so se o caso nao depender de dados; se depender, nao
+engenharia reversa vale aqui), `consultar-sentry` (0118: modulo revamp com erro relatado — a issue do Sentry diz onde, desde
+quando e quais clientes; senao cancele com o motivo — `ref.sh consultas 3d`), `investigar-codigo` (confirmar no codigo), `consultar-ambiente` (cancele com motivo so se o caso nao depender de dados; se depender, nao
 fecha sem o banco — `ref.sh consultas 3c`), `causa-raiz`,
 `montar-analise`, `publicar`, `propor-solucoes`.
 

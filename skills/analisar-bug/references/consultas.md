@@ -165,8 +165,11 @@ relevante para explicar o bug (sem PII desnecessaria).
 
 Os modulos revamp mandam os erros para o Sentry: as APIs e lambdas .NET e os apps Angular (`lib-shared-core`, com replay).
 O legado quase nao usa. O PRMake le o Sentry **com o token pessoal de quem pediu** e **so le**, nunca grava la.
-Sem integracao, a ferramenta avisa: registre "Sentry nao consultado (sem integracao)" na `consultar-ambiente` e siga.
+Sem integracao, a ferramenta avisa: conclua a `consultar-sentry` com "Sentry nao consultado (sem integracao)" e siga.
 Nunca peca o token no chat.
+
+**Etapa propria:** `consultar-sentry` (sub-tarefa `sentry`), logo depois de `consultar-base` e antes de
+`investigar-codigo` — o stacktrace aponta onde olhar. Sem caso para o Sentry: `step ... cancelled "Nao necessario: <motivo>"`.
 
 **Quando consultar.** O modulo do card e revamp (decidido no passo 3a) **e** o relato e de erro: excecao, 500, "erro ao
 salvar/carregar", tela em branco ou que trava, mensagem tecnica no print. Nao consulte quando:
@@ -174,7 +177,7 @@ salvar/carregar", tela em branco ou que trava, mensagem tecnica no print. Nao co
 - o modulo e legado;
 - o card e uma pergunta ou pedido de melhoria.
 
-**Como consultar (etapa `consultar-ambiente`, com teto):**
+**Como consultar (etapa `consultar-sentry`, com teto):**
 1. Antes, faca um `prmake_log` (kind `progress`): "Sentry: <modulo>, <ambiente>, <periodo>, procurando <termo>".
 2. Busque com `prmake_sentry_issues(card, module=<repo ou chave da Base, ex. revamp-bos>, environment=<ambiente do
    card: dev|qa|sandboxefeso|sandboxrt|edge|demo|prod>, from=<dia do relato -1>, to=<dia do relato +1>, query=<termo
@@ -191,16 +194,30 @@ salvar/carregar", tela em branco ou que trava, mensagem tecnica no print. Nao co
    - 1a/ultima vez.
 5. Para saber se afeta outros clientes/ambientes ou se continua depois do deploy, use `prmake_sentry_events(card, issue,
    query=..., environment=...)`.
+   **Logs antes do erro**: o Sentry guarda, em cada evento, os logs do `ILogger` e as chamadas HTTP que vieram antes (breadcrumbs).
+   Para o caminho que levou ao erro, `prmake_sentry_issue(card, issue, eventId=<Evento da tabela de eventos>, breadcrumbs=60)`
+   — de preferencia um evento do cliente do card.
 6. Veio vazio → registre "Sentry sem ocorrencias no periodo (<projetos>, <ambiente>, <periodo>)". **Nao amplie a janela nem
    repita com variacoes do termo.** Ausencia no Sentry nao prova que o erro nao existe: pode ser 4xx tratado, erro
    de dados ou do legado.
 
 **O que citar na analise:**
-- Na etapa `consultar-ambiente`, uma tabela **Issue | O que diz | Ambiente | Eventos/usuarios | 1a/ultima vez**.
+- Na etapa `consultar-sentry`, uma tabela **Issue | O que diz | Ambiente | Eventos/usuarios | 1a/ultima vez**.
 - Na causa raiz, o frame do nosso codigo. **Confirme no codigo** com a fotografia `coderef` antes de citar a linha: o
   frame do Sentry e da release que rodou, nao da master.
-- Grave o link da issue no card: `prmake_link(card, key="consultar-ambiente", url=<link>, title="Sentry <shortId>",
+- Grave o link da issue no card: `prmake_link(card, key="consultar-sentry", url=<link>, title="Sentry <shortId>",
   kind="other")`.
 - Diga "desde quando" (1a vez, primeira release) e "quantos/quais clientes" (tags `url`/host). Isso ajuda a
   classificar o bug (regressao de release? so um cliente?).
 - Sem PII: o PRMake ja mascara e-mail/token. Nao copie corpo de requisicao nem dados do cliente para a Timeline.
+
+**Conferir depois do deploy (sub-tarefa `sentry`, `mode=verify`; etapa `conferir-sentry` da correcao).** Vale para modulo
+revamp cuja analise citou uma issue do Sentry, principalmente bug de producao. Fica depois de `mapear-deploy-aws`.
+1. Veja no retrato da AWS (`prmake_aws_status(card)`) quando o deploy chegou ao ambiente e qual release subiu.
+2. Liste os eventos daquele ambiente desde o deploy: `prmake_sentry_events(card, issue, environment=<ambiente>, from=<deploy>)`.
+3. Conclua pelo que achou:
+   - **sem eventos novos** → "Sem eventos desde <data> na release <x> (olhado ate <agora>)". Se houve pouco uso desde o deploy,
+     diga isso; a falta de eventos nao prova sozinha a correcao;
+   - **com eventos da release nova** → falhe a etapa com o evento (data, cliente, frame). E o desvio "O erro continua no Sentry
+     depois do deploy": etapa pedida antes do fechamento, sem fechar o card como resolvido.
+4. **Nunca trava o plano.** Deploy que ainda nao chegou ao ambiente → `wait` com o motivo, ou agende (`prmake_work_schedule`).

@@ -27,8 +27,9 @@ public class SentryController(SentryService sentry) : ControllerBase
         Text(() => sentry.IssuesAsync(new SentryIssueQuery(module, project, environment, query, Date(from), Date(to), sort, limit), ct));
 
     [HttpGet("issues/{issue}")]
-    public Task<IActionResult> Issue(string issue, [FromQuery] string? environment, CancellationToken ct) =>
-        Text(() => sentry.IssueAsync(issue, environment, ct));
+    public Task<IActionResult> Issue(string issue, [FromQuery] string? environment, [FromQuery] string? eventId, [FromQuery] int? breadcrumbs,
+        CancellationToken ct) =>
+        Text(() => sentry.IssueAsync(issue, environment, ct, eventId, breadcrumbs));
 
     [HttpGet("issues/{issue}/events")]
     public Task<IActionResult> Events(string issue, [FromQuery] string? query, [FromQuery] string? environment, [FromQuery] string? from,

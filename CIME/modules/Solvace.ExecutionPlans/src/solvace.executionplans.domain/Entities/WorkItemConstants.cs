@@ -187,6 +187,12 @@ public static class WorkTaskKind
     public static string EvidenceCommentFileName(string card, long itemNumber) => $"comentario-evidencias-{card}-item-{itemNumber}.md";
     /// <summary>0100: mapear o deploy na AWS (esteiras por ambiente e se o código do card já está em cada um) — somente leitura, coletado pela CLI da AWS da máquina.</summary>
     public const string AwsDeployMap = "aws-deploy-map";
+    /// <summary>
+    /// 0118: Sentry dos módulos revamp (somente leitura, token pessoal de quem executa) — <c>mode=investigate</c>: onde e desde
+    /// quando o erro acontece, quais clientes/ambientes e os logs antes do erro; <c>mode=verify</c>: depois do deploy, se a
+    /// issue parou de receber eventos na release nova.
+    /// </summary>
+    public const string Sentry = "sentry";
     /// <summary>0106: levar os commits novos da branch do card aos PRs dos destinos (aberto se atualiza; mesclado ganha PR novo da mesma branch).</summary>
     public const string PrUpdate = "pr-update";
     /// <summary>0106: responder cada comentário do review no PR e pedir nova revisão.</summary>
@@ -202,7 +208,7 @@ public static class WorkTaskKind
     public static readonly IReadOnlySet<string> Known = new HashSet<string>
         { Branch, CherryPick, Code, PullRequest, DevOpsState, SqlScript, Validation, Comment, Manual, Ticket, Notify,
           DevOpsAction, PrText, SqlQuery, PrReview, CardBrief, Research, Decision, Task, EnvValidation, EnvReproduction, EvidenceComment,
-          AwsDeployMap, PrUpdate, ReviewReply };
+          AwsDeployMap, PrUpdate, ReviewReply, Sentry };
 
     /// <summary>
     /// Tipo da sub-tarefa que espelha uma etapa do plano: o <c>taskKind</c> que a skill informou; sem ele, pelo tipo da
@@ -245,6 +251,7 @@ public static class WorkTaskKind
                 or "investigar-codigo" or "causa-raiz" or "desenhar-solucao" or "montar-analise" or "impacto-na-base":
                 return Research;
             case "consultar-ambiente": return SqlQuery;
+            case "consultar-sentry" or "investigar-sentry" or "conferir-sentry": return Sentry;
             case "publicar": return Notify;
             case "propor-solucoes": return Decision;
             case "preparar-fechamento" or "fechar-card": return DevOpsAction;
@@ -263,6 +270,7 @@ public static class WorkTaskKind
     {
         var t = Fold(title);
         if (t.Length == 0) return null;
+        if (Has(t, "sentry")) return Sentry;
         if (Has(t, "cherry-pick", "cherry pick")) return CherryPick;
         if (Has(t, "criar a branch", "criar branch")) return Branch;
         if (Has(t, "revisar o pr", "revisar pr", "revisar os pr", "review")) return PrReview;

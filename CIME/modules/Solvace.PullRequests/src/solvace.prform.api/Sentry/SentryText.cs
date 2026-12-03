@@ -13,6 +13,8 @@ public static partial class SentryText
 {
     public const int MaxFrames = 12;
     public const int MaxBreadcrumbs = 15;
+    /// <summary>Investigação a fundo (sub-tarefa sentry): até 60 logs antes do erro.</summary>
+    public const int MaxBreadcrumbsDeep = 60;
     public const int MaxTagValues = 5;
     public const int MaxChars = 12_000;
 
@@ -54,7 +56,7 @@ public static partial class SentryText
         return Cap(sb.ToString());
     }
 
-    public static string Issue(JsonElement group, JsonElement? evt, JsonElement? tags)
+    public static string Issue(JsonElement group, JsonElement? evt, JsonElement? tags, int breadcrumbs = MaxBreadcrumbs)
     {
         var sb = new StringBuilder();
         var shortId = Str(group, "shortId") ?? Str(group, "id");
@@ -90,7 +92,7 @@ public static partial class SentryText
             }
         }
 
-        if (evt is { ValueKind: JsonValueKind.Object } e) AppendEvent(sb, e);
+        if (evt is { ValueKind: JsonValueKind.Object } e) AppendEvent(sb, e, breadcrumbs);
         else sb.AppendLine("\n(Sem evento para mostrar o detalhe.)");
         return Cap(sb.ToString());
     }
@@ -100,22 +102,23 @@ public static partial class SentryText
         var items = list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Take(limit).ToList() : [];
         if (items.Count == 0) return "Nenhum evento com esse filtro.";
         var sb = new StringBuilder();
-        sb.AppendLine("| Quando (UTC) | Ambiente | URL / transação | Release | Usuário | Mensagem |");
-        sb.AppendLine("|---|---|---|---|---|---|");
+        sb.AppendLine("| Quando (UTC) | Evento | Ambiente | URL / transação | Release | Usuário | Mensagem |");
+        sb.AppendLine("|---|---|---|---|---|---|---|");
         foreach (var e in items)
         {
             var tags = Tags(e);
             var where = tags.GetValueOrDefault("url") is { } u ? Url(u) : tags.GetValueOrDefault("transaction");
-            sb.AppendLine($"| {Date(Str(e, "dateCreated"), true)} | {tags.GetValueOrDefault("environment") ?? "?"} | {Cell(Mask(where), 70)} " +
+            sb.AppendLine($"| {Date(Str(e, "dateCreated"), true)} | {Str(e, "eventID") ?? Str(e, "id") ?? "?"} | {tags.GetValueOrDefault("environment") ?? "?"} | {Cell(Mask(where), 70)} " +
                           $"| {Cell(tags.GetValueOrDefault("release"), 40)} | {Cell(User(e), 30)} | {Cell(Mask(Str(e, "message") ?? Str(e, "title")), 80)} |");
         }
         if (Count(list) > items.Count) sb.AppendLine($"\n(+{Count(list) - items.Count} eventos — filtre por query/ambiente/período.)");
+        sb.AppendLine("\nLogs antes do erro de um evento: prmake_sentry_issue(issue, eventId=<Evento>, breadcrumbs=60).");
         return Cap(sb.ToString());
     }
 
     // ------------------------------------------------------------------ evento
 
-    private static void AppendEvent(StringBuilder sb, JsonElement e)
+    private static void AppendEvent(StringBuilder sb, JsonElement e, int breadcrumbs)
     {
         var tags = Tags(e);
         sb.AppendLine();
@@ -124,6 +127,7 @@ public static partial class SentryText
         var head = KeyTags.Where(tags.ContainsKey).Select(k => $"{k}={Cell(Mask(k == "url" ? Url(tags[k]) : tags[k]), 80)}");
         sb.AppendLine("- Tags: " + string.Join(" · ", head));
         if (User(e) is { } user) sb.AppendLine($"- Usuário: {user}");
+        if (Trace(e) is { } trace) sb.AppendLine($"- Trace: {trace}");
 
         if (!e.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array) return;
         foreach (var entry in entries.EnumerateArray())
@@ -141,7 +145,7 @@ public static partial class SentryText
                     AppendExceptions(sb, data);
                     break;
                 case "breadcrumbs":
-                    AppendBreadcrumbs(sb, data);
+                    AppendBreadcrumbs(sb, data, breadcrumbs);
                     break;
             }
         }
@@ -172,13 +176,14 @@ public static partial class SentryText
         }
     }
 
-    private static void AppendBreadcrumbs(StringBuilder sb, JsonElement data)
+    private static void AppendBreadcrumbs(StringBuilder sb, JsonElement data, int max)
     {
         if (!data.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array) return;
-        var last = values.EnumerateArray().TakeLast(MaxBreadcrumbs).ToList();
+        var all = values.EnumerateArray().ToList();
+        var last = all.TakeLast(max).ToList();
         if (last.Count == 0) return;
         sb.AppendLine();
-        sb.AppendLine($"Breadcrumbs (últimos {last.Count}):");
+        sb.AppendLine($"Breadcrumbs — logs e chamadas antes do erro (últimos {last.Count}{(all.Count > last.Count ? $" de {all.Count}" : string.Empty)}):");
         foreach (var b in last)
         {
             var text = Str(b, "message");
@@ -200,6 +205,16 @@ public static partial class SentryText
         foreach (var tag in t.EnumerateArray())
             if (Str(tag, "key") is { } k && Str(tag, "value") is { } v) tags.TryAdd(k, v);
         return tags;
+    }
+
+    /// <summary>Trace e transação do evento (contexts.trace) — liga o erro à requisição/operação.</summary>
+    private static string? Trace(JsonElement e)
+    {
+        if (!e.TryGetProperty("contexts", out var c) || c.ValueKind != JsonValueKind.Object ||
+            !c.TryGetProperty("trace", out var t) || t.ValueKind != JsonValueKind.Object) return null;
+        var id = Str(t, "trace_id");
+        var op = Str(t, "op");
+        return id is null ? null : $"{id}{(op is null ? string.Empty : $" ({op})")}";
     }
 
     /// <summary>Usuário do evento sem e-mail inteiro nem IP: id/username, e-mail mascarado.</summary>

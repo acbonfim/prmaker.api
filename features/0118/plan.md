@@ -45,3 +45,26 @@ Branches `feature/0118` em `prform.api-0118` (back + skills) e `prform-app-0118`
 | F1 | 1 | — | Primeiros passos (`sentry` em "quando precisar") + guia da integração |
 | Q1 | 4 | tudo | Unidade: settings × semente, catálogo, guarda (ActingTools/ReadOnly), resumo do evento com JSON real anonimizado, erros HTTP (handler falso) |
 | Q2 | 4 | tudo | e2e local: API local + Sentry real com o token de teste (só leitura) — busca por card, detalhe, eventos, sem token |
+
+## Parte 2 — sub-tarefa própria e fluxos (pedido de 2026-12-03)
+
+> inclui elas nos fluxos pertinentes, principalmente bugs de producao. Podemos usar os logs do sentry para ver onde acontece
+> o erro e ter mais informacoes, ja que ele guarda as coisas la. Ter um subtask so pra isso seria o ideal
+
+- **Sub-tarefa `sentry`** (`WorkTaskKind.Sentry`, semeada em `WorkItemTaskKinds`) com `mode`:
+  - `investigate`: onde acontece (frames do nosso código), desde quando, quais clientes/ambientes e os logs antes do erro;
+  - `verify`: depois do deploy, se a issue parou de receber eventos na release nova.
+
+  Chaves `consultar-sentry`/`investigar-sentry`/`conferir-sentry` e títulos com "Sentry" viram esse tipo.
+- **Análise**: etapa própria `consultar-sentry` logo depois de `consultar-base`, antes de `investigar-codigo` (o stacktrace
+  aponta onde olhar). Cancelada com motivo quando não cabe. A `consultar-ambiente` volta ao texto de antes.
+- **Logs do Sentry** = breadcrumbs: o SDK guarda os logs do `ILogger` e as chamadas HTTP antes do erro.
+  - `prmake_sentry_issue` ganha `eventId` e `breadcrumbs` (até 60) e mostra o trace.
+  - A tabela de eventos traz o id de cada evento.
+- **Fluxos** (`KnownFlows`):
+  - `conferir-sentry` opcional depois de `mapear-deploy-aws` nos fluxos de código (com e sem QA) e no tratado pelos itens;
+  - desvio "O erro continua no Sentry depois do deploy";
+  - `investigar-sentry` opcional no "não reproduz" e no tratado pelos itens, com o desvio "o Sentry mostra o erro do cliente";
+  - desvio de Sentry no RCA do bug;
+  - acesso, configuração, orientação, duplicado e mudança ficam sem Sentry.
+- **Ferramentas** `investigar-no-sentry` e `conferir-no-sentry` (tipo de item `observability`) e a ação inteligente "Sentry".

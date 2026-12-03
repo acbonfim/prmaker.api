@@ -91,9 +91,11 @@ seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. 
     linhas + evidencias abertas (`#n` e o que mostram);
   - `consultar-base`: tabela **Item | O que diz | Uso no caso** com os itens consultados e encontrados (`modulo#ID`),
     as buscas feitas (termos) e as lacunas; KC: `ART-n` usados ou "sem artigo";
+  - `consultar-sentry` (0118): tabela **Issue | O que diz | Ambiente | Eventos/usuarios | 1a/ultima vez** com o link de cada
+    issue, o frame do nosso codigo (arquivo:linha:funcao — "a conferir no codigo"), os clientes/ambientes (tags) e os logs
+    antes do erro que explicam o caminho (breadcrumbs relevantes, nao todos); ou "Sentry sem ocorrencias no periodo";
   - `consultar-ambiente`: por consulta, o host/banco, a SQL em bloco ```sql``` e uma **tabela com as linhas** (corte
-    em ~20 linhas e diga o total); Cognito/logs do mesmo jeito; Sentry (0118): tabela **Issue | O que diz | Ambiente |
-    Eventos/usuarios | 1a/ultima vez** com o link de cada issue (ou "Sentry sem ocorrencias no periodo"); o que cada resultado confirma;
+    em ~20 linhas e diga o total); Cognito/logs do mesmo jeito; o que cada resultado confirma;
   - `investigar-codigo`: repositorio + commit lido e os trechos como fotografia `[caminho:linhas](ref:<id>)` (o PRMake
     mostra o codigo) — uma linha por trecho dizendo o que confirma; o fluxo reconstruido em passos numerados;
   - `causa-raiz`: a analise detalhada — causa confirmada, hipoteses priorizadas (confirmado × hipotese, com
@@ -207,7 +209,7 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   - **antes** de buscar, `prmake_log` (kind `progress`) dizendo o grupo, o periodo e o que procura;
   - estourou o teto ou veio vazio → **nao amplie a janela nem repita com variacoes do termo**: registre "logs nao
     conclusivos (grupo, periodo)" e siga pelo banco/codigo (a replica do usuario se confere no banco, nao no log).
-- **Sentry: busca curta e com teto (0118)**: modulo revamp com erro relatado → `prmake_sentry_issues` no ambiente do card e
+- **Sentry: busca curta e com teto (0118, etapa `consultar-sentry`, logo depois da Base)**: modulo revamp com erro relatado → `prmake_sentry_issues` no ambiente do card e
   no dia do relato ±1 (no maximo 7 dias), com `prmake_log` antes; vazio → "Sentry sem ocorrencias no periodo" e siga (nao
   amplie a janela nem repita com variacoes). Sem integracao → "Sentry nao consultado (sem integracao)" e siga; nunca
   peca o token. Frame do Sentry so vira `caminho:linha` na analise depois de conferido no codigo (`coderef`). Detalhes:
@@ -397,9 +399,12 @@ de qualquer outra coisa; sem engenharia reversa de nenhum modulo, pela secao da 
 <projeto> <secao>`; nenhum casou → `bash $KB index <modulo/tela>`); depois so o codigo apontado; regra de negocio → KC. Reconstrua
 o fluxo, levante hipoteses priorizadas com `caminho:linha`, marque o que e hipotese. Diga em qual mundo/repo esta o
 codigo (legado `edv-solvace` ou `revamp-<modulo>`). Dados, Cognito, localizar codigo fora da base:
-`$REF consultas 3a|3b|3c|3d` (`consultar-ambiente`; cancele com motivo so se o caso **nao** depender de dados nem do
-Sentry). **Modulo revamp com erro relatado (0118)**: consulte o Sentry no ambiente e no dia do relato (`$REF consultas 3d`) — a
-issue diz desde quando acontece, quais clientes e o frame do nosso codigo. Card que envolve dados
+`$REF consultas 3a|3b|3c` (`consultar-ambiente`; cancele com motivo so se o caso **nao** depender de dados). **Sentry
+(0118, etapa `consultar-sentry`, ANTES de `investigar-codigo`)**: modulo revamp com erro relatado — principalmente em
+producao — consulte o Sentry no ambiente e no dia do relato (`$REF consultas 3d`): a issue diz onde acontece (o frame
+aponta onde olhar no codigo), desde quando, quais clientes e os logs antes do erro. Legado, so dados ou pedido de
+melhoria: `step ... cancelled "Nao necessario: <motivo>"`. Na correcao de modulo revamp com issue citada, inclua a etapa
+`conferir-sentry` (mode=verify) depois de `mapear-deploy-aws` — o fluxo do PRMake ja preve. Card que envolve dados
 (usuario, cadastro, status, configuracao por tenant): **antes de investigar a fundo**,
 `bash ~/.claude/skills/analisar-bug/scripts/sql-query.sh --host <h> -d <db> --ping` — falhou → `block` com o que fazer
 (ligar a VPN, liberar a permissao, credencial). **Reproduzir no ambiente do cliente (0093)**: quando o erro e de tela/fluxo e ver acontecendo
