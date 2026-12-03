@@ -43,6 +43,8 @@ public static class PluginSettingsCatalog
     public static readonly SettingPluginRef PullRequest = new("PullRequest", EPlugin.PULLREQUEST);
     /// <summary>Plugin 11 — o ImageController acha pelo id (Cloudinary).</summary>
     public static readonly SettingPluginRef Bucket = new("Cloudinary", EPlugin.BUCKET_IMAGE);
+    /// <summary>0118: Sentry (pessoal e opcional — o token é de cada pessoa).</summary>
+    public static readonly SettingPluginRef Sentry = new(solvace.prform.Sentry.SentryConfigurationKeys.PluginName);
 
     // Antes das listas abaixo: inicializadores estáticos rodam na ordem do arquivo e os padrões usam estas opções.
     private static readonly JsonSerializerOptions CompactJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -126,9 +128,10 @@ public static class PluginSettingsCatalog
             new("filtro", "Filtro", "Regras extras para deixar artigos de teste de fora (somadas ao filtro fixo do código)."),
             new("sync", "Sincronização", "Quando a skill faz a carga completa.")
         ]),
-        new("integracoes", "Integrações", "hub", "GitHub, Teams, tempo real e o serviço de imagens.",
+        new("integracoes", "Integrações", "hub", "GitHub, Sentry, Teams, tempo real e o serviço de imagens.",
         [
             new("github", "GitHub", "Organização, repositório e token do GitHub."),
+            new("sentry", "Sentry", "Leitura dos erros dos módulos revamp (só leitura, com o token de cada pessoa): organização, projetos por módulo e ambientes."),
             new("teams", "Teams", "Pedido de aprovação de PR num grupo do Teams."),
             new("tempo-real", "Tempo real", "Origens aceitas pelo canal de tempo real."),
             new("imagens", "Imagens", "Credenciais do Cloudinary (fotos de perfil).")
@@ -751,6 +754,35 @@ public static class PluginSettingsCatalog
             Label = "Escopos do app OAuth", Help = "Pedidos ao conectar com GitHub, separados por espaço.", Default = "repo read:org" },
         new() { Section = "integracoes", Group = "github", Plugin = GitHub, Key = "Branch", Type = SettingTypes.Text, ReadBy = [], Obsolete = true,
             Label = "Branch (obsoleta)", Help = "Não é lida pelo código. Pode remover." },
+
+        // ============================================================== Integrações — Sentry (0118)
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.AuthToken, Type = SettingTypes.Secret, ReadBy = Api,
+            Label = "Token do Sentry",
+            Help = "Cada pessoa cola o seu em Minhas integrações: Sentry → User Settings → Personal Tokens, escopos org:read, project:read e event:read. Só leitura." },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.Organization, Type = SettingTypes.Text, ReadBy = Api,
+            Label = "Organização", Help = "Id ou slug da organização no Sentry (o número depois de \"o\" no DSN dos módulos).",
+            Default = solvace.prform.Sentry.SentrySettings.DefaultOrganization },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.ApiBaseUrl, Type = SettingTypes.Text, ReadBy = Api, Advanced = true,
+            Label = "Endereço da API", Help = "Região da organização (US: https://us.sentry.io/api/0/; EU: https://de.sentry.io/api/0/).",
+            Default = solvace.prform.Sentry.SentrySettings.DefaultApiBaseUrl },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.Projects, Type = SettingTypes.Table, ReadBy = Api,
+            Label = "Projetos por módulo",
+            Help = "Só para o que a descoberta pelo nome não acerta: módulo (chave da Base Solvace ou repositório, ex.: revamp-bos) → projetos do Sentry (slugs separados por vírgula). Vazio = o módulo é procurado no nome dos projetos.",
+            Columns = [new("module", "Módulo", SettingTypes.Text, Required: true, Width: "sm"), new("projects", "Projetos do Sentry", SettingTypes.Text, Required: true, Width: "md")],
+            Default = solvace.prform.Sentry.SentrySettings.DefaultProjectsJson },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.Environments, Type = SettingTypes.Table, ReadBy = Api,
+            Label = "Ambientes",
+            Help = "Ambiente do PRMake (mesmas chaves da aba AWS) → environments do Sentry, separados por vírgula (o back usa o nome do ambiente do host, ex.: ReleaseVersion; os apps Angular usam dev, qa, rc, demo, production).",
+            Columns = [new("key", "Chave", SettingTypes.Text, Required: true, Width: "sm"), new("label", "Nome", SettingTypes.Text, Width: "sm"),
+                new("environments", "Environments do Sentry", SettingTypes.Text, Required: true, Width: "md")],
+            Default = Compact(solvace.prform.Sentry.SentrySettings.DefaultEnvironmentsJson) },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.MaxDays, Type = SettingTypes.Number, ReadBy = Api,
+            Label = "Janela máxima da busca", Help = "Busca com período maior é cortada (a análise usa o dia do relato ±1).",
+            Default = solvace.prform.Sentry.SentrySettings.DefaultMaxDays.ToString(), Min = 1, Max = 30, Unit = "dias" },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.MaxIssues, Type = SettingTypes.Number, ReadBy = Api,
+            Label = "Issues por busca", Default = solvace.prform.Sentry.SentrySettings.DefaultMaxIssues.ToString(), Min = 1, Max = 50 },
+        new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.MaxEvents, Type = SettingTypes.Number, ReadBy = Api,
+            Label = "Eventos por consulta", Default = solvace.prform.Sentry.SentrySettings.DefaultMaxEvents.ToString(), Min = 1, Max = 100 },
 
         // ============================================================== Integrações — Teams
         new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "WebhookUrl", Type = SettingTypes.Secret, ReadBy = Api,

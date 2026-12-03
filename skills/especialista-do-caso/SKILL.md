@@ -194,6 +194,12 @@ atuais. PRMake fora: siga e diga que nao conferiu.
    responder (retrato da aba AWS: veredito por ambiente, esteiras, commit implantado, erros dos logs). Sem retrato, mais
    velho que 1 h ou com deploy em andamento → `bash ~/.claude/skills/aws-deploy/scripts/aws.sh collect <card>` (so
    leitura) e responda com o resultado; nunca afirme que algo esta num ambiente sem essa prova.
+   **Tem erro no Sentry? desde quando? afeta outros clientes? continua depois do deploy?** (0118, modulos revamp) →
+   `prmake_sentry_issues(card, module, environment, from, to, query)` → `prmake_sentry_issue(card, issue)` /
+   `prmake_sentry_events(card, issue, query)`, com o token de quem pediu (so leitura). Janela curta (dia do relato ±1, no
+   maximo 7 dias); vazio = "sem ocorrencias no periodo" (nao amplie). Responda com o link, 1a/ultima vez, eventos/usuarios
+   e os clientes/ambientes (tags), e confirme o frame no codigo antes de citar a linha. Sem integracao: diga que a pessoa
+   liga o Sentry em Minhas integracoes e siga com as outras fontes.
 2. Entenda o que a pessoa quer. Imagem/arquivo citado como "arquivo #n" → `bash $CASE file <card> <n>` e `Read` no
    caminho impresso (imagem voce ve; audio: use a transcricao da mensagem; documento: leia).
 3. Busque **so o necessario**, nesta ordem (economia de tokens — cada leitura e relida em toda resposta seguinte):
@@ -481,6 +487,7 @@ confirmar e como.
 | Arquivo de texto gerado | `prmake_case_file` |
 | Card, plano, respostas, arquivos do plano | `prmake_card`, `prmake_plan`, `prmake_answers`, `prmake_attachment` |
 | Base Solvace (SEMPRE antes do codigo — 0115) | `prmake_base_search`, `prmake_base_get`, `prmake_base_impact` |
+| Erros no Sentry (modulos revamp; so leitura, token de quem pediu — 0118) | `prmake_sentry_issues` (buscar) · `prmake_sentry_issue` (detalhe: excecao, frames, tags) · `prmake_sentry_events` (eventos: quando, ambiente, cliente) |
 | Codigo sem o repositorio na maquina (GitHub do PRMake, integracao de quem pediu — 0115) | `prmake_github_search` (achar o arquivo) · `prmake_github_file` (linhas; `find=<termo>`) |
 | Fotografia do trecho citado na conversa (antes de citar — 0115) | `prmake_github_code_ref` (GitHub) ou `bash $AB/prmake-plan.sh coderef <card> <ref> --repo --file --lines` (clone da master) |
 | Arquivos da conversa (baixar/subir) | `prmake-case.sh file` / `prmake-case.sh upload` |

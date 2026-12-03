@@ -70,6 +70,9 @@ builder.Services.AddScoped<solvace.executionplans.application.Contracts.IWorkIte
 builder.Services.AddScoped<solvace.prform.Promotion.PromotionService>();  // 0074: promoção de PRs em lote
 builder.Services.AddScoped<solvace.prform.Promotion.PromotionParser>();
 builder.Services.AddScoped<solvace.prform.AwsDeploy.AwsDeployService>();  // 0100: aba AWS (índice, retrato, fila de coleta da máquina)
+// 0118: Sentry (só leitura) com o token pessoal de quem pediu.
+builder.Services.AddScoped<solvace.prform.Sentry.SentryService>();
+builder.Services.AddHttpClient(solvace.prform.Sentry.SentryService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<solvace.prform.Home.HomeCardsService>();
 // 0099 (ajustes 2): acompanhamento do épico (PRs, DevOps, AWS em lote) e perfil de quem pede (papéis do schema auth).
 builder.Services.AddScoped<solvace.prform.Execution.EpicMonitorService>();
@@ -132,6 +135,7 @@ builder.Services.AddMcpServer(o =>
     // 0106: lições aprendidas (gravar/reforçar, sinais de erro) e o review dos PRs (ler, responder, pedir nova revisão).
     .WithTools<solvace.prform.Execution.LessonsMcpTools>()
     .WithTools<solvace.prform.Execution.GovernanceConfigMcpTools>()  // 0112: skills/ações/ferramentas sem deploy (Especialista do PRMake)
+    .WithTools<solvace.prform.Execution.SentryMcpTools>()  // 0118: Sentry (só leitura) com o token de quem pediu
     // 0096: mudanças do plano pelo Especialista do caso (pausa/retoma o tratamento, ator "a pedido de", cartão da ação).
     .WithRequestFilters(f =>
     {

@@ -186,7 +186,8 @@ public partial class ExecutionQueueApplication
                $"(Timeline, horas, estado) usam o numero do card, nunca {key}. " +
                "Veja \"Perfil de quem pediu\" no contexto: perfil management (PO / gestor de problemas) = sem repositorio na maquina, " +
                "banco do cliente nem CLI da AWS — use Base Solvace, engenharia reversa, ferramentas do PRMake, prmake_epic_monitor, " +
-               "prmake_aws_status, validar-ambiente e, para codigo, o GitHub do PRMake (prmake_github_search/prmake_github_file). " +
+               "prmake_aws_status, erros no Sentry (prmake_sentry_issues/prmake_sentry_issue, token de quem pediu), validar-ambiente e, " +
+               "para codigo, o GitHub do PRMake (prmake_github_search/prmake_github_file). " +
                CodeRule + DeskDeep(r.Deep) + ThreadNote(r) +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
