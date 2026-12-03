@@ -92,7 +92,9 @@ public static class DeskPersona
             sb.AppendLine("- **Use também**: " +
                           "ferramentas do PRMake (épico, cards do DevOps, itens de trabalho, histórias, PDF); acompanhamento das entregas com " +
                           "`prmake_epic_monitor(epic)` (PRs do registro do PRMake, estado/coluna e ambientes); retrato de deploy já gravado com " +
-                          "`prmake_aws_status(card)` (sem retrato: peça a coleta na aba AWS do card a quem tem a CLI); validar no ambiente e " +
+                          "`prmake_aws_status(card)` (sem retrato: peça a coleta na aba AWS do card a quem tem a CLI); erros dos módulos revamp no " +
+                          "Sentry com o token da pessoa (`prmake_sentry_issues` → `prmake_sentry_issue`/`prmake_sentry_events`; sem integração: " +
+                          "diga que ela liga o Sentry em Minhas integrações); validar no ambiente e " +
                           "reproduzir bug pelo navegador (`validar-ambiente` — senha guardada na máquina).");
             sb.AppendLine("- Responda como para um PO: o que está pronto, onde está (PR mesclado, ambiente), o que falta e quem precisa agir — " +
                           "sem jargão de código (trecho citado só com a fotografia); quando a resposta exigir banco do cliente ou mudar código, diga isso e " +

@@ -92,7 +92,8 @@ seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. 
   - `consultar-base`: tabela **Item | O que diz | Uso no caso** com os itens consultados e encontrados (`modulo#ID`),
     as buscas feitas (termos) e as lacunas; KC: `ART-n` usados ou "sem artigo";
   - `consultar-ambiente`: por consulta, o host/banco, a SQL em bloco ```sql``` e uma **tabela com as linhas** (corte
-    em ~20 linhas e diga o total); Cognito/logs do mesmo jeito; o que cada resultado confirma;
+    em ~20 linhas e diga o total); Cognito/logs do mesmo jeito; Sentry (0118): tabela **Issue | O que diz | Ambiente |
+    Eventos/usuarios | 1a/ultima vez** com o link de cada issue (ou "Sentry sem ocorrencias no periodo"); o que cada resultado confirma;
   - `investigar-codigo`: repositorio + commit lido e os trechos como fotografia `[caminho:linhas](ref:<id>)` (o PRMake
     mostra o codigo) — uma linha por trecho dizendo o que confirma; o fluxo reconstruido em passos numerados;
   - `causa-raiz`: a analise detalhada — causa confirmada, hipoteses priorizadas (confirmado × hipotese, com
@@ -124,6 +125,7 @@ Elas chegam "adiadas": carregue as que vai usar **uma vez, no inicio**, num unic
 | perguntar · resposta dada no chat · cancelar/substituir | `prmake_ask(card, questions)` (`replaces: [n]` na revisada) · `prmake_answer(card, n, text)` · `prmake_answers` · `prmake_cancel_questions(card, [n], motivo)` | `ask` · `answer` · `answers` · `cancel-questions` |
 | comentarios e anexos do usuario | `prmake_notes(card)` · `prmake_attachment(card, "imagem 2")` (ja mostra a imagem) | `notes` · `attachment` + Read |
 | **evidencias do card no DevOps** (0076: anexos, prints da descricao e da discussion) | `prmake_evidence(card)` · `prmake_attachment(card, "#n")` | `evidencias` · `attachment` + Read · `evidence-text.py` |
+| **Sentry** (0118, modulo revamp com erro relatado; so leitura, token de quem pediu) | `prmake_sentry_issues(card, module, environment, from, to, query)` · `prmake_sentry_issue(card, issue)` · `prmake_sentry_events(card, issue, query?)` | — (`$REF consultas 3d`) |
 | estado do plano / retomar | `prmake_plan(card)` (etapas com checkpoint, atividade, links) | `resume-info` |
 | link/chamado na etapa · plano de correcao | `prmake_link(...)` · `prmake_correction(card, title, steps)` | `link` · `correction` |
 | contexto da passagem ao entrar em espera (0075) · situacao atual | `prmake_handoff(card, text)` | `handoff` · `situation` |
@@ -205,6 +207,11 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   - **antes** de buscar, `prmake_log` (kind `progress`) dizendo o grupo, o periodo e o que procura;
   - estourou o teto ou veio vazio → **nao amplie a janela nem repita com variacoes do termo**: registre "logs nao
     conclusivos (grupo, periodo)" e siga pelo banco/codigo (a replica do usuario se confere no banco, nao no log).
+- **Sentry: busca curta e com teto (0118)**: modulo revamp com erro relatado → `prmake_sentry_issues` no ambiente do card e
+  no dia do relato ±1 (no maximo 7 dias), com `prmake_log` antes; vazio → "Sentry sem ocorrencias no periodo" e siga (nao
+  amplie a janela nem repita com variacoes). Sem integracao → "Sentry nao consultado (sem integracao)" e siga; nunca
+  peca o token. Frame do Sentry so vira `caminho:linha` na analise depois de conferido no codigo (`coderef`). Detalhes:
+  `$REF consultas 3d`.
 - **Arquivos do card sempre no plano (0046/0049), cada um na sua fase (0050)**: todo script, analise e **texto do
   chamado** que o usuario precisa ver vai para os arquivos do plano — **no plano da fase certa**:
   - **Analise** (`phase: "analysis"`): so as **consultas somente leitura** que levaram ao problema
@@ -390,7 +397,9 @@ de qualquer outra coisa; sem engenharia reversa de nenhum modulo, pela secao da 
 <projeto> <secao>`; nenhum casou → `bash $KB index <modulo/tela>`); depois so o codigo apontado; regra de negocio → KC. Reconstrua
 o fluxo, levante hipoteses priorizadas com `caminho:linha`, marque o que e hipotese. Diga em qual mundo/repo esta o
 codigo (legado `edv-solvace` ou `revamp-<modulo>`). Dados, Cognito, localizar codigo fora da base:
-`$REF consultas 3a|3b|3c` (`consultar-ambiente`; cancele com motivo so se o caso **nao** depender de dados). Card que envolve dados
+`$REF consultas 3a|3b|3c|3d` (`consultar-ambiente`; cancele com motivo so se o caso **nao** depender de dados nem do
+Sentry). **Modulo revamp com erro relatado (0118)**: consulte o Sentry no ambiente e no dia do relato (`$REF consultas 3d`) — a
+issue diz desde quando acontece, quais clientes e o frame do nosso codigo. Card que envolve dados
 (usuario, cadastro, status, configuracao por tenant): **antes de investigar a fundo**,
 `bash ~/.claude/skills/analisar-bug/scripts/sql-query.sh --host <h> -d <db> --ping` — falhou → `block` com o que fazer
 (ligar a VPN, liberar a permissao, credencial). **Reproduzir no ambiente do cliente (0093)**: quando o erro e de tela/fluxo e ver acontecendo

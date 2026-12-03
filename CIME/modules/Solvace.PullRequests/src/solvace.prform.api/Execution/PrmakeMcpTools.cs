@@ -76,6 +76,9 @@ public partial class PrmakeMcpTools(
         "PRMake continua sozinho na maquina de quem agendou. Item novo ja agendado/em espera: scheduledAt/parked no prmake_work_item_create, " +
         "prmake_tool_run e prmake_env_validation (ex.: PR mesclado → validacao no ambiente com scheduledAt +2h30m, ou parked=true se a " +
         "pipeline e manual). Item agendado so executa antes com runNow=true (a pedido da pessoa). " +
+        "0118: SENTRY (modulos revamp, so leitura, token de quem pediu) — erro relatado num modulo revamp: prmake_sentry_issues " +
+        "(ambiente e dia do relato +-1, no maximo 7 dias) → prmake_sentry_issue (excecao, frames, tags) / prmake_sentry_events; vazio = " +
+        "'Sentry sem ocorrencias no periodo' (nao amplie); sem integracao = diga que nao consultou e siga. " +
         "0106: LICOES APRENDIDAS — o prmake_rules e o prmake_case_context trazem as licoes (erros que ja aconteceram: aplique) e os sinais de " +
         "erro abertos do card. Errou e foi corrigido (a pessoa disse 'na verdade...', cancelou/refez o que voce fez, uma recusa mostrou o " +
         "caminho)? prmake_lesson_record na mesma vez, com a licao GERAL (trigger = situacao, lesson = o que fazer/nunca, why = o que " +

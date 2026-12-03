@@ -144,6 +144,7 @@ public class PluginSettingsCatalogTests
         Add(typeof(AIConfigurationKeys), AIConfigurationKeys.PluginName);
         Add(typeof(AzureDevOpsFieldKeys), "AzureDevOps Configurations");
         Add(typeof(CardSlaKeys), "AzureDevOps Configurations");
+        Add(typeof(solvace.prform.Sentry.SentryConfigurationKeys), solvace.prform.Sentry.SentryConfigurationKeys.PluginName);
         return data;
     }
 

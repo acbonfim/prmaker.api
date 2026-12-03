@@ -491,7 +491,7 @@ EOF
  {"key":"coletar-dados","title":"Ler o card","description":"Buscar título, estado, tipo e repro steps do card no PRMake/Azure DevOps."},
  {"key":"consultar-base","title":"Consultar a Base Solvace","description":"Engenharia reversa do módulo (itens do contexto; prmake_base_search/get com o card, termos em português e inglês), armadilhas e Knowledge Center. Conclui citando os itens usados (módulo#ID) ou “lacuna: o que a base não cobre”."},
  {"key":"investigar-codigo","title":"Confirmar no código","description":"Confirmar no código os “Onde:” dos itens usados e reconstruir o fluxo até o erro; arquivo sem item que o cite: buscar na base antes de abrir."},
- {"key":"consultar-ambiente","title":"Consultar dados e ambiente","description":"Quando necessário: Cognito (usuário/ambiente) e SQL Server somente leitura."},
+ {"key":"consultar-ambiente","title":"Consultar dados e ambiente","description":"Quando necessário: Cognito (usuário/ambiente), SQL Server somente leitura e, se o módulo é revamp e o relato é de erro, o Sentry (ambiente e dia do relato)."},
  {"key":"causa-raiz","title":"Levantar a causa raiz","description":"Hipóteses priorizadas e pontos suspeitos (caminho:linha); o que é confirmado e o que é hipótese."},
  {"key":"montar-analise","title":"Montar a análise e os scripts","description":"Escrever a análise em markdown e, se houver, os scripts (ex.: SQL de correção e rollback)."},
  {"key":"publicar","title":"Publicar na timeline","description":"Postar a análise completa na Timeline do card."},
