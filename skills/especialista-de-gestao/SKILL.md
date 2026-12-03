@@ -108,7 +108,8 @@ maquina (o executor dele roda em `~/.prmake/desk`, sem repositorios) — mas com
   - **Erros no Sentry** (0118, modulos revamp; so leitura, token de quem pediu): `prmake_sentry_issues(card, module,
     environment, from, to, query)` → `prmake_sentry_issue` / `prmake_sentry_events` — "quais erros mais acontecem no
     <modulo>?", "desde quando?", "afeta quais clientes?". Janela curta (no maximo 7 dias); sem integracao: diga que a
-    pessoa liga o Sentry em Minhas integracoes.
+    pessoa liga o Sentry em Minhas integracoes. Investigacao/conferencia pos-deploy como item de um card: ferramentas
+    `investigar-no-sentry` / `conferir-no-sentry`.
   - **Cards, epico, historias, itens, PDF**: as ferramentas do PRMake desta skill (`prmake_devops_*`, `prmake_epic*`,
     `prmake_work_item*`, `prmake_pdf`).
   - **Validar no ambiente / reproduzir bug**: pelo navegador da maquina com a senha guardada nela (skill

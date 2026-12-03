@@ -9,7 +9,9 @@
 | F1 | ✅ | front: `SENTRY_PLUGIN` opcional, item "Sentry" em "quando precisar" (dev e Gestão), guia `sentryGuide` (Personal Tokens, escopos de leitura), motivo no "Configurar agora" |
 | Q1 | ✅ | prform 886 (+25 `Sentry0118Tests`, catálogo com as chaves do Sentry) · executionplans 574 · governance 118 · front setup-guide 15/15 + `ng build` ok (9 specs antigas já quebradas na master — rodado com o `tsconfig.spec` restrito à pasta, revertido) |
 | Q2 | ✅ | `.t0118/` (banco `cime0118` clonado do `cime0117` no `cime-pg-0112`, API 5118, Sentry falso 55918). `e2e.py` 17/17: sem token (MCP orienta, REST 403, não fica pendente), Minhas integrações (aparece, salva cifrado), busca por módulo+ambiente (project id e só os environments que existem; ambiente sem environment no Sentry busca em todos e avisa), detalhe por short id sem dado sensível, eventos pelo link, só GET e sempre o token de quem pediu, token revogado → orientação sem vazar o token, outra pessoa sem token. Migração Down/Up ok |
+| P2 | ✅ | Parte 2: sub-tarefa `sentry` (investigate/verify), etapa `consultar-sentry` na análise, `eventId`/`breadcrumbs` (logs antes do erro) e trace no detalhe, fluxos (conferir depois do deploy nos de código; investigar no "não reproduz"/itens; desvios; RCA), ferramentas `investigar-no-sentry`/`conferir-no-sentry`, ação inteligente. Migração `SeedSentryFlows0118` (Down/Up ok no `cime0118`). prform 894 · executionplans 577 · governance 118. Na API local: catálogo com tipo/ferramentas, `prmake_flows` com as etapas, `prmake_tool_run` cria o item com a sub-tarefa `sentry` |
 | Q3 | ⏳ | Dados reais: conferir no Sentry de verdade os nomes dos environments (back/front) e se a descoberta pelo nome acha os projetos de cada módulo; ajustar o mapa da configuração se preciso |
 
 ## Log
-- 2026-12-03: spec e plano (credencial só pessoal, só leitura, sem aba nova); B1–B3, S1, F1, Q1, Q2.
+- 2026-12-03: spec e plano (credencial só pessoal, só leitura, sem aba nova); B1–B3, S1, F1, Q1, Q2. Mesclados #270 (back) e #176 (front); deploy iniciado.
+- 2026-12-03: parte 2 — sub-tarefa própria do Sentry, etapa na análise e fluxos.

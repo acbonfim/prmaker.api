@@ -168,7 +168,7 @@ public class Sentry0118Tests
         Assert.DoesNotContain("10.0.0.5", text);
         // onde acontece: valores mais comuns das tags-chave
         Assert.Contains("- environment (2): ReleaseVersion (30) · Production (7)", text);
-        Assert.Contains("Breadcrumbs (últimos 2)", text);
+        Assert.Contains("logs e chamadas antes do erro (últimos 2)", text);
         Assert.Contains("GET https://api-bos.solvacelabs.com/api/v1/Audit/7 → 404", text);
     }
 
@@ -281,10 +281,112 @@ public class Sentry0118Tests
         Assert.All(attrs, a => Assert.True(a!.ReadOnly));
     }
 
+    // ------------------------------------------------------------------ parte 2: sub-tarefa, análise e fluxos
+
+    [Fact]
+    public void Seed_kind_type_and_tools_are_the_sentry_sub_task()
+    {
+        var kind = JsonNode.Parse(SeedSentryFlows0118.NewKind)!.AsObject();
+        Assert.Equal(solvace.executionplans.domain.Entities.WorkTaskKind.Sentry, (string?)kind["kind"]);
+        Assert.Contains("sentry", solvace.executionplans.domain.Entities.WorkTaskKind.Known);
+        Assert.Contains(kind["params"]!.AsArray(), p => (string?)p!["key"] == "mode" && (bool?)p["required"] == true);
+        Assert.Equal("observability", (string?)JsonNode.Parse(SeedSentryFlows0118.NewItemType)!["key"]);
+
+        var modes = new Dictionary<string, string>();
+        foreach (var json in new[] { SeedSentryFlows0118.InvestigateTemplate, SeedSentryFlows0118.VerifyTemplate })
+        {
+            var t = JsonNode.Parse(json)!;
+            Assert.Equal("observability", (string?)t["type"]);
+            Assert.Equal(["bug"], t["when"]!["type"]!.AsArray().Select(x => (string?)x));
+            var task = Assert.Single(t["tasks"]!.AsArray())!;
+            Assert.Equal("sentry", (string?)task["kind"]);
+            modes[(string)t["key"]!] = (string)task["params"]!["mode"]!;
+        }
+        Assert.Equal(new Dictionary<string, string> { ["investigar-no-sentry"] = "investigate", ["conferir-no-sentry"] = "verify" }, modes);
+    }
+
+    [Fact]
+    public void Analysis_gets_its_own_sentry_step_and_the_environment_step_goes_back()
+    {
+        var step = JsonNode.Parse(SeedSentryFlows0118.NewStep)!;
+        Assert.Equal("consultar-sentry", (string?)step["key"]);
+        Assert.Equal(solvace.executionplans.domain.Entities.WorkTaskKind.Sentry,
+            solvace.executionplans.domain.Entities.WorkTaskKind.FromStep("task", "claude", "consultar-sentry", (string?)step["title"]));
+        Assert.DoesNotContain("Sentry", SeedSentryFlows0118.AmbienteTextOriginal);
+        Assert.Contains("Sentry", SeedSentryFlows0118.AmbienteText0118);
+        // a reserva da skill tem a mesma etapa, antes de investigar-codigo
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "skills", "analisar-bug", "scripts", "prmake-plan.sh"));
+        Assert.True(script.IndexOf("\"key\":\"consultar-sentry\"", StringComparison.Ordinal) is var i && i > 0 &&
+                    i < script.IndexOf(" {\"key\":\"investigar-codigo\",\"title\":\"Confirmar", StringComparison.Ordinal));
+        Assert.Contains(SeedSentryFlows0118.AmbienteTextOriginal, script);
+    }
+
+    [Theory]
+    [InlineData("bug-codigo-qa")]
+    [InlineData("bug-codigo-sem-qa")]
+    [InlineData("bug-tratamento-pelos-itens")]
+    public void Code_flows_check_sentry_after_the_deploy(string key)
+    {
+        var flow = solvace.governance.domain.Flows.KnownFlows.Find(key)!;
+        var keys = flow.Stages.Select(st => st.Key).ToList();
+        var verify = flow.Stages.Single(st => st.Key == "conferir-sentry");
+        Assert.True(verify.Optional);
+        if (keys.Contains("mapear-deploy-aws")) Assert.Equal(keys.IndexOf("mapear-deploy-aws") + 1, keys.IndexOf("conferir-sentry"));
+        Assert.Equal(solvace.executionplans.domain.Entities.WorkTaskKind.Sentry,
+            solvace.executionplans.domain.Entities.WorkTaskKind.FromStep(verify.Kind, verify.Executor, verify.Key, verify.Title));
+    }
+
+    [Fact]
+    public void Not_reproduced_and_rca_flows_use_the_sentry()
+    {
+        var notRepro = solvace.governance.domain.Flows.KnownFlows.Find("bug-nao-reproduz")!;
+        Assert.True(notRepro.Stages.Single(st => st.Key == "investigar-sentry").Optional);
+        Assert.Contains(notRepro.Detours, d => d.When.Contains("Sentry mostra o erro"));
+        Assert.Contains(solvace.governance.domain.Flows.KnownFlows.Find("rca-bug")!.Detours, d => d.When.Contains("Sentry"));
+        Assert.Contains(solvace.governance.domain.Flows.KnownFlows.Find("bug-codigo-sem-qa")!.Detours, d => d.When.Contains("continua no Sentry"));
+        // fluxos sem erro de código não ganham Sentry
+        foreach (var key in new[] { "bug-acesso", "bug-configuracao", "bug-orientacao", "bug-duplicado", "bug-mudanca" })
+            Assert.DoesNotContain(solvace.governance.domain.Flows.KnownFlows.Find(key)!.Stages, st => st.Key.Contains("sentry"));
+    }
+
+    [Fact]
+    public void Events_table_has_the_event_id_and_issue_shows_more_logs_when_asked()
+    {
+        var table = SentryText.Events(Json($"[{Event}]"), 10);
+        Assert.Contains("| a1b2c3d4e5f60718 |", table);
+        Assert.Contains("breadcrumbs=60", table);
+        var crumbs = string.Join(",", Enumerable.Range(0, 40).Select(i => $$"""{"timestamp":"2026-12-02T18:29:{{i % 60:00}}Z","category":"log","message":"passo {{i}}"}"""));
+        var evt = Json(Event.Replace("""{"type":"breadcrumbs","data":{"values":[""", $$"""{"type":"breadcrumbs","data":{"values":[{{crumbs}},"""));
+        Assert.Contains("(últimos 15 de 42)", SentryText.Issue(Json(Group), evt, null));
+        Assert.Contains("(últimos 42)", SentryText.Issue(Json(Group), evt, null, 60));
+    }
+
+    [Fact]
+    public async Task Issue_with_event_id_reads_that_event()
+    {
+        var http = new FakeHttp(req => req.RequestUri!.AbsolutePath switch
+        {
+            var p when p.EndsWith("/issues/6123456789/") => Group,
+            var p when p.EndsWith("/events/a1b2c3d4e5f60718/") => Event,
+            var p when p.EndsWith("/tags/") => Tags,
+            _ => null
+        });
+        var text = await Service(http, new Dictionary<string, string> { ["AuthToken"] = "t" }).IssueAsync("6123456789", null, default, "a1b2c3d4e5f60718", 60);
+        Assert.Contains("Evento a1b2c3d4", text);
+        Assert.DoesNotContain(http.Requests, r => r.RequestUri!.AbsolutePath.EndsWith("/recommended/"));
+    }
+
     // ------------------------------------------------------------------ apoio
 
     private static SentryService Service(FakeHttp http, Dictionary<string, string>? personal) =>
         new(new FakeResolver(personal), new FakeFactory(http), new MemoryCache(new MemoryCacheOptions()), NullLogger<SentryService>.Instance);
+
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (Directory.Exists(Path.Combine(dir.FullName, "skills", "_tooling"))) return dir.FullName;
+        throw new InvalidOperationException("Repositório não encontrado.");
+    }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

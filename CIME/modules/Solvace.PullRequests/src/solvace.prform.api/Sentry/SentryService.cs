@@ -91,8 +91,11 @@ public sealed partial class SentryService(
             envs.Count == 0 ? "todos" : string.Join(", ", envs), from, to, q.Query, projectNote, windowNote), limit);
     }
 
-    /// <summary>Uma issue (id, short id ou link) + o evento recomendado e as tags que dizem onde/quem.</summary>
-    public async Task<string> IssueAsync(string issue, string? environment, CancellationToken ct)
+    /// <summary>
+    /// Uma issue (id, short id ou link) + um evento (o informado, senão o recomendado) e as tags que dizem onde/quem.
+    /// <paramref name="breadcrumbs"/> = quantos logs antes do erro mostrar (o SDK guarda os do ILogger e as chamadas HTTP).
+    /// </summary>
+    public async Task<string> IssueAsync(string issue, string? environment, CancellationToken ct, string? eventId = null, int? breadcrumbs = null)
     {
         var s = await SessionAsync(ct);
         var id = await IssueIdAsync(s, issue, ct);
@@ -103,10 +106,13 @@ public sealed partial class SentryService(
         JsonDocument? evt = null, tags = null;
         try
         {
-            evt = await TryGetAsync(s, $"organizations/{Org(s)}/issues/{id}/events/recommended/", envArgs, ct)
+            evt = !string.IsNullOrWhiteSpace(eventId)
+                ? await GetAsync(s, $"organizations/{Org(s)}/issues/{id}/events/{Uri.EscapeDataString(eventId.Trim())}/", [], ct)
+                : await TryGetAsync(s, $"organizations/{Org(s)}/issues/{id}/events/recommended/", envArgs, ct)
                   ?? await TryGetAsync(s, $"organizations/{Org(s)}/issues/{id}/events/latest/", envArgs, ct);
             tags = await TryGetAsync(s, $"organizations/{Org(s)}/issues/{id}/tags/", envArgs, ct);
-            return SentryText.Issue(group.RootElement, evt?.RootElement, tags?.RootElement);
+            return SentryText.Issue(group.RootElement, evt?.RootElement, tags?.RootElement,
+                Math.Clamp(breadcrumbs ?? SentryText.MaxBreadcrumbs, 1, SentryText.MaxBreadcrumbsDeep));
         }
         finally
         {

@@ -26,6 +26,10 @@ public class WorkTaskKindFromStepTests
     [InlineData("validation", User, "validar-qa", "Validar os criterios de aceite em QA", WorkTaskKind.Validation)]
     [InlineData("task", Claude, "validar-chamado-limpar-fotos", "Conferir os dados depois do chamado", WorkTaskKind.SqlQuery)]
     [InlineData("task", Claude, "fechar-card", "Fechar o card", WorkTaskKind.DevOpsAction)]
+    // 0118: Sentry pela chave (análise e fluxos) e pelo título.
+    [InlineData("task", Claude, "consultar-sentry", "Consultar o Sentry", WorkTaskKind.Sentry)]
+    [InlineData("task", Claude, "conferir-sentry", "Conferir o erro no Sentry depois do deploy", WorkTaskKind.Sentry)]
+    [InlineData("task", Claude, "pedido-erros", "Ver os erros no Sentry do BOS", WorkTaskKind.Sentry)]
     // Etapas padrão da análise (Bug e US).
     [InlineData("task", Claude, "identificar-card", "Identificar o card", WorkTaskKind.Research)]
     [InlineData("task", Claude, "coletar-dados", "Ler o card", WorkTaskKind.Research)]

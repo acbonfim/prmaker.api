@@ -487,7 +487,8 @@ confirmar e como.
 | Arquivo de texto gerado | `prmake_case_file` |
 | Card, plano, respostas, arquivos do plano | `prmake_card`, `prmake_plan`, `prmake_answers`, `prmake_attachment` |
 | Base Solvace (SEMPRE antes do codigo — 0115) | `prmake_base_search`, `prmake_base_get`, `prmake_base_impact` |
-| Erros no Sentry (modulos revamp; so leitura, token de quem pediu — 0118) | `prmake_sentry_issues` (buscar) · `prmake_sentry_issue` (detalhe: excecao, frames, tags) · `prmake_sentry_events` (eventos: quando, ambiente, cliente) |
+| Erros no Sentry (modulos revamp; so leitura, token de quem pediu — 0118) | `prmake_sentry_issues` (buscar) · `prmake_sentry_issue` (detalhe: excecao, frames, tags; `eventId` + `breadcrumbs=60` = logs antes do erro) · `prmake_sentry_events` (eventos: quando, ambiente, cliente) |
+| Investigacao/conferencia no Sentry como item (a pedido, ou no fluxo) | ferramentas `investigar-no-sentry` / `conferir-no-sentry` (`prmake_tool_run`) — sub-tarefa `sentry` (mode investigate/verify) |
 | Codigo sem o repositorio na maquina (GitHub do PRMake, integracao de quem pediu — 0115) | `prmake_github_search` (achar o arquivo) · `prmake_github_file` (linhas; `find=<termo>`) |
 | Fotografia do trecho citado na conversa (antes de citar — 0115) | `prmake_github_code_ref` (GitHub) ou `bash $AB/prmake-plan.sh coderef <card> <ref> --repo --file --lines` (clone da master) |
 | Arquivos da conversa (baixar/subir) | `prmake-case.sh file` / `prmake-case.sh upload` |

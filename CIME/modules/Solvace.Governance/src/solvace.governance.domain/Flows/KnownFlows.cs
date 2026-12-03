@@ -31,6 +31,8 @@ public static class KnownFlows
         D("Review pediu mudanças no PR", "Item \"Atender o review do PR\" (0106) corrige no mesmo PR; a etapa de PR continua esperando o merge."),
         D("PR fechado sem merge", "A etapa de PR volta para a pessoa: anexar o PR novo na etapa, ou pular/concluir."),
         D("Validação em QA falhou", "Ajustes (pedido-*) antes de \"Validar em QA\", com PR novo; a etapa de PR reabre e espera o merge de novo (card 79047)."),
+        D("O erro continua no Sentry depois do deploy (0118)",
+            "Etapa pedida antes do fechamento para investigar os eventos novos (release, ambiente, frame do nosso código); o card não fecha como resolvido."),
         ExtraCheck, Redo, Failed,
     ];
 
@@ -45,6 +47,19 @@ public static class KnownFlows
         ExtraCheck, Redo, Failed, Replaced,
     ];
 
+    /// <summary>0118: conferir no Sentry depois do deploy (sub-tarefa <c>sentry</c>, mode=verify) — prova de que a correção funcionou.</summary>
+    private static FlowStage SentryVerify(string environment) => S("conferir-sentry", "Conferir o erro no Sentry depois do deploy", "task", C,
+        $"A issue do Sentry citada na análise não recebe eventos na release nova ({environment}); segue acontecendo → desvio \"O erro continua no Sentry\".",
+        optional: true,
+        notes: "Só módulo revamp com issue do Sentry na análise — principalmente bug de produção. Sub-tarefa sentry (mode=verify), " +
+               "depois do deploy mapeado; nunca trava o plano: sem eventos novos ainda, conclui dizendo até quando olhou.");
+
+    /// <summary>0118: investigar no Sentry (sub-tarefa <c>sentry</c>, mode=investigate) onde não há plano de análise que já o fez.</summary>
+    private static readonly FlowStage SentryInvestigate = S("investigar-sentry", "Investigar o erro no Sentry", "task", C,
+        "Issue do Sentry com onde acontece (frames do nosso código), desde quando, quais clientes/ambientes e os logs antes do erro; link no card.",
+        optional: true,
+        notes: "Só módulo revamp com erro relatado (principalmente em produção). Sub-tarefa sentry (mode=investigate), token de quem executa.");
+
     public static readonly IReadOnlyList<FlowDefinition> All =
     [
         // ───────────────────────────────────────────────────────────── Bug
@@ -52,7 +67,7 @@ public static class KnownFlows
         {
             Key = "bug-codigo-qa", Type = FlowType.Bug, Title = "Bug com correção de código (com QA no fluxo)",
             When = "Defeito no código de um repositório cujo fluxo tem PR para QA (legado, revamp-frontend).",
-            Signals = ["code-fix", "code-data-fix", "PR para a branch de QA"],
+            Signals = ["code-fix", "code-data-fix", "PR para a branch de QA", "issue do Sentry"],
             Stages =
             [
                 S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado (roteiro de regressão)."),
@@ -61,6 +76,7 @@ public static class KnownFlows
                 S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA",
                     notes: "O PRMake move para Dev Test in QA quando o PR da branch de QA mescla."),
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
+                SentryVerify("ambiente de QA"),
                 S("preparar-fechamento", "Preparar o fechamento", "task", C,
                     "Depois do merge: root cause, classificação + Bug Type, resumo PT/EN e Remaining zerado (sem mover o card)."),
                 S("validar-qa", "Validar em QA", "validation", U, "A pessoa conclui ao validar em QA (o diálogo oferece mover para Ready for QA)."),
@@ -73,7 +89,7 @@ public static class KnownFlows
         {
             Key = "bug-codigo-sem-qa", Type = FlowType.Bug, Title = "Bug com correção de código (sem QA no fluxo)",
             When = "Defeito no código de um repositório sem PR para QA (revamp-backend: só development).",
-            Signals = ["code-fix", "revamp-backend"],
+            Signals = ["code-fix", "revamp-backend", "issue do Sentry"],
             Stages =
             [
                 S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado."),
@@ -81,6 +97,7 @@ public static class KnownFlows
                 S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
                 S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho)."),
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
+                SentryVerify("ambiente onde o deploy chegou; em produção, o do cliente"),
                 S("fechar-card", "Fechar o card", "task", C,
                     "Root cause, classificação + Bug Type, resumo PT/EN, Remaining zerado e o estado final que a pergunta de fechamento autorizou.",
                     "Test in Production"),
@@ -195,10 +212,14 @@ public static class KnownFlows
         {
             Key = "bug-nao-reproduz", Type = FlowType.Bug, Title = "Não reproduz / sem retorno do cliente",
             When = "As tentativas não reproduzem o problema ou faltam dados do cliente.",
-            Signals = ["cannot-reproduce", "no-user-feedback"],
+            Signals = ["cannot-reproduce", "no-user-feedback", "Sentry sem ocorrências"],
             Stages =
             [
                 S("reproduzir", "Tentar reproduzir", "task", C, "Tentativas registradas (ambiente, usuário, passos)."),
+                SentryInvestigate with
+                {
+                    Unblock = "O Sentry confirma (ou não) o erro do cliente: eventos no ambiente e no período do relato, usuário mascarado, URL e o frame."
+                },
                 S("pedir-informacoes", "Pedir informações ao cliente", "task", U,
                     "A pessoa conclui quando o cliente responder — ou agenda a conferência (0103) para uma data."),
                 S("fechar-card", "Fechar o card", "task", C, "Classificação cannot-reproduce/no-user-feedback e resumo PT/EN."),
@@ -206,6 +227,8 @@ public static class KnownFlows
             Detours =
             [
                 D("O cliente respondeu com dados novos", "Voltar à análise com os dados (etapa pedida antes do fechamento); se reproduzir, o fluxo passa a ser o do tipo de solução."),
+                D("O Sentry mostra o erro do cliente, mesmo sem reproduzir (0118)",
+                    "Não é \"não reproduz\": voltar à análise com a issue e os eventos (etapa pedida antes do fechamento); o fluxo passa a ser o do tipo de solução."),
                 ExtraCheck,
             ],
             Closing = "Classificação cannot-reproduce ou no-user-feedback.",
@@ -234,9 +257,11 @@ public static class KnownFlows
                 S("comecar-tratamento", "Começar o tratamento (contexto de quem já analisou)", "task", A,
                     "prmake_handling_start com o que a pessoa já sabe — ou o 1º item de tratamento, que já começa sozinho. O botão " +
                     "\"Analisar bug\" some; estimativa inicial e publicar a situação viram sugestões."),
+                SentryInvestigate,
                 S("itens-da-solucao", "Itens da solução (dados, código, configuração, chamado, PR)", "task", C,
                     "Cada item concluído; a situação do card sai dos itens (chamado, PR, o que espera a pessoa) e cada item " +
                     "concluído sugere lançar horas."),
+                SentryVerify("ambiente onde o deploy chegou"),
                 S("fechamento-tratamento", "Fechamento do tratamento", "task", C,
                     "Ferramenta fechamento-tratamento (sugerida quando os itens terminam): texto do PRMake e RCA de TODOS os itens, " +
                     "root cause, classificação + Bug Type, resumo PT/EN e Remaining zerado."),
@@ -301,6 +326,9 @@ public static class KnownFlows
             Detours =
             [
                 D("Bug sem código (script, configuração, orientação)", "O RCA vai só no fechamento (root cause), no mesmo Modelo do RCA."),
+                D("Módulo revamp com issue no Sentry (0118)",
+                    "O RCA usa o Sentry: Impact com desde quando (1ª vez/1ª release) e o alcance (eventos, clientes, ambientes); Main Cause com o frame " +
+                    "confirmado no código; o link da issue no Ticket/Modified files. Depois do deploy, \"Conferir o erro no Sentry\" prova a solução."),
                 ExtraCheck,
             ],
             Closing = "Root cause no card no Modelo do RCA (Main Cause, Contributing Factors, Impact, Applied Solution, Action/Prevention Plan, Modified files, Ticket).",

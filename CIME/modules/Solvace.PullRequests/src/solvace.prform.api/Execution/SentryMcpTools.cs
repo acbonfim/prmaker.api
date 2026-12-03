@@ -42,12 +42,14 @@ public class SentryMcpTools(SentryService sentry)
     [Description("0118: detalhe de uma issue do Sentry (id, short id como BOS-API-1A ou o link) com a integracao de quem pediu: excecao e " +
                  "mensagem, frames do nosso codigo (arquivo:linha:funcao — confirme no codigo antes de citar), requisicao (sem querystring), " +
                  "tags que dizem onde/quem (environment, url, release, cliente/host com os valores mais comuns), breadcrumbs, contagens e " +
-                 "1a/ultima vez. Para citar na analise: link + desde quando + quantos/quais clientes; grave o link no card (prmake_link, kind other).")]
+                 "1a/ultima vez. Logs antes do erro: breadcrumbs (ate 60) de um evento (eventId). Para citar na analise: link + desde quando + quantos/quais clientes; grave o link no card (prmake_link, kind other).")]
     public Task<string> Issue(
         [Description("Numero do card (registro da consulta)")] string card,
         [Description("Issue: id, short id (BOS-API-1A) ou link do Sentry")] string issue,
         [Description("So o evento/tags deste ambiente (opcional)")] string? environment = null,
-        CancellationToken ct = default) => Safe(() => sentry.IssueAsync(issue, environment, ct));
+        [Description("Evento especifico (eventID de prmake_sentry_events); vazio = o recomendado")] string? eventId = null,
+        [Description("Quantos logs antes do erro (breadcrumbs: ILogger e chamadas HTTP) mostrar — padrao 15, ate 60 na investigacao")] int? breadcrumbs = null,
+        CancellationToken ct = default) => Safe(() => sentry.IssueAsync(issue, environment, ct, eventId, breadcrumbs));
 
     [McpServerTool(Name = "prmake_sentry_events", ReadOnly = true)]
     [Description("0118: eventos de uma issue do Sentry (quando, ambiente, URL/transacao, release, usuario mascarado) — para 'afeta quais " +
