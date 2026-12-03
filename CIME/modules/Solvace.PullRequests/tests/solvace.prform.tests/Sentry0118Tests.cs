@@ -112,6 +112,20 @@ public class Sentry0118Tests
     }
 
     [Fact]
+    public void Only_environments_that_exist_in_sentry_are_used()
+    {
+        var existing = new[] { "production", "ReleaseVersion", "qa" };
+        Assert.Equal(["ReleaseVersion"], SentryService.KnownEnvironments(["rc", "releaseversion"], existing, "sandboxefeso", out var note));
+        Assert.Null(note);
+        // nenhum existe: busca em todos e diz quais há (nunca um falso "sem ocorrências")
+        Assert.Empty(SentryService.KnownEnvironments(["rt", "HotfixVersion"], existing, "sandboxrt", out note));
+        Assert.Contains("production, ReleaseVersion, qa", note);
+        // lista desconhecida: mantém o pedido
+        Assert.Equal(["rc"], SentryService.KnownEnvironments(["rc"], null, "sandboxefeso", out note));
+        Assert.Null(note);
+    }
+
+    [Fact]
     public void Window_defaults_to_24h_and_never_passes_the_max()
     {
         var now = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
@@ -206,6 +220,24 @@ public class Sentry0118Tests
         Assert.Contains("environment=ReleaseVersion", query);
         Assert.Contains("start=2026-12-01T00:00:00", query);
         Assert.Contains("query=is:unresolved", query);
+    }
+
+    [Fact]
+    public async Task Environment_missing_in_sentry_searches_all_and_says_so()
+    {
+        var http = new FakeHttp(req => req.RequestUri!.AbsolutePath switch
+        {
+            var p when p.EndsWith("/projects/") => """[{"id":"11","slug":"bos-api"}]""",
+            var p when p.EndsWith("/environments/") => """[{"name":"production"},{"name":"Edge"}]""",
+            var p when p.EndsWith("/issues/") => "[]",
+            _ => null
+        });
+        var text = await Service(http, new Dictionary<string, string> { ["AuthToken"] = "t" })
+            .IssuesAsync(new SentryIssueQuery(Project: "bos-api", Environment: "sandboxrt"), default);
+        Assert.Contains("não existe no Sentry", text);
+        Assert.Contains("ambientes: todos", text);
+        var search = http.Requests.Single(r => r.RequestUri!.AbsolutePath.EndsWith("/issues/")).RequestUri!.Query;
+        Assert.DoesNotContain("environment=", search);
     }
 
     [Fact]

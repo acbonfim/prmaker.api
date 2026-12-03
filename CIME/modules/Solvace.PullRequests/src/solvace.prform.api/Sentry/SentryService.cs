@@ -70,7 +70,8 @@ public sealed partial class SentryService(
         var s = await SessionAsync(ct);
         var all = await ProjectsAsync(s, ct);
         var projects = ResolveProjects(s.Config, all, q.Module, q.Project, out var projectNote);
-        var envs = ResolveEnvironments(s.Config, q.Environment);
+        var envs = KnownEnvironments(ResolveEnvironments(s.Config, q.Environment), await EnvironmentsAsync(s, ct), q.Environment, out var envNote);
+        if (envNote is not null) projectNote = projectNote is null ? envNote : projectNote + " " + envNote;
         var (from, to, windowNote) = Window(q.From, q.To, s.Config.MaxDays);
         var limit = Math.Clamp(q.Limit ?? s.Config.MaxIssues, 1, s.Config.MaxIssues);
         var sort = q.Sort?.Trim().ToLowerInvariant() is "freq" or "new" or "user" or "date" ? q.Sort.Trim().ToLowerInvariant() : "date";
@@ -95,7 +96,7 @@ public sealed partial class SentryService(
     {
         var s = await SessionAsync(ct);
         var id = await IssueIdAsync(s, issue, ct);
-        var envs = ResolveEnvironments(s.Config, environment);
+        var envs = KnownEnvironments(ResolveEnvironments(s.Config, environment), await EnvironmentsAsync(s, ct), environment, out _);
         var envArgs = envs.Select(e => new KeyValuePair<string, string>("environment", e)).ToList();
 
         using var group = await GetAsync(s, $"organizations/{Org(s)}/issues/{id}/", [], ct);
@@ -120,7 +121,7 @@ public sealed partial class SentryService(
     {
         var s = await SessionAsync(ct);
         var id = await IssueIdAsync(s, issue, ct);
-        var envs = ResolveEnvironments(s.Config, environment);
+        var envs = KnownEnvironments(ResolveEnvironments(s.Config, environment), await EnvironmentsAsync(s, ct), environment, out _);
         var max = Math.Clamp(limit ?? s.Config.MaxEvents, 1, s.Config.MaxEvents);
         // full=false: data, título e tags (url, ambiente, release, cliente) bastam e a página fica pequena.
         var args = new List<KeyValuePair<string, string>> { new("full", "false") };
@@ -190,6 +191,22 @@ public sealed partial class SentryService(
             result.AddRange(map?.Environments ?? [part]);
         }
         return result.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Só os environments que existem no Sentry (sem diferenciar maiúsculas, com o nome de lá): filtro por um nome que não
+    /// existe voltaria vazio e viraria um falso "sem ocorrências". Nenhum existe → busca em todos e avisa quais há.
+    /// Lista desconhecida (falhou ao ler) → mantém o pedido.
+    /// </summary>
+    public static List<string> KnownEnvironments(List<string> wanted, IReadOnlyList<string>? existing, string? asked, out string? note)
+    {
+        note = null;
+        if (wanted.Count == 0 || existing is null || existing.Count == 0) return wanted;
+        var found = existing.Where(e => wanted.Contains(e, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (found.Count > 0) return found;
+        note = $"O ambiente \"{asked}\" ({string.Join(", ", wanted)}) não existe no Sentry — busquei em todos. Environments do Sentry: " +
+               $"{string.Join(", ", existing)} (o admin ajusta o mapa em Configurações → Integrações → Sentry).";
+        return [];
     }
 
     /// <summary>Janela da busca: padrão = últimas 24 h; nunca maior que <paramref name="maxDays"/> (corta o começo e avisa).</summary>
@@ -270,6 +287,27 @@ public sealed partial class SentryService(
         var result = list.Where(p => p.Id.Length > 0 && p.Slug.Length > 0).OrderBy(p => p.Slug, StringComparer.Ordinal).ToList();
         cache.Set(key, (IReadOnlyList<SentryProject>)result, ProjectsCacheFor);
         return result;
+    }
+
+    /// <summary>Environments da organização (cache 10 min por token); null se o Sentry não devolveu a lista.</summary>
+    private async Task<IReadOnlyList<string>?> EnvironmentsAsync(Session s, CancellationToken ct)
+    {
+        var key = $"sentry:environments:{s.Scope}:{s.Config.ApiBaseUrl}:{s.Config.Organization}";
+        if (cache.TryGetValue(key, out IReadOnlyList<string>? cached) && cached is not null) return cached;
+        try
+        {
+            using var doc = await GetAsync(s, $"organizations/{Org(s)}/environments/", [new("visibility", "visible")], ct);
+            IReadOnlyList<string> list = doc.RootElement.ValueKind == JsonValueKind.Array
+                ? doc.RootElement.EnumerateArray().Select(e => SentryText.Str(e, "name")).OfType<string>().Distinct(StringComparer.Ordinal).ToList()
+                : [];
+            cache.Set(key, list, ProjectsCacheFor);
+            return list;
+        }
+        catch (DomainException e)
+        {
+            logger.LogInformation("Sentry: environments da organização indisponíveis ({Message}); filtro como pedido.", e.Message);
+            return null;
+        }
     }
 
     private async Task<string> IssueIdAsync(Session s, string issue, CancellationToken ct)
