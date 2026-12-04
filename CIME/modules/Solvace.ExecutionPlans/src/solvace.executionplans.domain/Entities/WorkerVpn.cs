@@ -134,8 +134,8 @@ public partial class WorkerVpn
     }
 
     /// <summary>
-    /// O executor informa o estado. <paramref name="commandId"/> = o pedido que ele terminou (sai daqui). Conectada sem
-    /// <paramref name="since"/> conta a partir de agora (ou mantém o começo já conhecido).
+    /// O executor informa o estado. <paramref name="commandId"/> = o pedido que ele terminou (sai daqui). Conectada pelo
+    /// PRMake sem <paramref name="since"/> conta a partir de agora (ou mantém o começo já conhecido).
     /// </summary>
     public void Report(bool configured, string state, string? via, string? viaName, string? profile, string? message,
         DateTimeOffset? since, Guid? commandId, DateTimeOffset now)
@@ -149,8 +149,10 @@ public partial class WorkerVpn
         ViaName = Via is null ? null : Clean(viaName, 200);
         Profile = Clean(profile, 200);
         Message = Clean(message, MaxMessageLength);
+        // Ligada por fora: só a hora que o executor souber (a hora em que ele viu a VPN não é a hora em que ela ligou).
         ConnectedSince = state != WorkerVpnState.Connected ? null
             : since is { } s && s <= now ? s
+            : Via != WorkerVpnVia.Prmake ? null
             : wasConnected && ConnectedSince is not null ? ConnectedSince
             : now;
         ReportedAt = now;

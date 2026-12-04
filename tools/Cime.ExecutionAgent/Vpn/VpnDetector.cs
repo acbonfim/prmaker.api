@@ -23,6 +23,8 @@ public static partial class VpnDetector
 {
     public static async Task<ExternalVpn?> DetectAsync(CancellationToken ct)
     {
+        // Teste local (e2e) numa máquina com VPN de verdade ligada: PRMAKE_VPN_DETECT=none ignora a VPN de fora.
+        if (Environment.GetEnvironmentVariable("PRMAKE_VPN_DETECT") == "none") return null;
         if (Paths.IsMac)
         {
             var (code, output) = await Shell.RunAsync("/usr/sbin/scutil", ["--nc", "list"], timeout: TimeSpan.FromSeconds(10), ct: ct);

@@ -121,6 +121,9 @@ public class WorkerVpn0121Tests
         Assert.Equal("Solvace (IKEv2)", vpn.ViaName);
         Assert.False(vpn.Configured);
 
+        vpn.Report(false, WorkerVpnState.Connected, WorkerVpnVia.OpenVpnConnect, "OpenVPN Connect", null, null, null, null, Now.AddMinutes(1));
+        Assert.Null(vpn.ConnectedSince); // sem a hora de verdade, não inventa "desde"
+
         Assert.Throws<DomainException>(() => vpn.Report(true, "flying", null, null, null, null, null, null, Now));
     }
 }
