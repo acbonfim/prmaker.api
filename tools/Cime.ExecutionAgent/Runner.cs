@@ -29,6 +29,8 @@ public sealed class Runner(AgentConfig config)
     /// <summary>0074: aviso para a promoção de PRs (o mesmo sinal do relay; o laço da promoção é independente do limite de pedidos do Claude).</summary>
     private readonly SemaphoreSlim _wakePromotion = new(0, 1);
     private readonly SemaphoreSlim _wakeAws = new(0, 1);
+    /// <summary>0121: aviso para o laço da VPN (pedido da tela).</summary>
+    private readonly SemaphoreSlim _wakeVpn = new(0, 1);
     private RelayListener? _relay;
 
     public async Task<int> RunAsync(CancellationToken stopping)
@@ -68,6 +70,8 @@ public sealed class Runner(AgentConfig config)
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),
             PromotionLoopAsync(client, stopping),
             AwsDeployLoopAsync(client, stopping),
+            // 0121: VPN pela barra do topo (pedido da tela + conferência a cada 15 s).
+            VpnLoopAsync(client, stopping),
             // 0110: clones adiantados (ManagedRepositoriesPrefetch) logo depois de ligar e a cada 6 h — vazio = nada.
             Every(ManagedPrefetchEvery, () => ManagedPrefetchAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(30)));
 
@@ -427,6 +431,60 @@ public sealed class Runner(AgentConfig config)
         catch (SemaphoreFullException)
         {
             // já avisado
+        }
+        try
+        {
+            if (_wakeVpn.CurrentCount == 0) _wakeVpn.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // já avisado
+        }
+    }
+
+    /// <summary>
+    /// 0121: VPN pela barra do topo. Laço próprio, sem o Claude: o pedido da tela (acordado pelo relay; sem ele, a cada
+    /// conferência) e a conferência do estado a cada 15 s — o PRMake só recebe quando muda.
+    /// </summary>
+    private async Task VpnLoopAsync(PrmakeClient client, CancellationToken stopping)
+    {
+        var runner = new VpnRunner(client, () => VpnSettings.Load(), s => new VpnEngine(s), VpnDetector.DetectAsync);
+        await Delay(TimeSpan.FromSeconds(10), stopping);
+        var woke = true;
+        var failures = 0;
+        while (!stopping.IsCancellationRequested)
+        {
+            if (_revoked)
+            {
+                await Delay(TimeSpan.FromMinutes(5), stopping);
+                continue;
+            }
+            try
+            {
+                // Com o relay, só pergunta pelo pedido quando acordado; sem ele, em toda volta.
+                await runner.TickAsync(woke || _relay?.Connected != true, stopping);
+                failures = 0;
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (PrmakeException e) when (e.Status == HttpStatusCode.NotFound)
+            {
+                // API ainda sem a 0121
+                await Delay(TimeSpan.FromMinutes(30), stopping);
+                continue;
+            }
+            catch (Exception e)
+            {
+                failures++;
+                var wait = TimeSpan.FromSeconds(Math.Min(120, 5 << Math.Min(failures, 5)));
+                Log.Warn($"VPN: {e.Message} — nova tentativa em {wait.TotalSeconds:0} s");
+                await Delay(wait, stopping);
+                continue;
+            }
+            try { woke = await _wakeVpn.WaitAsync(VpnRunner.CheckEvery, stopping); }
+            catch (OperationCanceledException) { break; }
         }
     }
 

@@ -70,6 +70,7 @@ builder.Services.AddScoped<solvace.executionplans.application.Contracts.IWorkIte
 builder.Services.AddScoped<solvace.prform.Promotion.PromotionService>();  // 0074: promoção de PRs em lote
 builder.Services.AddScoped<solvace.prform.Promotion.PromotionParser>();
 builder.Services.AddScoped<solvace.prform.AwsDeploy.AwsDeployService>();  // 0100: aba AWS (índice, retrato, fila de coleta da máquina)
+builder.Services.AddScoped<solvace.prform.Vpn.VpnService>();  // 0121: VPN pela barra do topo (estado por executor + pedido conectar/desligar)
 // 0118: Sentry (só leitura) com o token pessoal de quem pediu.
 builder.Services.AddScoped<solvace.prform.Sentry.SentryService>();
 builder.Services.AddHttpClient(solvace.prform.Sentry.SentryService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));

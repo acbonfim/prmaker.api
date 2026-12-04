@@ -10,6 +10,7 @@ using Cime.ExecutionAgent;
 //   repos [list|ensure|clone|fetch|prefetch]             0110: repositórios gerenciados (clone parcial em ~/.prmake/repos)
 //   git-credential get                                   0110: credential helper só dos repositórios gerenciados
 //   github [status|connect]                              0110: o instalador conecta o GitHub do PRMake pelo gh desta máquina
+//   vpn [setup|status|connect|disconnect|remove]         0121: VPN pela barra do topo (prepara o motor uma vez)
 //   version
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -36,6 +37,10 @@ try
 
         case "github":
             return await ReposCli.GitHubAsync(args);
+
+        // 0121: VPN pela barra do topo do PRMake.
+        case "vpn":
+            return await VpnSetup.CliAsync(args);
 
         case "register":
         {
@@ -142,6 +147,8 @@ try
                   repos [list | ensure <repo> | clone <repo> | fetch [repo] | prefetch]
                                                           repositórios gerenciados (clone parcial em ~/.prmake/repos)
                   github [status | connect]               conecta o GitHub do PRMake pelo gh desta máquina
+                  vpn [setup | status | connect | disconnect | remove]
+                                                          VPN pela barra do PRMake (setup uma vez por máquina)
                   run                                     o laço (o serviço chama este)
                 """);
             return command == "help" ? 0 : 1;

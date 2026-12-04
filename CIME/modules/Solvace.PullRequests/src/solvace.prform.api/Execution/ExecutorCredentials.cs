@@ -62,7 +62,8 @@ public partial class ExecutorCredentialMiddleware(RequestDelegate next)
 
     // 0052: a análise lê a engenharia reversa do card (contexto, índice, itens, impacto) e registra a consulta.
     // 0100: o laço AWS do executor pega a coleta (AwsDeployExecutor) e o script grava índice/retrato (AwsDeploy).
-    [GeneratedRegex(@"^/(api/v[\d.]+/(ExecutionQueue|ExecutionWorker|ExecutionPlan|PromotionExecutor|AwsDeploy|AwsDeployExecutor|Skills|ReverseEngineering/(for-card|index|items|impact|consulted))(/|$)|mcp(/|$))", RegexOptions.IgnoreCase)]
+    // 0121: o laço da VPN pega o pedido desta máquina e informa o estado (VpnExecutor) — nunca o Vpn da tela.
+    [GeneratedRegex(@"^/(api/v[\d.]+/(ExecutionQueue|ExecutionWorker|ExecutionPlan|PromotionExecutor|AwsDeploy|AwsDeployExecutor|VpnExecutor|Skills|ReverseEngineering/(for-card|index|items|impact|consulted))(/|$)|mcp(/|$))", RegexOptions.IgnoreCase)]
     private static partial Regex AllowedPath();
 
     public async Task InvokeAsync(HttpContext context, IExecutionQueueApplication queue, IMemoryCache cache)

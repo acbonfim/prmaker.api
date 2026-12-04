@@ -27,6 +27,12 @@ public static class ExecutionPlanRealTimeEvents
     public const string EventWorkersChanged = "executionWorkersChanged";
 
     /// <summary>
+    /// 0121: a VPN de um executor do usuário mudou (estado ou pedido), no grupo <see cref="PendingGroup"/>. Payload:
+    /// { userId } — a barra do topo refaz <c>GET Vpn</c> se for dela. Nunca o código do autenticador.
+    /// </summary>
+    public const string EventVpnChanged = "vpnChanged";
+
+    /// <summary>
     /// 0068: pode haver pedido para os executores do usuário — o <c>prmake-agent</c> conectado ao relay consulta a fila
     /// (<c>GET ExecutionQueue/next</c>). Só um sinal, sem payload: a fila em si só sai pela credencial do executor.
     /// </summary>

@@ -55,6 +55,8 @@ public class ExecutionPlanContext : DbContext
     public DbSet<AwsPipeline> AwsPipelines { get; set; }
     public DbSet<AwsCardSnapshot> AwsCardSnapshots { get; set; }
     public DbSet<AwsRefresh> AwsRefreshes { get; set; }
+    /// <summary>0121: VPN de cada executor (estado + pedido conectar/desligar pendente).</summary>
+    public DbSet<WorkerVpn> WorkerVpns { get; set; }
     // 0102: perguntas da Base Solvace respondidas pelo executor.
     public DbSet<BaseQuestion> BaseQuestions { get; set; }
     public DbSet<AiGeneration> AiGenerations { get; set; }
@@ -871,6 +873,24 @@ public class ExecutionPlanContext : DbContext
 
             entity.HasIndex(e => new { e.RequestedByUserId, e.Status });
             entity.HasIndex(e => new { e.CardNumber, e.CreatedAt });
+        });
+
+        modelBuilder.Entity<WorkerVpn>(entity =>
+        {
+            entity.ToTable("WorkerVpns");
+            entity.HasKey(e => e.WorkerId);
+            entity.Property(e => e.WorkerId).ValueGeneratedNever();
+            entity.Property(e => e.State).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Via).HasMaxLength(30);
+            entity.Property(e => e.ViaName).HasMaxLength(200);
+            entity.Property(e => e.Profile).HasMaxLength(200);
+            entity.Property(e => e.Message).HasMaxLength(WorkerVpn.MaxMessageLength);
+            entity.Property(e => e.CommandAction).HasMaxLength(20);
+            entity.Property(e => e.CommandCode).HasMaxLength(12);
+            entity.Property(e => e.CommandRequestedBy).HasMaxLength(200);
+            entity.Property(e => e.RowVersion).IsRowVersion();
+
+            entity.HasIndex(e => e.OwnerUserId);
         });
 
         modelBuilder.Entity<ExecutionWorker>(entity =>
