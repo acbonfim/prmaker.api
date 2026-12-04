@@ -17,13 +17,15 @@ public interface IVpnEngine
 
 /// <summary>
 /// 0121: laço da VPN do executor — pega o pedido da tela (conectar com o código / desligar) quando o relay acorda, confere
-/// a VPN a cada <see cref="CheckEvery"/> (motor do PRMake primeiro; desconectado, a VPN ligada por fora) e só avisa o
+/// a VPN a cada <see cref="CheckEvery"/> (só local: scutil/interfaces) (motor do PRMake primeiro; desconectado, a VPN ligada por fora) e só avisa o
 /// PRMake quando o estado muda ou a cada <see cref="ReportEvery"/>.
 /// </summary>
 public sealed class VpnRunner(IVpnApi api, Func<VpnSettings?> loadSettings, Func<VpnSettings, IVpnEngine> engineFor,
     Func<CancellationToken, Task<ExternalVpn?>> detect, Func<DateTimeOffset>? now = null)
 {
-    public static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(5);
+    /// <summary>Sem o relay (que acorda na hora), pergunta pelo pedido da tela neste ritmo — a conferência local é mais frequente.</summary>
+    public static readonly TimeSpan CommandPollEvery = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan ReportEvery = TimeSpan.FromMinutes(5);
     /// <summary>O motor reinicia em segundos depois de desligar: só diz "não respondeu" se continuar assim.</summary>
     public static readonly TimeSpan UnreachableGrace = TimeSpan.FromSeconds(45);

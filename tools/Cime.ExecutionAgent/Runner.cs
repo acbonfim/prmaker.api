@@ -63,8 +63,9 @@ public sealed class Runner(AgentConfig config)
             // 0108: canal local tela ↔ executor (/local/*) no mesmo servidor da tela ao vivo.
             // 0109: + "Meus acessos" (senhas de banco e de ambiente só nesta máquina).
             // 0110: + "Repositórios" (clonar agora, atualizar o gerenciado, escolher entre dois clones).
+            // 0121: + "Preparar esta máquina" no painel da VPN.
             new LiveView(config, new LocalChannel([new GitHubLocal(client), new CredentialsLocal(apiBase: ConfigStore.ResolveApiBase(config)),
-                new ReposLocal(client)], client, config.Name)).RunAsync(stopping),
+                new ReposLocal(client), new VpnLocal(config.WorkerId)], client, config.Name)).RunAsync(stopping),
             Every(() => ReportInterval(_state), () => ReportAsync(client, stopping), stopping),
             Every(DoctorEvery, () => DoctorAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(5)),
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),
@@ -452,6 +453,7 @@ public sealed class Runner(AgentConfig config)
         await Delay(TimeSpan.FromSeconds(10), stopping);
         var woke = true;
         var failures = 0;
+        var lastPoll = DateTimeOffset.MinValue;
         while (!stopping.IsCancellationRequested)
         {
             if (_revoked)
@@ -461,8 +463,10 @@ public sealed class Runner(AgentConfig config)
             }
             try
             {
-                // Com o relay, só pergunta pelo pedido quando acordado; sem ele, em toda volta.
-                await runner.TickAsync(woke || _relay?.Connected != true, stopping);
+                // Com o relay, só pergunta pelo pedido quando acordado; sem ele, a cada 15 s (a conferência é a cada 5 s).
+                var poll = woke || (_relay?.Connected != true && DateTimeOffset.UtcNow - lastPoll >= VpnRunner.CommandPollEvery);
+                if (poll) lastPoll = DateTimeOffset.UtcNow;
+                await runner.TickAsync(poll, stopping);
                 failures = 0;
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -477,8 +481,9 @@ public sealed class Runner(AgentConfig config)
             }
             catch (Exception e)
             {
+                // A VPN acabou de cair ou subir: a rede troca de caminho e a primeira chamada costuma falhar — tenta logo.
                 failures++;
-                var wait = TimeSpan.FromSeconds(Math.Min(120, 5 << Math.Min(failures, 5)));
+                var wait = TimeSpan.FromSeconds(Math.Min(120, 3 << Math.Min(failures - 1, 5)));
                 Log.Warn($"VPN: {e.Message} — nova tentativa em {wait.TotalSeconds:0} s");
                 await Delay(wait, stopping);
                 continue;
