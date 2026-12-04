@@ -140,6 +140,7 @@ resource "google_project_service" "apis" {
     "sts.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "pubsub.googleapis.com",
+    "translate.googleapis.com", # 0119: tradutor da barra do topo
   ])
   service            = each.value
   disable_on_destroy = false
@@ -230,6 +231,16 @@ resource "google_secret_manager_secret_iam_member" "service_files" {
 resource "google_service_account" "runtime" {
   account_id   = "cime-run-runtime"
   display_name = "Runtime SA dos serviços Cloud Run CIME"
+}
+
+# 0119: a API traduz o texto do tradutor da barra do topo (Cloud Translation) com a conta de runtime — sem chave.
+# Custo: 500 mil caracteres/mês grátis, depois US$ 20 por milhão.
+resource "google_project_iam_member" "runtime_translate" {
+  project = var.project_id
+  role    = "roles/cloudtranslate.user"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+
+  depends_on = [google_project_service.apis]
 }
 
 # Runtime SA pode ler apenas os secrets efetivamente usados pelos serviços.

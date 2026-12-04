@@ -74,6 +74,11 @@ builder.Services.AddScoped<solvace.prform.AwsDeploy.AwsDeployService>();  // 010
 builder.Services.AddScoped<solvace.prform.Sentry.SentryService>();
 builder.Services.AddHttpClient(solvace.prform.Sentry.SentryService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<solvace.prform.Home.HomeCardsService>();
+// 0119: tradutor da barra do topo (Google Cloud Translation pela conta de serviço do Cloud Run; sem banco, sem IA).
+builder.Services.Configure<solvace.prform.Translation.TranslationOptions>(builder.Configuration.GetSection(solvace.prform.Translation.TranslationOptions.SectionName));
+builder.Services.AddSingleton<solvace.prform.Translation.GoogleTranslationCredential>();
+builder.Services.AddScoped<solvace.prform.Translation.TranslationService>();
+builder.Services.AddHttpClient(solvace.prform.Translation.TranslationService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
 // 0099 (ajustes 2): acompanhamento do épico (PRs, DevOps, AWS em lote) e perfil de quem pede (papéis do schema auth).
 builder.Services.AddScoped<solvace.prform.Execution.EpicMonitorService>();
 builder.Services.AddScoped<solvace.prform.Execution.DeskProfileService>();
