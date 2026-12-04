@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -128,6 +129,10 @@ public static class PluginSettingsCatalog
             new("filtro", "Filtro", "Regras extras para deixar artigos de teste de fora (somadas ao filtro fixo do código)."),
             new("sync", "Sincronização", "Quando a skill faz a carga completa.")
         ]),
+        new("tradutor", "Tradutor", "translate", "Tradutor da barra do topo: quanto pode ser traduzido por mês e quanto já foi.",
+        [
+            new("limite", "Limite do mês", "O Google cobra pelos caracteres enviados: os primeiros 500.000 do mês são grátis e depois US$ 20 por milhão. Tradução repetida não conta.")
+        ]),
         new("integracoes", "Integrações", "hub", "GitHub, Sentry, Teams, tempo real e o serviço de imagens.",
         [
             new("github", "GitHub", "Organização, repositório e token do GitHub."),
@@ -198,6 +203,12 @@ public static class PluginSettingsCatalog
 
     private static List<SettingDef> Build() =>
     [
+        // ============================================================== Tradutor (0120)
+        new() { Section = "tradutor", Group = "limite", Plugin = Skills, Key = SkillsConfigurationKeys.TranslatorMonthlyCharLimit, Type = SettingTypes.Number, ReadBy = Api,
+            Label = "Limite de caracteres por mês",
+            Help = "Ao chegar no limite, o tradutor avisa e para até o mês seguinte. 500.000 = só a cota grátis do Google. 0 desliga o tradutor.",
+            Default = solvace.prform.Translation.TranslationService.DefaultMonthlyCharLimit.ToString(CultureInfo.InvariantCulture), Min = 0, Max = 100_000_000, Unit = "caracteres" },
+
         // ============================================================== Azure DevOps — Conexão
         new() { Section = "devops", Group = "conexao", Plugin = DevOps, Key = "Organization", Type = SettingTypes.Text, ReadBy = ApiFe,
             Label = "Organização", Help = "Nome da organização no Azure DevOps (o que vem depois de dev.azure.com/)." },

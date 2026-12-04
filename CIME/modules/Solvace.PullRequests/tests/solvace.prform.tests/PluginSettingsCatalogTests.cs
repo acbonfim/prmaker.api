@@ -40,7 +40,7 @@ public class PluginSettingsCatalogTests
     [Fact]
     public void Sections_have_the_contract_keys_in_order_and_no_empty_group()
     {
-        Assert.Equal(["devops", "sla", "branches", "analise", "executor", "itens", "assistente", "ia", "prompts", "engenharia-reversa", "knowledge", "integracoes"],
+        Assert.Equal(["devops", "sla", "branches", "analise", "executor", "itens", "assistente", "ia", "prompts", "engenharia-reversa", "knowledge", "tradutor", "integracoes"],
             PluginSettingsCatalog.Sections.Select(s => s.Key));
         foreach (var section in PluginSettingsCatalog.Sections)
         {
@@ -162,7 +162,8 @@ public class PluginSettingsCatalogTests
         // 46 do inventário + WorkItemTypes (0085 r4) + BranchNamePatternUserStory (0085 r6) + ValidationEnvironments (0092)
         // + ReverseEngineeringPracticalMinQuestions (0097) + AwsDeployEnvironments/FollowMinutes/FollowMax (0100)
         // + BaseAskExecutorModel/Effort/DeepEffort (0102) + DatabaseServers (0109) + ManagedRepositoriesPrefetch (0110)
-        // + AiExecutorModel/Effort/TimeoutSeconds (0111) + Specialist{Case,Desk,Prmake}Instructions/BaseAskInstructions (0112).
-        Assert.Equal(66, Fields.Count(f => f.Plugin == PluginSettingsCatalog.Skills));
+        // + AiExecutorModel/Effort/TimeoutSeconds (0111) + Specialist{Case,Desk,Prmake}Instructions/BaseAskInstructions (0112)
+        // + TranslatorMonthlyCharLimit (0120).
+        Assert.Equal(67, Fields.Count(f => f.Plugin == PluginSettingsCatalog.Skills));
     }
 }

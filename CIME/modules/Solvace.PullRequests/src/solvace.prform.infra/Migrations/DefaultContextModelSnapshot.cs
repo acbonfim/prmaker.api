@@ -597,6 +597,26 @@ namespace solvace.prform.infra.Migrations
                     b.ToTable("PullRequests", "prform");
                 });
 
+            modelBuilder.Entity("solvace.prform.domain.Entities.TranslationUsage", b =>
+                {
+                    b.Property<string>("Month")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<long>("Characters")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Requests")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Month");
+
+                    b.ToTable("TranslationUsage", "prform");
+                });
+
             modelBuilder.Entity("solvace.prform.domain.Entities.Usage.UsageEvent", b =>
                 {
                     b.Property<long>("Id")
