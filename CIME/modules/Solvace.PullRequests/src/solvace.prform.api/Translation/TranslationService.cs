@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -115,7 +114,8 @@ public sealed partial class TranslationService(
 
         using var message = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            Content = JsonContent.Create(new GoogleRequest(text, target, source, "text"), options: Json)
+            // Corpo pronto (com Content-Length), não em streaming: o texto tem no máximo alguns KB.
+            Content = new StringContent(JsonSerializer.Serialize(new GoogleRequest(text, target, source, "text"), Json), Encoding.UTF8, "application/json")
         };
         if (string.IsNullOrWhiteSpace(o.ApiKey))
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await credential.TokenAsync(ct));
