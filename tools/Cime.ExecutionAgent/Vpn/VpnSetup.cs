@@ -79,110 +79,197 @@ public static partial class VpnSetup
     {
         if (!Paths.IsWindows && Environment.UserName == "root")
             throw new InvalidOperationException("rode sem sudo: o setup pede a senha de administrador só no passo que precisa (e guarda a senha da VPN na SUA pasta).");
-        if (Paths.IsWindows && !await IsWindowsAdminAsync())
-            throw new InvalidOperationException("no Windows, abra o PowerShell como administrador (botão direito → Executar como administrador) e rode de novo: prmake-agent vpn setup");
 
-        // 1. perfil
-        var profilePath = profileArg ?? PickProfile();
-        if (profilePath is null)
+        var profiles = Profiles();
+        Profile? profile;
+        if (profileArg is not null)
+            profile = File.Exists(profileArg) ? ProfileFrom(profileArg) : throw new InvalidOperationException($"perfil não encontrado: {profileArg}");
+        else if (profiles.Count <= 1)
+            profile = profiles.FirstOrDefault();
+        else
+        {
+            Console.WriteLine("perfis do OpenVPN Connect:");
+            for (var i = 0; i < profiles.Count; i++) Console.WriteLine($"  {i + 1}. {profiles[i].Name}");
+            var answer = Ask("qual (número): ");
+            profile = int.TryParse(answer, out var n) && n >= 1 && n <= profiles.Count ? profiles[n - 1] : null;
+        }
+        if (profile is null)
         {
             Console.WriteLine(OperatingSystem.IsLinux()
                 ? "Informe o perfil: prmake-agent vpn setup --profile /caminho/perfil.ovpn (o mesmo arquivo usado no openvpn3 ou baixado do portal da VPN)."
                 : "Não achei perfil no OpenVPN Connect desta máquina. Importe o perfil nele (ou informe: --profile /caminho/perfil.ovpn).");
             return 2;
         }
-        var profileText = await File.ReadAllTextAsync(profilePath);
-        var meta = ProfileMeta.Parse(profileText);
-        Console.WriteLine($"perfil: {meta.Name ?? Path.GetFileName(profilePath)} ({profilePath})");
+        Console.WriteLine($"perfil: {profile.Name} ({profile.Path})");
 
-        // 2. motor
-        var openvpn = FindOpenVpn();
-        if (openvpn is null)
-        {
-            Console.WriteLine(InstallHint());
-            return 2;
-        }
-        var version = await OpenVpnVersionAsync(openvpn);
-        Console.WriteLine($"motor: {openvpn} ({version ?? "versão desconhecida"})");
-        if (version is { } v && Version.TryParse(v, out var parsed) && parsed < new Version(2, 5))
-            Console.WriteLine("aviso: o perfil da Solvace precisa do OpenVPN 2.5 ou mais novo — atualize o motor se a conexão falhar.");
-
-        // 3. usuário e senha
-        var previous = VpnSettings.Load();
         string? username = null, password = null;
-        if (meta.NeedsPassword)
+        if (profile.NeedsPassword)
         {
-            username = userArg ?? meta.Username ?? Ask("usuário da VPN: ");
+            var previous = VpnSettings.Load();
+            username = userArg ?? profile.Username ?? Ask("usuário da VPN: ");
             password = passwordFromStdin ? Console.In.ReadLine() : AskSecret($"senha da VPN de {username} (fica só nesta máquina; Enter = manter a atual): ");
             if (string.IsNullOrEmpty(password) && previous?.Username == username) password = previous?.Password;
-            if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
-                throw new InvalidOperationException("usuário e senha da VPN são obrigatórios para este perfil.");
         }
 
-        // 4. serviço do sistema
-        var settings = new VpnSettings
+        var result = await PrepareAsync(new SetupRequest(profile.Path, username, password), Elevation.Terminal, Console.WriteLine, CancellationToken.None);
+        if (!result.Ok)
         {
-            Profile = meta.Name ?? Path.GetFileNameWithoutExtension(profilePath),
-            ProfileSource = profilePath,
-            Username = username,
-            Password = password,
-            NeedsPassword = meta.NeedsPassword,
-            ManagementPort = previous?.ManagementPort is > 0 and var p && p == VpnSettings.DefaultManagementPort ? p : FreePort(),
-            ManagementPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant(),
-            InstalledAt = DateTimeOffset.UtcNow
-        };
-        var installed = Paths.IsMac ? await InstallMacAsync(openvpn, profileText, settings)
-            : Paths.IsWindows ? await InstallWindowsAsync(openvpn, profileText, settings)
-            : await InstallLinuxAsync(openvpn, profileText, settings);
-        if (!installed) return 1;
-        settings.Save();
-
-        // 5. conferência
-        Console.Write("esperando o serviço da VPN responder");
-        var engine = new VpnEngine(settings, _ => { });
-        for (var i = 0; i < 20; i++)
-        {
-            var status = await engine.ProbeAsync(CancellationToken.None);
-            if (status.Reachable)
-            {
-                Console.WriteLine(" ok");
-                Console.WriteLine("""
-
-                    Pronto. Conecte pelo ícone da VPN na barra do PRMake (de qualquer lugar, com o código do autenticador)
-                    ou aqui: prmake-agent vpn connect
-                    O OpenVPN Connect pode continuar instalado: o PRMake não liga uma VPN por cima de outra já conectada.
-                    """);
-                return 0;
-            }
-            Console.Write('.');
-            await Task.Delay(1000);
+            Console.WriteLine(result.Error);
+            return 1;
         }
-        Console.WriteLine();
-        Console.WriteLine($"o serviço não respondeu na porta {settings.ManagementPort}. Veja o log: {EngineLogPath()}");
-        return 1;
+        Console.WriteLine("""
+
+            Pronto. Conecte pelo ícone da VPN na barra do PRMake (de qualquer lugar, com o código do autenticador)
+            ou aqui: prmake-agent vpn connect
+            O OpenVPN Connect pode continuar instalado: o PRMake não liga uma VPN por cima de outra já conectada.
+            """);
+        return 0;
     }
 
-    /// <summary>Perfis do OpenVPN Connect desta máquina (o mais recente; iguais contam uma vez; vários diferentes → pergunta).</summary>
-    private static string? PickProfile()
+    // ── preparo (terminal e tela) ────────────────────────────────────────────────────────────────
+
+    /// <summary>Como pedir administrador: no terminal (sudo) ou pela janela do sistema (macOS, polkit, UAC) — a tela usa esta.</summary>
+    public enum Elevation { Terminal, Window }
+
+    public sealed record SetupRequest(string ProfilePath, string? Username, string? Password);
+
+    public sealed record SetupResult(bool Ok, string? Error);
+
+    /// <summary>Perfil disponível nesta máquina (<see cref="Id"/> = nome do arquivo).</summary>
+    public sealed record Profile(string Id, string Path, string Name, string? Username, bool NeedsPassword);
+
+    /// <summary>Perfis do OpenVPN Connect desta máquina — o mais recente primeiro, iguais uma vez só.</summary>
+    public static List<Profile> Profiles(string? dir = null)
     {
-        var dir = Paths.IsMac ? Path.Combine(Paths.Home, "Library", "Application Support", "OpenVPN Connect", "profiles")
+        dir ??= Paths.IsMac ? Path.Combine(Paths.Home, "Library", "Application Support", "OpenVPN Connect", "profiles")
             : Paths.IsWindows ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenVPN Connect", "profiles")
             : null;
-        if (dir is null || !Directory.Exists(dir)) return null;
-        var files = Directory.GetFiles(dir, "*.ovpn")
+        if (dir is null || !Directory.Exists(dir)) return [];
+        return Directory.GetFiles(dir, "*.ovpn")
             .Select(f => new FileInfo(f))
             .OrderBy(f => f.Name.Equals("bundled.ovpn", StringComparison.OrdinalIgnoreCase))
             .ThenByDescending(f => f.LastWriteTimeUtc)
             .GroupBy(f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.FullName))))
+            .Select(g => ProfileFrom(g.First().FullName))
+            // O OpenVPN Connect guarda o perfil importado e uma cópia "bundled" quase igual: o mesmo nome conta uma vez.
+            .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
-        if (files.Count <= 1) return files.FirstOrDefault()?.FullName;
-        Console.WriteLine("perfis do OpenVPN Connect:");
-        for (var i = 0; i < files.Count; i++)
-            Console.WriteLine($"  {i + 1}. {ProfileMeta.Parse(File.ReadAllText(files[i].FullName)).Name ?? files[i].Name}");
-        var answer = Ask("qual (número): ");
-        return int.TryParse(answer, out var n) && n >= 1 && n <= files.Count ? files[n - 1].FullName : null;
     }
+
+    private static Profile ProfileFrom(string path)
+    {
+        var meta = ProfileMeta.Parse(File.ReadAllText(path));
+        return new Profile(Path.GetFileName(path), path, meta.Name ?? Path.GetFileNameWithoutExtension(path), meta.Username, meta.NeedsPassword);
+    }
+
+    /// <summary>
+    /// Prepara a máquina: instala o motor se faltar (brew / winget / apt), monta a configuração a partir do perfil, instala o
+    /// serviço do sistema pedindo administrador UMA vez (<paramref name="how"/>), guarda a senha da VPN só aqui e confere
+    /// que o serviço responde. <paramref name="step"/> recebe o andamento em texto para a pessoa (nunca senha).
+    /// </summary>
+    public static async Task<SetupResult> PrepareAsync(SetupRequest request, Elevation how, Action<string> step, CancellationToken ct)
+    {
+        var profileText = await File.ReadAllTextAsync(request.ProfilePath, ct);
+        var meta = ProfileMeta.Parse(profileText);
+        var previous = VpnSettings.Load();
+        var password = string.IsNullOrEmpty(request.Password) && previous?.Username == request.Username ? previous?.Password : request.Password;
+        if (meta.NeedsPassword && (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(password)))
+            return new SetupResult(false, "Informe o usuário e a senha da VPN.");
+
+        var openvpn = FindOpenVpn();
+        if (openvpn is null)
+        {
+            step("Instalando o programa da VPN (OpenVPN) — pode levar alguns minutos…");
+            var installError = await InstallEngineAsync(how, ct);
+            openvpn = FindOpenVpn();
+            if (openvpn is null) return new SetupResult(false, installError ?? InstallHint());
+        }
+        var version = await OpenVpnVersionAsync(openvpn);
+        step($"Programa da VPN: OpenVPN {version ?? "(versão desconhecida)"}");
+
+        var settings = new VpnSettings
+        {
+            Profile = meta.Name ?? Path.GetFileNameWithoutExtension(request.ProfilePath),
+            ProfileSource = request.ProfilePath,
+            Username = meta.NeedsPassword ? request.Username!.Trim() : null,
+            Password = meta.NeedsPassword ? password : null,
+            NeedsPassword = meta.NeedsPassword,
+            ManagementPort = FreePort(previous?.ManagementPort),
+            ManagementPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant(),
+            InstalledAt = DateTimeOffset.UtcNow
+        };
+
+        var (stage, script) = StageInstall(openvpn, profileText, settings);
+        try
+        {
+            step(how == Elevation.Window
+                ? "Confirme a senha de administrador do computador na janela que abriu…"
+                : "Instalando o serviço da VPN (pede a senha de administrador do computador):");
+            var (ok, detail) = await RunElevatedAsync(script, how, ct);
+            if (!ok)
+                return new SetupResult(false, detail ?? "A instalação do serviço da VPN não terminou (senha de administrador cancelada ou recusada).");
+        }
+        finally
+        {
+            try { Directory.Delete(stage, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        settings.Save();
+
+        step("Esperando o serviço da VPN responder…");
+        var engine = new VpnEngine(settings, _ => { });
+        for (var i = 0; i < 25; i++)
+        {
+            if ((await engine.ProbeAsync(ct)).Reachable) return new SetupResult(true, null);
+            await Task.Delay(1000, ct);
+        }
+        return new SetupResult(false, $"O serviço da VPN foi instalado mas não respondeu. Veja o log: {EngineLogPath()}");
+    }
+
+    /// <summary>Motor que falta: macOS pelo Homebrew (sem administrador), Windows pelo winget (o instalador pede), Linux apt/dnf.</summary>
+    private static async Task<string?> InstallEngineAsync(Elevation how, CancellationToken ct)
+    {
+        var timeout = TimeSpan.FromMinutes(20);
+        if (Paths.IsMac)
+        {
+            var brew = new[] { "/opt/homebrew/bin/brew", "/usr/local/bin/brew" }.FirstOrDefault(File.Exists) ?? Shell.Which("brew");
+            if (brew is null)
+                return "Este Mac não tem o Homebrew, que instala o programa da VPN. Instale o Homebrew (https://brew.sh) e tente de novo.";
+            var (code, output) = await Shell.RunAsync(brew, ["install", "openvpn"], timeout: timeout, ct: ct,
+                env: new Dictionary<string, string> { ["HOMEBREW_NO_AUTO_UPDATE"] = "1", ["NONINTERACTIVE"] = "1", ["HOMEBREW_NO_ENV_HINTS"] = "1" });
+            return code == 0 ? null : $"O Homebrew não conseguiu instalar o OpenVPN: {Last(output)}";
+        }
+        if (Paths.IsWindows)
+        {
+            var winget = Shell.Which("winget");
+            if (winget is null)
+                return "Este Windows não tem o winget. Instale o OpenVPN (https://openvpn.net/community-downloads/) e tente de novo.";
+            var (code, output) = await Shell.RunAsync(winget, ["install", "-e", "--id", "OpenVPNTechnologies.OpenVPN", "--silent",
+                "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"], timeout: timeout, ct: ct);
+            return code == 0 ? null : $"O winget não conseguiu instalar o OpenVPN: {Last(output)}";
+        }
+        var script = Path.Combine(Directory.CreateTempSubdirectory("prmake-vpn-pkg-").FullName, "install.sh");
+        await File.WriteAllTextAsync(script, """
+            #!/bin/sh
+            if command -v apt-get >/dev/null 2>&1; then
+              DEBIAN_FRONTEND=noninteractive apt-get install -y openvpn && (apt-get install -y openvpn-systemd-resolved || true)
+            elif command -v dnf >/dev/null 2>&1; then dnf install -y openvpn
+            elif command -v pacman >/dev/null 2>&1; then pacman -S --noconfirm openvpn
+            else exit 3; fi
+            """, ct);
+        try
+        {
+            var (ok, detail) = await RunElevatedAsync(script, how, ct);
+            return ok ? null : detail ?? "Não consegui instalar o OpenVPN (apt/dnf/pacman).";
+        }
+        finally
+        {
+            File.Delete(script);
+        }
+    }
+
+    private static string Last(string output) =>
+        output.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() is { Length: > 0 } l ? (l.Length > 300 ? l[..300] : l) : "sem detalhe";
 
     // ── configuração do motor ────────────────────────────────────────────────────────────────────
 
@@ -299,138 +386,148 @@ public static partial class VpnSetup
 
     // ── instalação por sistema ───────────────────────────────────────────────────────────────────
 
-    private static async Task<bool> InstallMacAsync(string openvpn, string profile, VpnSettings settings)
+    /// <summary>
+    /// Arquivos do serviço numa pasta temporária só do usuário + o script que o administrador roda (copia para a pasta
+    /// protegida do sistema e liga o serviço). A pasta é apagada logo depois (tem a chave do perfil e as senhas).
+    /// </summary>
+    public static (string Stage, string Script) StageInstall(string openvpn, string profile, VpnSettings settings)
     {
-        var config = EngineConfig(profile, settings.ManagementPort, $"{MacDir}/{PasswordFileName}", $"{MacDir}/dns.sh", null);
-        var plist = $"""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0"><dict>
-              <key>Label</key><string>{MacLabel}</string>
-              <key>ProgramArguments</key><array>
-                <string>{Xml(openvpn)}</string><string>--config</string><string>{Xml($"{MacDir}/{ConfigName}")}</string>
-                <string>--cd</string><string>{Xml(MacDir)}</string>
-                <string>--log-append</string><string>/Library/Logs/prmake-vpn.log</string>
-              </array>
-              <key>RunAtLoad</key><true/>
-              <key>KeepAlive</key><true/>
-              <key>ThrottleInterval</key><integer>3</integer>
-            </dict></plist>
-            """;
-        var stage = Stage(new Dictionary<string, string>
+        var stage = Directory.CreateTempSubdirectory("prmake-vpn-").FullName;
+        if (!Paths.IsWindows)
+            File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        void Put(string name, string content) => File.WriteAllText(Path.Combine(stage, name), Paths.IsWindows ? content : content.Replace("\r\n", "\n"));
+        string In(string name) => Path.Combine(stage, name);
+        Put(PasswordFileName, settings.ManagementPassword + "\n");
+
+        if (Paths.IsMac)
         {
-            [ConfigName] = config,
-            [PasswordFileName] = settings.ManagementPassword + "\n",
-            ["dns.sh"] = MacDnsScript.Replace("\r\n", "\n") + "\n",
-            ["daemon.plist"] = plist
-        });
-        try
-        {
-            var script = $"""
+            Put(ConfigName, EngineConfig(profile, settings.ManagementPort, $"{MacDir}/{PasswordFileName}", $"{MacDir}/dns.sh", null));
+            Put("dns.sh", MacDnsScript + "\n");
+            Put("daemon.plist", $"""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                <plist version="1.0"><dict>
+                  <key>Label</key><string>{MacLabel}</string>
+                  <key>ProgramArguments</key><array>
+                    <string>{Xml(openvpn)}</string><string>--config</string><string>{Xml($"{MacDir}/{ConfigName}")}</string>
+                    <string>--cd</string><string>{Xml(MacDir)}</string>
+                    <string>--log-append</string><string>/Library/Logs/prmake-vpn.log</string>
+                  </array>
+                  <key>RunAtLoad</key><true/>
+                  <key>KeepAlive</key><true/>
+                  <key>ThrottleInterval</key><integer>3</integer>
+                </dict></plist>
+                """);
+            Put("install.sh", $"""
+                #!/bin/sh
                 set -e
                 mkdir -p {Sh(MacDir)}
                 chmod 700 {Sh(MacDir)}
-                install -m 600 -o root -g wheel {Sh(Path.Combine(stage, ConfigName))} {Sh($"{MacDir}/{ConfigName}")}
-                install -m 600 -o root -g wheel {Sh(Path.Combine(stage, PasswordFileName))} {Sh($"{MacDir}/{PasswordFileName}")}
-                install -m 755 -o root -g wheel {Sh(Path.Combine(stage, "dns.sh"))} {Sh($"{MacDir}/dns.sh")}
+                install -m 600 -o root -g wheel {Sh(In(ConfigName))} {Sh($"{MacDir}/{ConfigName}")}
+                install -m 600 -o root -g wheel {Sh(In(PasswordFileName))} {Sh($"{MacDir}/{PasswordFileName}")}
+                install -m 755 -o root -g wheel {Sh(In("dns.sh"))} {Sh($"{MacDir}/dns.sh")}
                 launchctl bootout system/{MacLabel} 2>/dev/null || true
-                install -m 644 -o root -g wheel {Sh(Path.Combine(stage, "daemon.plist"))} {Sh(MacPlist)}
+                install -m 644 -o root -g wheel {Sh(In("daemon.plist"))} {Sh(MacPlist)}
                 launchctl bootstrap system {Sh(MacPlist)}
-                """;
-            Console.WriteLine("instalando o serviço da VPN (pede a senha de administrador do Mac):");
-            return await SudoAsync(script);
+                """);
+            return (stage, In("install.sh"));
         }
-        finally
-        {
-            Directory.Delete(stage, true);
-        }
-    }
 
-    private static async Task<bool> InstallLinuxAsync(string openvpn, string profile, VpnSettings settings)
-    {
-        var dns = new[] { "/etc/openvpn/update-systemd-resolved", "/etc/openvpn/scripts/update-systemd-resolved", "/etc/openvpn/update-resolv-conf" }
-            .FirstOrDefault(File.Exists);
-        if (dns is null)
-            Console.WriteLine("aviso: não achei o script de DNS do OpenVPN (pacote openvpn-systemd-resolved) — nomes internos podem não resolver pela VPN.");
-        var config = EngineConfig(profile, settings.ManagementPort, $"{LinuxDir}/{PasswordFileName}", dns, null);
-        var unit = $"""
-            [Unit]
-            Description=VPN do PRMake (OpenVPN parado até o PRMake conectar)
-            After=network-online.target
-            Wants=network-online.target
-
-            [Service]
-            ExecStart={openvpn} --config {LinuxDir}/{ConfigName} --cd {LinuxDir}
-            Restart=always
-            RestartSec=2
-
-            [Install]
-            WantedBy=multi-user.target
-            """;
-        var stage = Stage(new Dictionary<string, string>
+        if (!Paths.IsWindows)
         {
-            [ConfigName] = config,
-            [PasswordFileName] = settings.ManagementPassword + "\n",
-            ["unit"] = unit
-        });
-        try
-        {
-            var script = $"""
+            var dns = new[] { "/etc/openvpn/update-systemd-resolved", "/etc/openvpn/scripts/update-systemd-resolved", "/etc/openvpn/update-resolv-conf" }
+                .FirstOrDefault(File.Exists);
+            Put(ConfigName, EngineConfig(profile, settings.ManagementPort, $"{LinuxDir}/{PasswordFileName}", dns, null));
+            Put("unit", $"""
+                [Unit]
+                Description=VPN do PRMake (OpenVPN parado até o PRMake conectar)
+                After=network-online.target
+                Wants=network-online.target
+
+                [Service]
+                ExecStart={openvpn} --config {LinuxDir}/{ConfigName} --cd {LinuxDir}
+                Restart=always
+                RestartSec=2
+
+                [Install]
+                WantedBy=multi-user.target
+                """);
+            Put("install.sh", $"""
+                #!/bin/sh
                 set -e
                 mkdir -p {Sh(LinuxDir)}
                 chmod 700 {Sh(LinuxDir)}
-                install -m 600 -o root -g root {Sh(Path.Combine(stage, ConfigName))} {Sh($"{LinuxDir}/{ConfigName}")}
-                install -m 600 -o root -g root {Sh(Path.Combine(stage, PasswordFileName))} {Sh($"{LinuxDir}/{PasswordFileName}")}
-                install -m 644 -o root -g root {Sh(Path.Combine(stage, "unit"))} {Sh(LinuxUnitPath)}
+                install -m 600 -o root -g root {Sh(In(ConfigName))} {Sh($"{LinuxDir}/{ConfigName}")}
+                install -m 600 -o root -g root {Sh(In(PasswordFileName))} {Sh($"{LinuxDir}/{PasswordFileName}")}
+                install -m 644 -o root -g root {Sh(In("unit"))} {Sh(LinuxUnitPath)}
                 systemctl daemon-reload
                 systemctl enable {LinuxUnit}
                 systemctl restart {LinuxUnit}
-                """;
-            Console.WriteLine("instalando o serviço da VPN (pede a senha de administrador):");
-            return await SudoAsync(script);
+                """);
+            return (stage, In("install.sh"));
         }
-        finally
-        {
-            Directory.Delete(stage, true);
-        }
-    }
 
-    /// <summary>
-    /// Windows: tarefa agendada do SYSTEM ao ligar o computador, que roda o motor e o sobe de novo quando ele sai
-    /// (desligar = o motor sai e volta parado esperando). Pasta só para SYSTEM e Administradores (o perfil tem a chave).
-    /// </summary>
-    private static async Task<bool> InstallWindowsAsync(string openvpn, string profile, VpnSettings settings)
-    {
+        // Windows: tarefa do SYSTEM ao ligar o computador que roda o motor e o sobe de novo quando ele sai (desligar = o
+        // motor sai e volta parado esperando). Pasta só para SYSTEM e Administradores (o perfil tem a chave).
         var dir = WindowsDir;
-        Directory.CreateDirectory(dir);
-        var (aclCode, aclOut) = await Shell.RunAsync("icacls", [dir, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]);
-        if (aclCode != 0)
-        {
-            Console.WriteLine($"não consegui proteger a pasta {dir}: {aclOut}");
-            return false;
-        }
         var config = Path.Combine(dir, ConfigName);
-        await File.WriteAllTextAsync(config, EngineConfig(profile, settings.ManagementPort, Path.Combine(dir, PasswordFileName), null, null));
-        await File.WriteAllTextAsync(Path.Combine(dir, PasswordFileName), settings.ManagementPassword + "\n");
-        var run = Path.Combine(dir, "run.ps1");
-        await File.WriteAllTextAsync(run, $$"""
-            # PRMake (prmake-agent vpn setup): mantém o motor da VPN rodando, parado até o PRMake conectar.
+        Put(ConfigName, EngineConfig(profile, settings.ManagementPort, Path.Combine(dir, PasswordFileName), null, null));
+        Put("run.ps1", $$"""
+            # PRMake (vpn setup): mantém o motor da VPN rodando, parado até o PRMake conectar.
             while ($true) {
-              & '{{openvpn.Replace("'", "''")}}' --config '{{config.Replace("'", "''")}}' --cd '{{dir.Replace("'", "''")}}' --log-append '{{Path.Combine(dir, "prmake-vpn.log").Replace("'", "''")}}'
+              & {{Ps(openvpn)}} --config {{Ps(config)}} --cd {{Ps(dir)}} --log-append {{Ps(Path.Combine(dir, "prmake-vpn.log"))}}
               Start-Sleep -Seconds 3
             }
             """);
-        await Shell.RunAsync("schtasks", ["/End", "/TN", WindowsTask]);
-        var action = $"powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{run}\"";
-        var (code, output) = await Shell.RunAsync("schtasks", ["/Create", "/F", "/TN", WindowsTask, "/SC", "ONSTART", "/RU", "SYSTEM", "/RL", "HIGHEST", "/TR", action]);
-        if (code != 0)
+        var action = $"powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{Path.Combine(dir, "run.ps1")}\"";
+        Put("install.ps1", $$"""
+            $ErrorActionPreference = 'Stop'
+            $dir = {{Ps(dir)}}
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            & icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit 2 }
+            foreach ($f in {{Ps(ConfigName)}}, {{Ps(PasswordFileName)}}, 'run.ps1') { Copy-Item -Force (Join-Path {{Ps(stage)}} $f) $dir }
+            & schtasks /End /TN {{Ps(WindowsTask)}} 2>$null | Out-Null
+            & schtasks /Create /F /TN {{Ps(WindowsTask)}} /SC ONSTART /RU SYSTEM /RL HIGHEST /TR {{Ps(action)}} | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit 3 }
+            & schtasks /Run /TN {{Ps(WindowsTask)}} | Out-Null
+            exit $LASTEXITCODE
+            """);
+        return (stage, In("install.ps1"));
+    }
+
+    /// <summary>
+    /// Roda o script como administrador. Terminal: sudo (macOS/Linux). Janela: a do sistema — macOS "do shell script ...
+    /// with administrator privileges", Linux pkexec (polkit). Windows nos dois casos: o aviso do UAC (PowerShell elevado).
+    /// </summary>
+    public static async Task<(bool Ok, string? Detail)> RunElevatedAsync(string script, Elevation how, CancellationToken ct)
+    {
+        if (Paths.IsWindows)
         {
-            Console.WriteLine($"não consegui criar a tarefa '{WindowsTask}': {output}");
-            return false;
+            var command = "$p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden " +
+                          $"-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',{Ps("\"" + script + "\"")}; exit $p.ExitCode";
+            var (code, output) = await Shell.RunAsync("powershell.exe", ["-NoProfile", "-Command", command], timeout: TimeSpan.FromMinutes(10), ct: ct);
+            return (code == 0, code == 0 ? null : output.Contains("canceled", StringComparison.OrdinalIgnoreCase) || output.Contains("cancelad", StringComparison.OrdinalIgnoreCase)
+                ? "A permissão de administrador foi cancelada." : null);
         }
-        (code, output) = await Shell.RunAsync("schtasks", ["/Run", "/TN", WindowsTask]);
-        if (code != 0) Console.WriteLine($"a tarefa foi criada mas não começou: {output}");
-        return code == 0;
+        if (how == Elevation.Terminal)
+        {
+            var psi = new ProcessStartInfo("sudo") { UseShellExecute = false };
+            psi.ArgumentList.Add("/bin/sh");
+            psi.ArgumentList.Add(script);
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException("não consegui rodar o sudo");
+            await p.WaitForExitAsync(ct);
+            return (p.ExitCode == 0, null);
+        }
+        if (Paths.IsMac)
+        {
+            var apple = $"do shell script \"/bin/sh \" & quoted form of \"{script.Replace("\\", "\\\\").Replace("\"", "\\\"")}\" " +
+                        "with prompt \"O PRMake vai instalar o serviço da VPN neste Mac.\" with administrator privileges";
+            var (code, output) = await Shell.RunAsync("/usr/bin/osascript", ["-e", apple], timeout: TimeSpan.FromMinutes(10), ct: ct);
+            return (code == 0, code == 0 ? null : output.Contains("-128") ? "A senha de administrador foi cancelada." : null);
+        }
+        var (c, o) = await Shell.RunAsync("pkexec", ["/bin/sh", script], timeout: TimeSpan.FromMinutes(10), ct: ct);
+        return (c == 0, c == 0 ? null : c == 126 ? "A senha de administrador foi cancelada." : null);
     }
 
     // ── status / connect / remove ────────────────────────────────────────────────────────────────
@@ -474,29 +571,28 @@ public static partial class VpnSetup
         var settings = VpnSettings.Load();
         if (settings is not null)
             await new VpnEngine(settings, _ => { }).DisconnectAsync(CancellationToken.None);
-        bool ok;
-        if (Paths.IsMac)
-            ok = await SudoAsync($"""
+        var dir = Directory.CreateTempSubdirectory("prmake-vpn-rm-").FullName;
+        var script = Path.Combine(dir, Paths.IsWindows ? "remove.ps1" : "remove.sh");
+        await File.WriteAllTextAsync(script, Paths.IsMac ? $"""
                 launchctl bootout system/{MacLabel} 2>/dev/null || true
                 rm -f {Sh(MacPlist)}
                 rm -rf {Sh(MacDir)}
-                """);
-        else if (OperatingSystem.IsLinux())
-            ok = await SudoAsync($"""
+                """
+            : Paths.IsWindows ? $"""
+                & schtasks /End /TN {Ps(WindowsTask)} 2>$null | Out-Null
+                & schtasks /Delete /F /TN {Ps(WindowsTask)} | Out-Null
+                Remove-Item -Recurse -Force {Ps(WindowsDir)} -ErrorAction SilentlyContinue
+                exit 0
+                """
+            : $"""
                 systemctl disable --now {LinuxUnit} 2>/dev/null || true
                 rm -f {Sh(LinuxUnitPath)}
                 systemctl daemon-reload
                 rm -rf {Sh(LinuxDir)}
                 """);
-        else
-        {
-            if (!await IsWindowsAdminAsync())
-                throw new InvalidOperationException("abra o PowerShell como administrador e rode de novo: prmake-agent vpn remove");
-            await Shell.RunAsync("schtasks", ["/End", "/TN", WindowsTask]);
-            var (code, _) = await Shell.RunAsync("schtasks", ["/Delete", "/F", "/TN", WindowsTask]);
-            try { Directory.Delete(WindowsDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            ok = code == 0;
-        }
+        bool ok;
+        try { (ok, _) = await RunElevatedAsync(script, Elevation.Terminal, CancellationToken.None); }
+        finally { Directory.Delete(dir, true); }
         File.Delete(VpnSettings.FilePath);
         Console.WriteLine(ok ? "VPN do PRMake removida desta máquina (a senha guardada também)." : "removi a senha guardada; o serviço pode ter ficado — veja a mensagem acima.");
         return ok ? 0 : 1;
@@ -529,9 +625,10 @@ public static partial class VpnSetup
     private static string EngineLogPath() =>
         Paths.IsMac ? "/Library/Logs/prmake-vpn.log" : Paths.IsWindows ? Path.Combine(WindowsDir, "prmake-vpn.log") : $"journalctl -u {LinuxUnit}";
 
-    /// <summary>A porta padrão se estiver livre; senão uma livre qualquer.</summary>
-    private static int FreePort()
+    /// <summary>A porta já usada pelo serviço (preparar de novo), a padrão se estiver livre, senão uma livre qualquer.</summary>
+    private static int FreePort(int? previous = null)
     {
+        if (previous is > 0) return previous.Value;
         foreach (var port in new[] { VpnSettings.DefaultManagementPort, 0 })
         {
             try
@@ -552,29 +649,6 @@ public static partial class VpnSetup
 
     private static VpnSettings RequireSettings() =>
         VpnSettings.Load() is { IsComplete: true } s ? s : throw new InvalidOperationException("VPN não preparada nesta máquina — rode: prmake-agent vpn setup");
-
-    /// <summary>Pasta temporária só do usuário com os arquivos (apagada logo depois de instalar).</summary>
-    private static string Stage(Dictionary<string, string> files)
-    {
-        var dir = Directory.CreateTempSubdirectory("prmake-vpn-").FullName;
-        if (!Paths.IsWindows)
-            File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        foreach (var (name, content) in files)
-            File.WriteAllText(Path.Combine(dir, name), content.Replace("\r\n", "\n"));
-        return dir;
-    }
-
-    /// <summary>Roda o script com sudo no terminal da pessoa (a senha é pedida pelo próprio sudo).</summary>
-    private static async Task<bool> SudoAsync(string script)
-    {
-        var psi = new ProcessStartInfo("sudo") { UseShellExecute = false };
-        foreach (var a in new[] { "/bin/sh", "-c", script.Replace("\r\n", "\n") }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("não consegui rodar o sudo");
-        await p.WaitForExitAsync();
-        return p.ExitCode == 0;
-    }
-
-    private static async Task<bool> IsWindowsAdminAsync() => (await Shell.RunAsync("net", ["session"])).Code == 0;
 
     private static string Ask(string prompt)
     {
@@ -608,5 +682,6 @@ public static partial class VpnSetup
     };
 
     private static string Sh(string value) => "'" + value.Replace("'", "'\\''") + "'";
+    private static string Ps(string value) => "'" + value.Replace("'", "''") + "'";
     private static string Xml(string value) => System.Security.SecurityElement.Escape(value) ?? value;
 }
