@@ -13,7 +13,7 @@ namespace solvace.prform.Controllers;
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
 [Authorize]
-public class TranslationController(TranslationService translator) : ControllerBase
+public class TranslationController(TranslationService translator, ITranslationUsageMeter usage, ITranslationSettings settings) : ControllerBase
 {
     [HttpPost]
     [RequestSizeLimit(64 * 1024)]
@@ -31,5 +31,25 @@ public class TranslationController(TranslationService translator) : ControllerBa
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = e.Message });
         }
+        catch (TranslationLimitException e)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = e.Message });
+        }
+    }
+
+    /// <summary>0120: gasto do mês (Configurações → Tradutor).</summary>
+    [HttpGet("usage")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> Usage(CancellationToken ct)
+    {
+        var now = await usage.CurrentAsync(true, ct);
+        return Ok(new
+        {
+            month = now.Month,
+            characters = now.Characters,
+            requests = now.Requests,
+            limit = await settings.MonthlyCharLimitAsync(ct),
+            freeCharacters = TranslationService.DefaultMonthlyCharLimit
+        });
     }
 }

@@ -78,6 +78,13 @@ builder.Services.AddScoped<solvace.prform.Home.HomeCardsService>();
 builder.Services.Configure<solvace.prform.Translation.TranslationOptions>(builder.Configuration.GetSection(solvace.prform.Translation.TranslationOptions.SectionName));
 builder.Services.AddSingleton<solvace.prform.Translation.GoogleTranslationCredential>();
 builder.Services.AddScoped<solvace.prform.Translation.TranslationService>();
+// 0120: limite do mês (Configurações → Tradutor) e o gasto somado no banco sem a tradução esperar.
+Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(builder.Services, TimeProvider.System);
+builder.Services.AddScoped<solvace.prform.Translation.ITranslationSettings, solvace.prform.Translation.PluginTranslationSettings>();
+builder.Services.AddScoped<solvace.prform.Translation.ITranslationUsageStore, solvace.prform.Translation.TranslationUsageStore>();
+builder.Services.AddSingleton<solvace.prform.Translation.TranslationUsageMeter>();
+builder.Services.AddSingleton<solvace.prform.Translation.ITranslationUsageMeter>(sp => sp.GetRequiredService<solvace.prform.Translation.TranslationUsageMeter>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<solvace.prform.Translation.TranslationUsageMeter>());
 builder.Services.AddHttpClient(solvace.prform.Translation.TranslationService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
 // 0099 (ajustes 2): acompanhamento do épico (PRs, DevOps, AWS em lote) e perfil de quem pede (papéis do schema auth).
 builder.Services.AddScoped<solvace.prform.Execution.EpicMonitorService>();

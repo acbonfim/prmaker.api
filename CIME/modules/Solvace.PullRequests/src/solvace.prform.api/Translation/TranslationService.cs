@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -41,10 +42,14 @@ public sealed partial class TranslationService(
     IMemoryCache cache,
     IOptions<TranslationOptions> options,
     GoogleTranslationCredential credential,
+    ITranslationSettings settings,
+    ITranslationUsageMeter usage,
     ILogger<TranslationService> logger)
 {
     public const string HttpClientName = "Translation";
     public const int DefaultMaxChars = 5000;
+    /// <summary>0120: limite padrão de caracteres por mês — a cota grátis do Google.</summary>
+    public const long DefaultMonthlyCharLimit = 500_000;
     /// <summary>Destino automático: português; texto que já está em português vai para o inglês.</summary>
     public const string PreferredTarget = "pt";
     public const string FallbackTarget = "en";
@@ -60,15 +65,18 @@ public sealed partial class TranslationService(
         if (text.Length > MaxChars) throw new DomainException($"Texto grande demais: até {MaxChars} caracteres por vez.");
         var source = Lang(request.Source);
         var target = Lang(request.Target);
+        var limit = await settings.MonthlyCharLimitAsync(ct);
+        if (limit <= 0)
+            throw new TranslationLimitException("O tradutor está desligado. Um administrador pode ligar em Configurações → Tradutor.");
 
         var resolved = target ?? (source is not null && Same(source, PreferredTarget) ? FallbackTarget : PreferredTarget);
         if (source is not null && Same(source, resolved))
             return new TranslateResponse(text, source, resolved, false);
 
-        var result = await CachedAsync(text, source, resolved, ct);
+        var result = await CachedAsync(text, source, resolved, limit, ct);
         // Destino automático e o texto já estava em português: a tradução útil é para o inglês.
         if (target is null && source is null && Same(result.Source, PreferredTarget))
-            result = await CachedAsync(text, null, FallbackTarget, ct);
+            result = await CachedAsync(text, null, FallbackTarget, limit, ct);
         return result;
     }
 
@@ -97,14 +105,23 @@ public sealed partial class TranslationService(
         }
     }
 
-    private async Task<TranslateResponse> CachedAsync(string text, string? source, string target, CancellationToken ct)
+    private async Task<TranslateResponse> CachedAsync(string text, string? source, string target, long limit, CancellationToken ct)
     {
         var key = $"translate:{source ?? "auto"}:{target}:{Hash(text)}";
         if (cache.TryGetValue(key, out TranslateResponse? hit) && hit is not null) return hit;
+        // 0120: só o que vai ao Google conta (o Google cobra pelos caracteres enviados).
+        var used = (await usage.CurrentAsync(false, ct)).Characters;
+        if (used + text.Length > limit)
+            throw new TranslationLimitException(
+                $"O limite de tradução do mês acabou ({Number(used)} de {Number(limit)} caracteres). Volta no dia 1º, ou um " +
+                "administrador pode aumentar em Configurações → Tradutor.");
         var result = await CallAsync(text, source, target, ct);
+        usage.Add(text.Length);
         cache.Set(key, result, CacheFor);
         return result;
     }
+
+    private static string Number(long n) => n.ToString("N0", CultureInfo.GetCultureInfo("pt-BR"));
 
     private async Task<TranslateResponse> CallAsync(string text, string? source, string target, CancellationToken ct)
     {

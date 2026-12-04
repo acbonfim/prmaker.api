@@ -110,14 +110,17 @@ public class Translation0119Tests
         Assert.Contains(text, e.Message);
     }
 
-    private static TranslationService Service(FakeGoogle http, IMemoryCache? cache = null, int maxChars = 5000) =>
+    internal static TranslationService Service(FakeGoogle http, IMemoryCache? cache = null, int maxChars = 5000,
+        ITranslationSettings? settings = null, ITranslationUsageMeter? usage = null) =>
         new(new FakeFactory(http), cache ?? new MemoryCache(new MemoryCacheOptions()),
             Options.Create(new TranslationOptions { BaseUrl = "http://google.fake/v2", ApiKey = "chave", MaxChars = maxChars }),
             new GoogleTranslationCredential(NullLogger<GoogleTranslationCredential>.Instance),
+            settings ?? new Translation0120Tests.FixedLimit(TranslationService.DefaultMonthlyCharLimit),
+            usage ?? new Translation0120Tests.MemoryMeter(),
             NullLogger<TranslationService>.Instance);
 
     /// <summary>Google falso: detecta português por palavras comuns, senão inglês; traduz como "[destino] texto".</summary>
-    private sealed class FakeGoogle(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+    internal sealed class FakeGoogle(HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         public List<JsonNode> Requests { get; } = [];
         public List<string> Urls { get; } = [];

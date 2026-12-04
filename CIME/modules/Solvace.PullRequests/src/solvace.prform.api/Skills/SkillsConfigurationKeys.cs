@@ -148,4 +148,10 @@ public static class SkillsConfigurationKeys
     public const string SpecialistDeskInstructions = "SpecialistDeskInstructions";
     public const string SpecialistPrmakeInstructions = "SpecialistPrmakeInstructions";
     public const string BaseAskInstructions = "BaseAskInstructions";
+
+    /// <summary>
+    /// 0120: limite de caracteres por mês do tradutor da barra (o Google cobra o que passa de 500.000). Ausente = 500.000;
+    /// 0 = tradutor desligado.
+    /// </summary>
+    public const string TranslatorMonthlyCharLimit = "TranslatorMonthlyCharLimit";
 }

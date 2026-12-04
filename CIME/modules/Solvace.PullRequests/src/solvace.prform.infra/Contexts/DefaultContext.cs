@@ -24,6 +24,8 @@ public class DefaultContext(DbContextOptions<DefaultContext> options) : DbContex
     public DbSet<UsageEvent> UsageEvents { get; set; }
     /// <summary>Histórico das alterações das chaves de plugin (0086).</summary>
     public DbSet<PluginSettingChange> PluginSettingChanges { get; set; }
+    /// <summary>Gasto do tradutor por mês (0120).</summary>
+    public DbSet<TranslationUsage> TranslationUsages { get; set; }
 
     /// <summary>Schema do PostgreSQL deste módulo (feature 0015).</summary>
     public const string Schema = "prform";
@@ -180,6 +182,14 @@ public class DefaultContext(DbContextOptions<DefaultContext> options) : DbContex
             b.Property(x => x.ChangedBy).HasMaxLength(PluginSettingChange.MaxChangedByLength);
             b.HasIndex(x => new { x.PluginId, x.Key, x.ChangedAt });
             b.HasIndex(x => x.ChangedAt);
+        });
+
+        // 0120: gasto do tradutor por mês (upsert atômico em TranslationUsageStore).
+        modelBuilder.Entity<TranslationUsage>(b =>
+        {
+            b.ToTable("TranslationUsage");
+            b.HasKey(x => x.Month);
+            b.Property(x => x.Month).HasMaxLength(TranslationUsage.MonthLength);
         });
 
         modelBuilder.Entity<Plugin>()
