@@ -189,7 +189,7 @@ public sealed class PrmakeException(HttpStatusCode status, string message) : Exc
 }
 
 /// <summary>Cliente da API do PRMake com a credencial do executor (ou a api-key do usuário, no register).</summary>
-public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubTokenSink, IManagedReposApi
+public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubTokenSink, IManagedReposApi, IVpnApi
 {
     private readonly HttpClient _http;
 
@@ -288,6 +288,22 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
     public async Task ReportAwsRefreshAsync(Guid id, AwsRefreshReport report, CancellationToken ct)
     {
         using var response = await _http.PostAsJsonAsync($"AwsDeployExecutor/{id}/report", report, AgentJson.Default.AwsRefreshReport, ct);
+        await EnsureAsync(response, ct);
+    }
+
+    /// <summary>0121: pedido da VPN para esta máquina (o código do autenticador só sai por aqui); null = nada.</summary>
+    public async Task<VpnClaim?> NextVpnAsync(CancellationToken ct)
+    {
+        using var response = await _http.PostAsync("VpnExecutor/next", null, ct);
+        if (response.StatusCode == HttpStatusCode.NoContent) return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync(VpnJson.Default.VpnClaim, ct);
+    }
+
+    /// <summary>0121: estado da VPN nesta máquina (só quando muda ou a cada 5 min).</summary>
+    public async Task ReportVpnAsync(VpnReport report, CancellationToken ct)
+    {
+        using var response = await _http.PostAsJsonAsync("VpnExecutor/status", report, VpnJson.Default.VpnReport, ct);
         await EnsureAsync(response, ct);
     }
 
