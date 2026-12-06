@@ -321,11 +321,22 @@ public static partial class VpnSetup
         if (dnsUp is not null)
         {
             sb.Append("script-security 2\n");
-            sb.Append($"up \"{dnsUp.Replace('\\', '/')}\"\n");
-            sb.Append($"down \"{(dnsDown ?? dnsUp).Replace('\\', '/')}\"\n");
+            sb.Append($"up {ScriptCommand(dnsUp)}\n");
+            sb.Append($"down {ScriptCommand(dnsDown ?? dnsUp)}\n");
             sb.Append("down-pre\n");
         }
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// <c>up</c>/<c>down</c> são uma linha de comando (o OpenVPN separa nos espaços depois de tirar as aspas do arquivo):
+    /// caminho com espaço ("/Library/Application Support/…") vai entre aspas simples dentro das duplas, senão o motor
+    /// recusa a configuração e nem começa.
+    /// </summary>
+    private static string ScriptCommand(string path)
+    {
+        path = path.Replace('\\', '/');
+        return path.Any(char.IsWhiteSpace) ? $"\"'{path}'\"" : $"\"{path}\"";
     }
 
     [GeneratedRegex(@"^(management(-[a-z-]+)?|auth-retry|script-security|up|down|down-pre|daemon|log|log-append|data-ciphers-fallback)(\s|$)")]
@@ -413,6 +424,8 @@ public static partial class VpnSetup
                     <string>--cd</string><string>{Xml(MacDir)}</string>
                     <string>--log-append</string><string>/Library/Logs/prmake-vpn.log</string>
                   </array>
+                  <key>StandardErrorPath</key><string>/Library/Logs/prmake-vpn.log</string>
+                  <key>StandardOutPath</key><string>/Library/Logs/prmake-vpn.log</string>
                   <key>RunAtLoad</key><true/>
                   <key>KeepAlive</key><true/>
                   <key>ThrottleInterval</key><integer>3</integer>
@@ -611,10 +624,10 @@ public static partial class VpnSetup
     }
 
     private static string InstallHint() => Paths.IsMac
-        ? "Falta o motor do OpenVPN nesta máquina. Instale com: brew install openvpn (Homebrew: https://brew.sh) e rode de novo: prmake-agent vpn setup"
+        ? "Falta o motor do OpenVPN nesta máquina. Instale com: brew install openvpn (Homebrew: https://brew.sh) e clique de novo em Preparar esta máquina, no painel da VPN do PRMake."
         : Paths.IsWindows
-            ? "Falta o motor do OpenVPN nesta máquina. Instale com: winget install OpenVPNTechnologies.OpenVPN (ou https://openvpn.net/community-downloads/) e rode de novo: prmake-agent vpn setup"
-            : "Falta o motor do OpenVPN nesta máquina. Instale com: sudo apt install openvpn openvpn-systemd-resolved (Debian/Ubuntu) ou sudo dnf install openvpn (Fedora) e rode de novo: prmake-agent vpn setup";
+            ? "Falta o motor do OpenVPN nesta máquina. Instale com: winget install OpenVPNTechnologies.OpenVPN (ou https://openvpn.net/community-downloads/) e clique de novo em Preparar esta máquina, no painel da VPN do PRMake."
+            : "Falta o motor do OpenVPN nesta máquina. Instale com: sudo apt install openvpn openvpn-systemd-resolved (Debian/Ubuntu) ou sudo dnf install openvpn (Fedora) e clique de novo em Preparar esta máquina, no painel da VPN do PRMake.";
 
     private static async Task<string?> OpenVpnVersionAsync(string openvpn)
     {

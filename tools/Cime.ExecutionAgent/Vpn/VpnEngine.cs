@@ -52,7 +52,7 @@ public sealed class VpnEngine(VpnSettings settings, Action<string>? log = null) 
     {
         await using var session = await OpenAsync(ct);
         if (session is null)
-            return new VpnEngineResult(VpnStates.Error, "O serviço da VPN do PRMake não respondeu nesta máquina. Rode de novo: prmake-agent vpn setup");
+            return new VpnEngineResult(VpnStates.Error, "O serviço da VPN do PRMake não respondeu nesta máquina. Abra o PRMake neste computador, clique no ícone da VPN e em Preparar de novo.");
 
         var current = Status(session.Pending, await session.CommandAsync("state", ct), session.LastFailure);
         if (current.State == VpnStates.Connected)
@@ -298,7 +298,7 @@ public sealed class VpnEngine(VpnSettings settings, Action<string>? log = null) 
                     var answer = await ReadAsync(ct);
                     if (answer is null || answer.StartsWith("ERROR", StringComparison.Ordinal))
                     {
-                        engine._log("VPN: a senha da interface do motor não confere — rode de novo: prmake-agent vpn setup");
+                        engine._log("VPN: a senha da interface do motor não confere — prepare de novo pelo painel da VPN");
                         return false;
                     }
                 }

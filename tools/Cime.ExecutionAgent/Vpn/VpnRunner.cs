@@ -31,7 +31,7 @@ public sealed class VpnRunner(IVpnApi api, Func<VpnSettings?> loadSettings, Func
     public static readonly TimeSpan UnreachableGrace = TimeSpan.FromSeconds(45);
 
     public const string NotConfiguredMessage =
-        "A VPN ainda não foi preparada nesta máquina. No computador do executor, abra o terminal e rode uma vez: prmake-agent vpn setup";
+        "A VPN ainda não foi preparada nesta máquina. Abra o PRMake no computador do executor, clique no ícone da VPN e em Preparar esta máquina.";
 
     private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.UtcNow);
     private VpnReport? _sent;
