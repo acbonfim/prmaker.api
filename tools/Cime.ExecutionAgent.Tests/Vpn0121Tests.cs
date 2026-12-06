@@ -185,6 +185,80 @@ public class Vpn0121Tests
         Assert.DoesNotContain("up \"/x/dns.sh\"", again.Split('\n'));
     }
 
+    [Fact]
+    public void Script_path_with_spaces_is_quoted_for_the_engine_command_line()
+    {
+        var config = VpnSetup.EngineConfig(Profile, 47616, "/Library/Application Support/PRMake/vpn/management.pw",
+            "/Library/Application Support/PRMake/vpn/dns.sh", null);
+        var lines = config.Split('\n');
+        Assert.Contains("up \"'/Library/Application Support/PRMake/vpn/dns.sh'\"", lines);
+        Assert.Contains("down \"'/Library/Application Support/PRMake/vpn/dns.sh'\"", lines);
+        Assert.Contains("management 127.0.0.1 47616 \"/Library/Application Support/PRMake/vpn/management.pw\"", lines);
+    }
+
+    /// <summary>
+    /// O motor de verdade (quando instalado nesta máquina) aceita a configuração gerada — com caminhos com espaço, como no
+    /// macOS — e fica parado esperando o PRMake. Sem o motor instalado, o teste não tem o que conferir.
+    /// </summary>
+    [Fact]
+    public async Task Real_engine_accepts_the_generated_config_and_waits_on_hold()
+    {
+        var openvpn = VpnSetup.FindOpenVpn();
+        if (openvpn is null || OperatingSystem.IsWindows()) return;
+
+        var dir = Directory.CreateTempSubdirectory("vpn 0121 ").FullName; // com espaço, como "Application Support"
+        try
+        {
+            var port = FreePort();
+            File.WriteAllText(Path.Combine(dir, "management.pw"), "pw-0121\n");
+            File.WriteAllText(Path.Combine(dir, "dns.sh"), "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(Path.Combine(dir, "dns.sh"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            const string profile = """
+                client
+                dev tun
+                remote vpn.example.invalid 1194 udp
+                auth-user-pass
+                static-challenge "Enter Authenticator Code" 1
+                <ca>
+                x
+                </ca>
+                """;
+            var config = Path.Combine(dir, "prmake-vpn.ovpn");
+            File.WriteAllText(config, VpnSetup.EngineConfig(profile, port, Path.Combine(dir, "management.pw"), Path.Combine(dir, "dns.sh"), null));
+
+            var psi = new System.Diagnostics.ProcessStartInfo(openvpn) { RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "--config", config, "--cd", dir }) psi.ArgumentList.Add(a);
+            using var process = System.Diagnostics.Process.Start(psi)!;
+            var output = new StringBuilder();
+            process.OutputDataReceived += (_, e) => { lock (output) output.AppendLine(e.Data); };
+            process.ErrorDataReceived += (_, e) => { lock (output) output.AppendLine(e.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            try
+            {
+                var engine = new VpnEngine(new VpnSettings { ManagementPort = port, ManagementPassword = "pw-0121", Username = "u", Password = "p" }, _ => { });
+                VpnEngineStatus? status = null;
+                for (var i = 0; i < 50 && !process.HasExited; i++)
+                {
+                    status = await engine.ProbeAsync(default);
+                    if (status.Reachable) break;
+                    await Task.Delay(100);
+                }
+                Assert.True(status is { Reachable: true }, $"o motor não subiu: {output}");
+                Assert.Equal(VpnStates.Disconnected, status!.State);
+            }
+            finally
+            {
+                if (!process.HasExited) process.Kill();
+                await process.WaitForExitAsync();
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     // ---------------------------------------------------------------- VPN ligada por fora
 
     [Fact]
@@ -251,7 +325,8 @@ public class Vpn0121Tests
         var answer = Assert.Single(api.Reports, r => r.CommandId is not null);
         Assert.False(answer.Configured);
         Assert.Equal(VpnStates.Disconnected, answer.State);
-        Assert.Contains("prmake-agent vpn setup", answer.Message);
+        Assert.Contains("Preparar esta máquina", answer.Message);
+        Assert.DoesNotContain("prmake-agent", answer.Message); // nada de terminal
     }
 
     [Fact]
