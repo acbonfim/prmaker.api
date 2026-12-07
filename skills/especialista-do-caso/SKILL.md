@@ -226,6 +226,7 @@ atuais. PRMake fora: siga e diga que nao conferiu.
    - Diga o que e **confirmado** e o que e **hipotese**. Sem emojis. Portugues do Brasil, para quem nao e
      desenvolvedor quando a pessoa nao for.
 5. Combinou algo? `prmake_case_point` (status `agreed`; em discussao `discussing`; abandonado `dropped`, passando o `id`).
+   **Mexeu no tratamento? Situacao atual em dia, sem a pessoa pedir** (secao "Situacao atual sempre em dia").
 6. **Conclusao (so quando a solucao mudou — ajuste voce ja fez direto; outra entrega = item novo):** quando os pontos
    combinados ja dizem o que fazer (ou alguem pedir "ajusta o plano com isso"), chame
    `prmake_case_propose` com o titulo, as mudancas (`add|change|remove|decision|keep`, cada uma com `fromMessage` da
@@ -408,6 +409,33 @@ tratamento rodando, pausa → aplica → retoma sozinho (o tratamento segue lend
 | Sub-tarefa do Claude que falhou ("tenta de novo", "pula essa") | `prmake_work_task(card, n, action: "retry")` (volta a pendente e o plano anda) ou `prmake_work_task_control(card, n, action: "cancel", dependents: keep)` |
 | Etapa com quem-faz/tipo/dependencias errados | `prmake_step(card, key, executor, kind, dependsOn)` — so etapa ainda nao terminada |
 | Registrar algo no plano (decisao, achado, divergencia) | `prmake_log(card, message, kind)` |
+
+### Situacao atual sempre em dia (card 79738)
+A Situacao atual (o comentario da discussion e o cartao da tela) conta **o caso inteiro como esta agora**. Voce a mantem em
+dia **sozinho** — a pessoa nunca deveria precisar pedir.
+- **Quando:** na mesma vez em que voce (ou a pessoa, pela conversa) muda o tratamento — etapa concluida/destravada/ajustada,
+  sub-tarefa agendada/pausada/continuada/cancelada/acrescentada/refeita, item criado/executado/cancelado, PR ou chamado
+  anexado, pergunta respondida — e quando a conversa traz um fato ou decisao que muda o quadro ("o DBA ja corrigiu", "nao
+  vamos abrir chamado", "so Lima"). Responder duvida sem mudar nada nao conta.
+- **Como:** `prmake_situation(card)` (o montado e o publicado) + `prmake_handling(card)` (TODOS os itens e sub-tarefas, com
+  ou sem plano — nunca so a da vez) + os pontos combinados e as decisoes desta conversa → `prmake_handoff(card, text)`. O
+  PRMake junta os fatos (o que espera, PRs, chamados, o que esta agendado e para quando) com o seu contexto e **atualiza
+  sozinho o mesmo comentario**. Use `prmake_situation_publish` so quando a pessoa pedir para reescrever o texto inteiro (o
+  texto livre e trocado na proxima mudanca; o contexto do handoff fica) ou quando o card nao tem plano (so itens: o handoff
+  e do plano) — ai o markdown inteiro, com o mesmo conteudo. Curto (ate ~1.500 caracteres): o resumo do caso, nao a lista
+  de sub-tarefas.
+- **O que o contexto diz** (primeira pessoa, sem citar o PRMake, regra do handoff acima): o que ja foi feito e confirmado
+  (inclusive o que a pessoa fez fora e contou na conversa), o que foi decidido e por que (ex.: "sem chamado: acionei o
+  problem manager e o techlead"), o que esta pendente e de quem, o que esta **agendado e quando** ("Amanha, 08/12, as 10:00
+  de Brasilia confiro de novo se o job das 06:15 gerou sozinho"), o proximo passo depois disso e os riscos. Nada de texto
+  velho: fato que mudou sai ("aguardando o DBA" quando o DBA ja corrigiu).
+- Diga na resposta, em uma linha, que a situacao foi atualizada.
+
+**Agendada nunca fica "aguardando".** Espera de hora conhecida e `prmake_work_schedule` (o relogio roxo na tela), nunca
+`prmake_step(status: "waiting")` nem `prmake_block`: o PRMake mantem a etapa agendada pendente ate a hora. Se uma
+sub-tarefa agendada aparecer "em espera"/"aguardando voce" (gravada assim antes da correcao), agende de novo no mesmo
+horario (`prmake_work_schedule` `set`) — isso a devolve ao relogio. Nunca responda que e "falha de exibicao" sem conferir
+`prmake_work_item` (status, `held`, `scheduledAt`).
 
 Comentario na discussion do DevOps que nao e da situacao (resumo do fechamento, orientacao ao cliente) e publicado pela
 etapa do plano: ajuste a **instrucao da etapa** com `prmake_step` antes de ela rodar. Apagar comentario da discussion nao

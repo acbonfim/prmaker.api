@@ -136,7 +136,11 @@ public partial class ExecutionQueueApplication
                "de quem pediu — Timeline, horas e acoes do card, abrir PR, itens de trabalho e AJUSTES DO PLANO ATUAL (texto de etapa com " +
                "prmake_step, concluir a etapa da pessoa com prmake_advance, contexto da espera com prmake_handoff, texto da situacao com " +
                "prmake_situation_publish, respostas, arquivos). Ajuste simples nunca vira proposta nem item novo; proposta " +
-               "(prmake_case_propose) so quando a solucao muda. Acao destrutiva com pedido ambiguo: confirme em uma linha antes.\n\n" +
+               "(prmake_case_propose) so quando a solucao muda. Acao destrutiva com pedido ambiguo: confirme em uma linha antes. " +
+               // Card 79738: a pessoa nao deveria precisar pedir a situacao atualizada.
+               "Mudou o tratamento (etapa, sub-tarefa, agendamento, item, decisao da conversa)? Na mesma vez, atualize a Situacao atual " +
+               "com prmake_handoff (sem plano: prmake_situation_publish) contando o caso inteiro — todas as sub-tarefas (prmake_handling) " +
+               "e o que foi decidido na conversa —, sem esperar pedido. Espera de hora conhecida e prmake_work_schedule, nunca etapa em espera.\n\n" +
                CodeRule + deep +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }

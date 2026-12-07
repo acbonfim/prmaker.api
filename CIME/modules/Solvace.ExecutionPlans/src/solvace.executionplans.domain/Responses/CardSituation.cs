@@ -15,6 +15,11 @@ public static class CardSituationKind
     public const string QaValidation = "qa-validation";
     public const string Answer = "answer";
     public const string User = "user";
+    /// <summary>
+    /// Card 79738: nada espera ninguém, mas o próximo passo tem hora marcada (conferir depois do job, da esteira...) — a
+    /// etapa/sub-tarefa agendada, não "Nada aguardando; sigo".
+    /// </summary>
+    public const string Scheduled = "scheduled";
 
     /// <summary>Tipos que viram entrada na Timeline quando o card entra/sai deles (pergunta e "aguardando você" já têm a sua).</summary>
     public static bool Milestone(string? kind) => kind is Ticket or TicketToOpen or PullRequestReview or QaValidation;
@@ -29,7 +34,7 @@ public static class CardSituationKind
     /// Publica na discussion do DevOps? Em chamado, PR ou QA sempre; fora deles só atualiza o comentário que já existe
     /// (para não ficar dizendo "aguardando" depois que a espera acabou).
     /// </summary>
-    public static bool PostToDevOps(CardSituationResponse r, bool hasComment) => Milestone(r) || hasComment;
+    public static bool PostToDevOps(CardSituationResponse r, bool hasComment) => Milestone(r) || r.Kind == Scheduled || hasComment;
 
     public static string Title(string kind) => kind switch
     {
@@ -39,6 +44,7 @@ public static class CardSituationKind
         QaValidation => "Validar em QA",
         Answer => "Aguardando resposta",
         User => "Aguardando você",
+        Scheduled => "Agendado",
         _ => "Nada aguardando"
     };
 
@@ -49,6 +55,7 @@ public static class CardSituationKind
         QaValidation => "🧪",
         Answer => "❓",
         User => "⚠️",
+        Scheduled => "⏰",
         _ => "▶️"
     };
 }
@@ -94,6 +101,10 @@ public class CardSituationResponse
     /// <summary>r5 (1.5): como chamar a entrega nos textos — "correção" (Bug) ou "implementação" (User Story).</summary>
     public string Delivery { get; set; } = "correção";
     public DateTimeOffset? Since { get; set; }
+    /// <summary>Card 79738: horário do próximo passo agendado (a etapa/sub-tarefa principal quando o tipo é <c>scheduled</c>).</summary>
+    public DateTimeOffset? ScheduledAt { get; set; }
+    /// <summary>Card 79738: o que está agendado, em ordem de horário ("08/12 às 10:00 — Conferir a geração").</summary>
+    public List<string> Scheduled { get; set; } = [];
     /// <summary>Outras esperas ao mesmo tempo (ex.: chamado e PR), além da principal.</summary>
     public List<string> AlsoWaiting { get; set; } = [];
 
@@ -262,6 +273,12 @@ public static class CardSituation
             waits.Add((CardSituationKind.User, userSteps.Min(s => (DateTimeOffset?)s.UpdatedAt), planned ?? userSteps[0]));
             r.PlannedTask = planned is not null && waits.Count == 1;
         }
+        // Card 79738: agendada = pausada até o horário — sem ninguém para esperar, o próximo passo é ela (e não "sigo").
+        var scheduled = plan.Steps.Where(s => s is { Held: true, ScheduledAt: not null } && !ExecutionStatus.IsStepFinished(s.Status))
+            .OrderBy(s => s.ScheduledAt).ToList();
+        r.Scheduled = scheduled.Select(s => $"{Short(s.ScheduledAt!.Value)} — {s.Title}").ToList();
+        if (scheduled.Count > 0)
+            waits.Add((CardSituationKind.Scheduled, scheduled[0].UpdatedAt, scheduled[0]));
         if (qaWait is { } last && !qaReady)
             waits.Add(last);
 
@@ -272,6 +289,7 @@ public static class CardSituation
             r.Since = main.Since;
             r.StepKey = main.Step?.Key;
             r.StepTitle = main.Step?.Title;
+            r.ScheduledAt = main.Kind == CardSituationKind.Scheduled ? main.Step?.ScheduledAt : null;
             if (main.Step is { Status: ExecutionStatus.Waiting, StatusReason: { } reason } && PublicVoice.IsClean(reason))
                 r.StepNote = reason.Trim();
             if (main.Kind == CardSituationKind.TicketToOpen && main.Step is { } step)
@@ -351,6 +369,16 @@ public static class CardSituation
             waits.Add((CardSituationKind.User, user.Min(x => x.Task.StartedAt ?? x.Item.UpdatedAt), $"#{user[0].Task.Number} {user[0].Task.Title}",
                 user[0].Task.Result is { } n && PublicVoice.IsClean(n) ? FirstLine(n) : null));
 
+        // Card 79738: item ou sub-tarefa agendada — o próximo passo tem hora marcada.
+        var scheduled = handling.Where(i => !CardHandlingRules.IsDone(i.Status))
+            .SelectMany(i => (i.ScheduledAt is { } itemAt ? [(At: itemAt, Since: i.UpdatedAt, Title: $"#{i.Number} {i.Title}")] : Array.Empty<(DateTimeOffset At, DateTimeOffset Since, string Title)>())
+                .Concat(i.Tasks.Where(t => t is { Held: true, ScheduledAt: not null } && t.Status is WorkTaskStatus.Pending or WorkTaskStatus.Waiting)
+                    .Select(t => (At: t.ScheduledAt!.Value, Since: i.UpdatedAt, Title: $"#{t.Number} {t.Title}"))))
+            .OrderBy(x => x.At).ToList();
+        r.Scheduled = scheduled.Select(x => $"{Short(x.At)} — {x.Title}").ToList();
+        if (scheduled.Count > 0)
+            waits.Add((CardSituationKind.Scheduled, scheduled[0].Since, scheduled[0].Title, null));
+
         if (waits.Count > 0)
         {
             var main = waits[0];
@@ -358,6 +386,7 @@ public static class CardSituation
             r.Since = main.Since;
             r.StepTitle = main.Title;
             r.StepNote = main.Note;
+            r.ScheduledAt = main.Kind == CardSituationKind.Scheduled ? scheduled[0].At : null;
             r.AlsoWaiting = waits.Skip(1).Select(w => CardSituationKind.Title(w.Kind)).Distinct().Where(t => t != CardSituationKind.Title(main.Kind)).ToList();
             r.Next = r.Kind switch
             {
@@ -365,6 +394,7 @@ public static class CardSituation
                 CardSituationKind.TicketToOpen => $"Abro o chamado; a {r.Delivery} segue quando ele for atendido.",
                 CardSituationKind.PullRequestReview => $"Com a revisão e o merge do PR, a {r.Delivery} segue.",
                 CardSituationKind.User => $"Assim que isso estiver resolvido, sigo com a {r.Delivery}.",
+                CardSituationKind.Scheduled => ScheduledNext(r),
                 _ => null,
             };
         }
@@ -462,8 +492,13 @@ public static class CardSituation
         CardSituationKind.Answer => "Respondo as perguntas para a análise seguir.",
         CardSituationKind.User when r.PlannedTask => "Assim que eu concluir isso, sigo para o fechamento do card.",
         CardSituationKind.User => $"Assim que isso estiver resolvido, sigo com a {r.Delivery}.",
+        CardSituationKind.Scheduled => ScheduledNext(r),
         _ => null
     };
+
+    private static string? ScheduledNext(CardSituationResponse r) => r.ScheduledAt is { } at && r.StepTitle is not null
+        ? $"Em {Short(at)} faço: {Lower(r.StepTitle.Trim().TrimEnd('.'))}."
+        : null;
 
     /// <summary>Monta o markdown (também usado depois de completar o estado do DevOps).</summary>
     public static CardSituationResponse Finish(CardSituationResponse r)
@@ -482,6 +517,7 @@ public static class CardSituation
         CardSituationKind.QaValidation => "Aguardando validação em QA",
         CardSituationKind.Answer => "Aguardando resposta",
         CardSituationKind.User => "Pendências",
+        CardSituationKind.Scheduled => "Próximo passo agendado",
         _ => "Sem pendências no momento"
     };
 
@@ -494,7 +530,10 @@ public static class CardSituation
         var sb = new StringBuilder();
         // Uma pendência só: o título dela é a manchete ("Aguardando: Conferir a geração do dia seguinte").
         var single = r.Kind == CardSituationKind.User && r.StepTitle is not null && (r.PlannedTask || r.UserStepsPublic.Count <= 1);
-        sb.AppendLine(single ? $"**Aguardando: {r.StepTitle}**" : $"**{Headline(r.Kind)}**").AppendLine();
+        var headline = single ? $"Aguardando: {r.StepTitle}"
+            : r is { Kind: CardSituationKind.Scheduled, ScheduledAt: { } when } ? $"Agendado para {Short(when)}: {r.StepTitle}"
+            : Headline(r.Kind);
+        sb.AppendLine($"**{headline}**").AppendLine();
         var handoff = !string.IsNullOrWhiteSpace(r.Handoff);
         var manyRepos = r.PullRequests.Select(p => p.Repository).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
 
@@ -562,6 +601,13 @@ public static class CardSituation
             case CardSituationKind.User:
                 foreach (var u in r.UserStepsPublic) sb.AppendLine($"- {u}");
                 break;
+            case CardSituationKind.Scheduled:
+                // O horário já está na manchete; com mais de um agendamento, a lista.
+                if (r.Scheduled.Count > 1)
+                    foreach (var line in r.Scheduled) sb.AppendLine($"- {line}");
+                else
+                    sb.AppendLine("Nada aguardando outra pessoa; o próximo passo tem hora marcada.");
+                break;
             default:
                 sb.AppendLine($"Nada aguardando; sigo com a {r.Delivery}.");
                 break;
@@ -576,8 +622,9 @@ public static class CardSituation
             sb.AppendLine().AppendLine($"Também em andamento: {Join(r.AlsoWaiting.Select(Lower))}.");
         if (handoff)
             sb.AppendLine().AppendLine("**Contexto**").AppendLine(r.Handoff!.Trim());
-        // Na espera de uma pendência minha, o contexto já diz o que faço e quando: o próximo passo genérico só repetiria.
-        if (r.Next is not null && !(handoff && r.Kind == CardSituationKind.User))
+        // Na espera de uma pendência minha (ou de um agendamento), o contexto já diz o que faço e quando: o próximo passo
+        // genérico só repetiria.
+        if (r.Next is not null && !(handoff && r.Kind is CardSituationKind.User or CardSituationKind.Scheduled))
             sb.AppendLine().AppendLine($"**Próximo passo:** {r.Next}");
         return sb.ToString().TrimEnd();
     }

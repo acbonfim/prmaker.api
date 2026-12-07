@@ -460,7 +460,11 @@ Etapa com `pinned` foi posta no lugar pela pessoa — ao refinar (`prmake_steps`
 com hora marcada, job da madrugada — card 78794 #1080: conferir depois das 04:30 de Brasilia) → **nao a deixe em espera
 so pela hora**: agende a sub-tarefa da etapa, `prmake_work_schedule(card, <#n>, "set", at: "+2h30m" | "<ISO com offset>")`
 (sem offset = Brasilia; ate 60 dias), diga em uma linha quando roda e siga com as independentes. Etapa agendada
-(`scheduledAt` no `prmake_plan`) e as que dependem dela nao se comecam; na hora o PRMake libera e retoma o plano. **Depois
+(`scheduledAt` no `prmake_plan`) e as que dependem dela nao se comecam; na hora o PRMake libera e retoma o plano.
+**Agendou: nao ponha a etapa em `wait`/`block` depois** (card 79738: ficou "aguardando" em vez do relogio e o PRMake a
+mantem pendente ate a hora) — o motivo vai no contexto: grave `prmake_handoff` na hora dizendo o que ja foi conferido, o
+que esta agendado e **quando** ("Amanha, 08/12, as 10:00 de Brasilia confiro se o job das 06:15 gerou sozinho"), e o que
+vem depois. A Situacao atual mostra o agendamento sozinha. **Depois
 dos PRs abertos e do merge confirmado**, crie a validacao nos ambientes das branches mescladas (development, qa...) como
 item separado: `prmake_env_validation(card, environments, scheduledAt: "+2h30m")` (tempo da esteira) ou, esteira manual/
 hora incerta, `parked: true` (a pessoa decide se e quando roda) — sempre conferindo `prmake_work_items` antes.
