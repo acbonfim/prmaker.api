@@ -684,6 +684,13 @@ public class ExecutionPlan
                 throw new DomainException(held == step
                     ? $"A etapa '{step.Key}' está pausada por {held.HeldBy ?? "uma pessoa"} — não a comece; siga para a próxima etapa pronta (prmake_plan) ou encerre a vez se não houver."
                     : $"A etapa '{step.Key}' depende de '{held.Key}', pausada por {held.HeldBy ?? "uma pessoa"} — siga para a próxima etapa pronta (prmake_plan) ou encerre a vez.");
+            // Card 79738: pausada/agendada não entra em espera — fica pendente (o horário a solta; em espera o tique não a
+            // via e a tela mostrava "aguardando" em vez do relógio). Só o motivo muda.
+            if (normalizedStatus == ExecutionStatus.Waiting && step.Held)
+            {
+                normalizedStatus = ExecutionStatus.Pending;
+                waitingOn = null;
+            }
             // 0080: base diferente da análise (branch, repositório, código que mudou) — o PR espera alguém confirmar.
             if (DivergencePending && step.Kind == ExecutionStepKind.PullRequest
                 && normalizedStatus is ExecutionStatus.Running or ExecutionStatus.Completed && step.Status != normalizedStatus)
@@ -755,6 +762,13 @@ public class ExecutionPlan
         var step = RequireStep(key);
         if (ExecutionStatus.IsStepFinished(step.Status))
             return step;
+        // Card 79738: pausada/agendada continua pendente (ver UpdateStep).
+        if (step.Held)
+        {
+            step.ChangeStatus(ExecutionStatus.Pending, reason, actor, now);
+            Touch(now, fromExecutor);
+            return step;
+        }
         step.ChangeStatus(ExecutionStatus.Waiting, reason, actor, now, waitingOn);
         if (Status is ExecutionStatus.Pending or ExecutionStatus.Failed)
             SetPlanStatus(ExecutionStatus.Running, null, actor, now);
@@ -1021,12 +1035,11 @@ public class ExecutionPlan
         if (StepSettled(step))
             throw new DomainException($"{StepName(step)} já terminou ({step.Status}) — não há o que agendar.");
         var when = ScheduleTime.Validate(at, now);
+        // Card 79738: já pausada mas parada em andamento/espera (gravada antes da trava do UpdateStep) — reagendar conserta.
+        if (step.Status is ExecutionStatus.Running or ExecutionStatus.Waiting)
+            step.ChangeStatus(ExecutionStatus.Pending, $"Agendada para {ScheduleTime.Format(when)} por {actor}", actor, now);
         if (!step.Held)
-        {
-            if (step.Status is ExecutionStatus.Running or ExecutionStatus.Waiting)
-                step.ChangeStatus(ExecutionStatus.Pending, $"Agendada para {ScheduleTime.Format(when)} por {actor}", actor, now);
             step.SetHeld(true, actor, now);
-        }
         step.SetSchedule(when, actorId, now);
         Touch(now, fromExecutor: false);
         return step;

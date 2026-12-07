@@ -188,6 +188,14 @@ Nao rode o `contexto` da analise nem releia planos/analises inteiras — so o ar
    comparar com a vez anterior ("o que mudou desde ontem"), leia `prmake_work_recurrence(card, number, "history")` (resultado
    de cada sub-tarefa nas execucoes anteriores). Nao deu: `fail` como sempre — a execucao fica com falha e a proxima segue marcada.
 
+**Situacao atual em dia (card 79738)** — antes do relatorio, sempre que esta vez mudou o quadro do card (sub-tarefa
+concluida com resultado, conferencia feita, espera nova, agendamento): `prmake_handling(card)` (TODOS os itens e
+sub-tarefas do card, nao so este item) + `prmake_situation(card)` → reescreva o contexto em primeira pessoa (o que ja foi
+feito e confirmado, o que esta pendente e de quem, o que esta agendado e **quando**, o proximo passo e os riscos; fato
+velho sai): `prmake_handoff(card, text)` quando o card tem plano (o comentario da discussion atualiza sozinho); sem plano,
+`prmake_situation_publish(card, markdown)`. Item de epico (`E<n>`) nao tem situacao — pule. Sub-tarefa agendada nunca vai
+para `wait` (o PRMake a mantem pendente ate a hora).
+
 **3. Relatorio** — 3–6 linhas no chat (item, sub-tarefas feitas, PRs/branches, o que ficou esperando quem). Os marcos
 ja ficam no historico do item; nao duplique na Timeline (so a sub-tarefa `comment` escreve la).
 

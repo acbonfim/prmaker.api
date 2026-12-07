@@ -300,6 +300,10 @@ Regras:
   Os fatos (PRs, aprovacoes, CI, chamado, estado no DevOps, desde quando) o PRMake ja junta sozinho no resumo
   *Situacao atual* do card — nao repita links/status, explique o contexto. Atualize quando a espera mudar (chamado
   resolvido → PR; PR mesclado → QA); o PRMake tira do resumo o contexto gravado antes da espera atual.
+  **Card 79738 — sempre o caso inteiro, sempre atual:** reescreva o contexto tambem a cada etapa que muda o quadro (etapa
+  concluida com resultado, conferencia feita, sub-tarefa agendada, decisao da pessoa no plano ou na conversa do caso),
+  considerando TODAS as etapas/sub-tarefas (`prmake_handling`) e as decisoes registradas — nao so a etapa da vez. Fato que
+  mudou sai do texto ("aguardando o DBA" depois que o DBA corrigiu).
   **Escrita do contexto (vai para a discussion do DevOps, no nome de quem trata o card):** em primeira pessoa (0096:
   "Abri o chamado de limpeza...", "Vou conferir...") e no formato de status — a espera e
   "Aguardando abrir chamado", "Aguardando o atendimento do chamado", "Aguardando o merge do PR #489", "Aguardando
