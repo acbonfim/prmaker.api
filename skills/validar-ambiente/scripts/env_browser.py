@@ -17,10 +17,18 @@ Aba nova (card 78720): o menu de modulos abre o modulo em OUTRA aba quando a pre
 mesma aba" esta desligada (e links target=_blank/window.open fazem o mesmo). A sessao passa a seguir a aba que o comando
 abriu (prints, snap e alvos vem dela; a tela ao vivo tambem) e avisa; `tabs` lista as abas e `tab <n>` volta para outra.
 
+Diagnostico (card 79047): a sessao grava sozinha, desde o login, a REDE (documento/xhr/fetch: metodo, rota, status,
+Set-Cookie por NOME — grava/apaga —, Location), o CONSOLE e os erros de JS, as NAVEGACOES (moldura e iframes) e quem
+APAGA cookie por JS (pilha da chamada). Nunca guarda valor de cookie, token ou senha. Comandos: `mark <nome>` (zera o
+relogio), `watch <segundos>` (fica olhando a tela e os cookies e devolve a linha do tempo — sessao que cai depois de
+X s, recarga, redirect), `net [filtro] [--all]`, `console [filtro]`, `cookies`, `diag <nome>` (grava
+diagnostico-<nome>.md/.json na pasta da sessao, a evidencia da causa). "O navegador nao mostra a rede" nao vale mais.
+
 Uso (pelo env.sh):
   env_browser.py start --env <key> --url <url> --user <email> --out <pasta> [--read-only] [--allow <trecho-da-rota>]...
                        [--headed] [--label <nome>] [--card <card>] [--task <n>]
   env_browser.py go|click|fill|select|press|wait|shot|snap|text|tabs|tab|stop <sessao> [args]
+  env_browser.py mark|watch|net|console|cookies|diag <sessao> [args]   (diagnostico: rede, console, cookies, navegacoes)
   env_browser.py status
   env_browser.py check --env <key> --url <url> --user <email> [--read-only]
                        0109 (Meus acessos → Testar): login num perfil LIMPO (nao usa nem guarda a sessao), fecha e apaga
@@ -39,11 +47,12 @@ import socket
 import subprocess
 import sys
 import time
+from collections import deque
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
 
 HOME = Path.home()
 ROOT = Path(os.environ.get("PRMAKE_BROWSER_DIR", HOME / ".prmake" / "browser"))
@@ -63,6 +72,36 @@ READ_PATH = re.compile(
     re.IGNORECASE)
 TELEMETRY_HOST = re.compile(r"(sentry\.io|datadoghq\.com|google-analytics|googletagmanager|hotjar|clarity\.ms|cognito-idp\.)", re.IGNORECASE)
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
+
+# Diagnostico (79047): o que vale registrar da rede (o resto — imagem, fonte, css, js — so com --all) e o que nunca sai.
+NET_TYPES = {"document", "xhr", "fetch", "websocket", "eventsource", "other"}
+SECRET_PARAM = re.compile(r"(token|code|key|secret|password|pwd|sig|auth|session|ticket|state|nonce)", re.IGNORECASE)
+WATCH_MAX = 300
+# Token no texto (SignalR loga a URL com access_token; JWT em mensagem de erro): sai mascarado do diagnostico.
+SECRET_TEXT = re.compile(r"(eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]*|(?:access_token|token|apikey|api_key|password|code|sig)=[^&\s\"']+)", re.IGNORECASE)
+
+
+def mask(text):
+    return SECRET_TEXT.sub(lambda m: (m.group(0).split("=", 1)[0] + "=***") if "=" in m.group(0)[:20] else "***jwt***", text or "")
+
+# Quem apaga cookie por JS (document.cookie com data passada / max-age<=0 / valor vazio): avisa no console com a pilha,
+# para o diagnostico dizer QUAL funcao derrubou a sessao. So o NOME do cookie sai; o valor nunca.
+COOKIE_HOOK_JS = """(() => {
+  try {
+    const d = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    if (!d || !d.set || window.__pmCookieHook) return;
+    window.__pmCookieHook = true;
+    Object.defineProperty(document, 'cookie', { configurable: true, get() { return d.get.call(document); }, set(v) {
+      try {
+        const txt = String(v); const name = txt.split('=')[0].trim(); const val = (txt.split(';')[0].split('=').slice(1).join('=') || '').trim();
+        const exp = /expires=([^;]+)/i.exec(txt); const age = /max-age=(-?\\d+)/i.exec(txt);
+        const gone = !val || (exp && Date.parse(exp[1]) < Date.now()) || (age && +age[1] <= 0);
+        const stack = (new Error().stack || '').split('\\n').slice(2, 8).map(x => x.trim()).join(' <- ');
+        console.debug('[prmake-cookie] ' + (gone ? 'APAGOU' : 'gravou') + ' ' + name + ' em ' + location.pathname + (gone ? ' | pilha: ' + stack : ''));
+      } catch (e) {}
+      return d.set.call(document, v); } });
+  } catch (e) {}
+})()"""
 
 
 def die(msg, code=1):
@@ -187,6 +226,10 @@ class Session:
         self.out = Path(meta["out"])
         self.out.mkdir(parents=True, exist_ok=True)
         self.last = time.time()
+        # Diagnostico (79047): linha do tempo da sessao desde o login (rede, console, navegacoes, cookies).
+        self.t0 = time.time()
+        self.events = deque(maxlen=6000)
+        self.mark_at, self.mark_name = self.t0, "login"
 
     # Guarda do somente leitura: ligada para a sessao inteira (inclusive o que a tela dispara sozinha).
     def route(self, route):
@@ -227,7 +270,13 @@ class Session:
             raise RuntimeError(f"nenhum navegador: instale o Google Chrome (ou defina PRMAKE_CHROME) — {last}")
         self.guard_on = False
         self.ctx.route("**/*", self.route)
+        self.ctx.add_init_script(COOKIE_HOOK_JS)
+        self.ctx.on("response", self.on_response)
+        self.ctx.on("requestfailed", self.on_failed)
+        self.ctx.on("console", self.on_console)
+        self.ctx.on("weberror", lambda e: self.log("jserro", str(getattr(e, "error", e))[:400]))
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        self.watch_page(self.page)
         self.profile = profile
         self.opened = []
         self.ctx.on("page", self.on_page)
@@ -235,6 +284,172 @@ class Session:
 
     def on_page(self, page):
         self.opened.append(page)
+        self.watch_page(page)
+
+    # ── Diagnostico (79047): rede, console, navegacoes e cookies, sem valor de cookie/token ──────
+    def log(self, kind, text, **extra):
+        self.events.append({"t": time.time(), "kind": kind, "text": mask(text), **extra})
+
+    def pump(self):
+        """Entre comandos o Playwright so entrega eventos quando e chamado: um tique curto mantem a hora certa."""
+        try:
+            if not self.page.is_closed():
+                self.page.wait_for_timeout(20)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def watch_page(self, page):
+        def nav(frame):
+            try:
+                where = "moldura" if frame.parent_frame is None else f"iframe {frame.name or ''}".strip()
+                if frame.url and frame.url != "about:blank":
+                    self.log("nav", f"{where} -> {self.clean_url(frame.url)}")
+            except Exception:  # noqa: BLE001
+                pass
+        page.on("framenavigated", nav)
+
+    @staticmethod
+    def clean_url(url):
+        u = urlparse(url)
+        q = urlencode([(k, "***" if SECRET_PARAM.search(k) else v[:60]) for k, v in parse_qsl(u.query, keep_blank_values=True)])
+        return f"{u.scheme}://{u.netloc}{u.path}" + (f"?{q}" if q else "")
+
+    @staticmethod
+    def cookie_changes(lines):
+        """Set-Cookie -> 'grava X' / 'APAGA X' (so o nome; valor nunca)."""
+        out = []
+        for line in lines:
+            name, _, rest = line.partition("=")
+            val = rest.split(";", 1)[0].strip()
+            low = rest.lower()
+            gone = not val or "max-age=0" in low or "max-age=-" in low or re.search(r"expires=[^;]*19[0-9]{2}", low)
+            if not gone:
+                m = re.search(r"expires=([^;]+)", rest, re.IGNORECASE)
+                try:
+                    from email.utils import parsedate_to_datetime
+                    gone = bool(m) and parsedate_to_datetime(m.group(1).strip()).timestamp() < time.time()
+                except Exception:  # noqa: BLE001
+                    pass
+            out.append(f"{'APAGA' if gone else 'grava'} {name.strip()}")
+        return out
+
+    def on_response(self, resp):
+        try:
+            req = resp.request
+            rtype = req.resource_type
+            text = f"{req.method} {self.clean_url(req.url)} -> {resp.status}"
+            extra = {"type": rtype, "status": resp.status}
+            if rtype in ("xhr", "fetch"):
+                try:  # quem pediu: app embutido num iframe (copilot, notificacoes) nao e a tela principal
+                    fr = req.frame
+                    if fr.parent_frame is not None:
+                        text += f" [do iframe {urlparse(fr.url).path}]"
+                except Exception:  # noqa: BLE001
+                    pass
+            try:  # hora do pedido pelo navegador (o evento pode chegar depois, entre comandos)
+                started = float(req.timing.get("startTime") or 0) / 1000
+                if self.t0 - 5 < started <= time.time():
+                    extra["t"] = started
+            except Exception:  # noqa: BLE001
+                pass
+            if rtype in NET_TYPES:
+                try:
+                    headers = resp.headers_array()
+                except Exception:  # noqa: BLE001
+                    headers = []
+                sets = self.cookie_changes([h["value"] for h in headers if h["name"].lower() == "set-cookie"])
+                loc = next((h["value"] for h in headers if h["name"].lower() == "location"), None)
+                if sets:
+                    text += " | Set-Cookie: " + ", ".join(sets)
+                    extra["cookies"] = sets
+                if loc:
+                    text += f" | Location: {self.clean_url(urljoin(req.url, loc))}"
+                # Erro de API: o corpo (curto, mascarado) costuma dizer o motivo — 400 "site invalido", 401 token...
+                if resp.status >= 400 and rtype in ("xhr", "fetch"):
+                    try:
+                        body = re.sub(r"\s+", " ", resp.text())[:300]
+                        if body:
+                            text += f" | corpo: {body}"
+                    except Exception:  # noqa: BLE001
+                        pass
+            self.log("net", text, **extra)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def on_failed(self, req):
+        try:
+            self.log("net", f"{req.method} {self.clean_url(req.url)} -> FALHOU ({req.failure})", type=req.resource_type, status=0)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def on_console(self, msg):
+        try:
+            text = msg.text
+            if "[prmake-cookie]" in text:
+                self.log("cookiejs", text.replace("[prmake-cookie] ", ""))
+            elif msg.type in ("error", "warning", "log", "info"):
+                self.log("console", f"{msg.type}: {text[:500]}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def cookie_state(self):
+        """Nome -> (dominio, expira, impressao de 8 caracteres do valor) — o valor nunca sai."""
+        state = {}
+        for c in self.ctx.cookies():
+            exp = c.get("expires") or -1
+            state[c["name"]] = (c.get("domain"), "sessao" if exp in (-1, 0) else time.strftime("%d/%m %H:%M", time.localtime(exp)),
+                                hashlib.sha256((c.get("value") or "").encode()).hexdigest()[:8])
+        return state
+
+    def diff_cookies(self, before, after):
+        for n in sorted(set(before) | set(after)):
+            if n not in after:
+                self.log("cookie", f"SUMIU {n} ({before[n][0]})")
+            elif n not in before:
+                self.log("cookie", f"apareceu {n} ({after[n][0]}, expira {after[n][1]})")
+            elif before[n][2] != after[n][2]:
+                self.log("cookie", f"mudou {n} ({after[n][0]})")
+
+    def timeline(self, since=None, kinds=None, flt=None, all_types=False, limit=400):
+        since = self.mark_at if since is None else since
+        lines = []
+        for e in sorted(self.events, key=lambda x: x["t"]):
+            if e["t"] < since or (kinds and e["kind"] not in kinds):
+                continue
+            if e["kind"] == "net" and not all_types and (e.get("type") not in NET_TYPES or TELEMETRY_HOST.search(e["text"].split(" ", 2)[1] if " " in e["text"] else "")) \
+                    and 0 < (e.get("status") or 0) < 400:
+                continue
+            if flt and flt.lower() not in e["text"].lower():
+                continue
+            lines.append(f"+{e['t'] - since:7.1f}s {e['kind']:<8} {e['text']}")
+        return lines[-limit:]
+
+    def watch(self, seconds, every=1.0):
+        seconds = max(1, min(int(seconds), WATCH_MAX))
+        start = time.time()
+        prev = self.cookie_state()
+        while time.time() - start < seconds:
+            try:
+                self.page.wait_for_timeout(int(every * 1000))
+            except Exception:  # noqa: BLE001
+                if self.page.is_closed():
+                    self.follow_tabs()
+            cur = self.cookie_state()
+            self.diff_cookies(prev, cur)
+            prev = cur
+        self.log("nav", f"fim do watch ({seconds}s) — tela: {self.clean_url(self.page.url)}")
+        return {"timeline": self.timeline(since=start), "since": "inicio do watch"}
+
+    def save_diag(self, name):
+        lines = self.timeline(since=self.t0, all_types=False, limit=6000)
+        base = self.out / f"diagnostico-{slug(name)}"
+        header = (f"# Diagnostico {name}\n\nAmbiente {self.meta.get('label')} ({self.meta.get('url')}), usuario "
+                  f"{self.meta.get('user')}, sessao desde {time.strftime('%d/%m %H:%M:%S', time.localtime(self.t0))}. "
+                  "Tempos relativos ao login. Cookies so pelo nome (valor nunca gravado).\n\n```\n")
+        base.with_suffix(".md").write_text(header + "\n".join(lines) + "\n```\n")
+        base.with_suffix(".json").write_text(json.dumps([{**e, "t": round(e["t"] - self.t0, 2)} for e in self.events],
+                                                        ensure_ascii=False, indent=1))
+        return {"diag": str(base.with_suffix(".md")), "lines": len(lines)}
 
     def open_pages(self):
         return [pg for pg in self.ctx.pages if not pg.is_closed()]
@@ -452,6 +667,25 @@ class Session:
                 except Exception:  # noqa: BLE001
                     pass
             return {"text": text[:20000]}
+        # Diagnostico (79047) ----------------------------------------------------------------------
+        elif cmd == "mark":
+            self.mark_at, self.mark_name = time.time(), args.get("name") or "marca"
+            self.log("marca", self.mark_name)
+            return {"note": f"marca '{self.mark_name}': net/console contam a partir daqui"}
+        elif cmd == "watch":
+            if not re.fullmatch(r"\d+", str(args["seconds"]).strip()):
+                raise ValueError("watch <segundos>")
+            return self.watch(int(args["seconds"]))
+        elif cmd == "net":
+            return {"timeline": self.timeline(kinds={"net", "nav", "marca"}, flt=args.get("filter"), all_types=bool(args.get("all"))),
+                    "since": f"marca '{self.mark_name}'"}
+        elif cmd == "console":
+            return {"timeline": self.timeline(kinds={"console", "jserro", "cookiejs"}, flt=args.get("filter")),
+                    "since": f"marca '{self.mark_name}'"}
+        elif cmd == "cookies":
+            return {"cookies": [f"{n}  dominio={d}  expira={e}  valor#{h}" for n, (d, e, h) in sorted(self.cookie_state().items())]}
+        elif cmd == "diag":
+            return self.save_diag(args.get("name") or "sessao")
         else:
             raise ValueError(f"comando desconhecido: {cmd}")
         return {}
@@ -569,13 +803,14 @@ def serve(sid):
                 self.wfile.write(raw)
 
         server = HTTPServer(("127.0.0.1", 0), Handler)
-        server.timeout = 30
+        server.timeout = 1  # diagnostico (79047): a cada 1 s sem comando, entrega os eventos da tela (hora certa)
         s.stop = False
         meta.update(status="ready", pid=os.getpid(), port=server.server_address[1], token=token, message=result,
                     landed=s.page.url, **s.live)
         write_meta(meta)
         while not s.stop and time.time() - s.last < IDLE_SECONDS:
             server.handle_request()
+            s.pump()
         server.server_close()
         s.ctx.close()
     meta.update(status="stopped", pid=None, port=None, token=None, cdpPort=None, targetId=None)
@@ -612,6 +847,18 @@ def report(res):
         if res.get(k):
             print(f"{'print' if k == 'file' else 'tela'}: {res[k]}" + (f" (#{res['number']})" if k == "file" else "")
                   + (" — IGUAL a um print ja tirado: nao gravei outro (use o mesmo no relatorio)" if k == "file" and res.get("duplicate") else ""))
+    if res.get("note"):
+        print(res["note"])
+    if "timeline" in res:
+        print(f"linha do tempo (desde {res.get('since')}; +s = segundos):" if res["timeline"] else f"nada registrado desde {res.get('since')}")
+        for line in res["timeline"]:
+            print(f"  {line}")
+    if res.get("cookies"):
+        print("cookies (so nome; valor# = impressao do valor, muda quando o valor muda):")
+        for c in res["cookies"]:
+            print(f"  {c}")
+    if res.get("diag"):
+        print(f"diagnostico gravado: {res['diag']} ({res.get('lines')} linhas) — anexe como evidencia da causa")
     if res.get("frames"):
         print("iframes da tela (tela legada: os alvos dentro dele vem com 'frame=<iframe> >> '): " + " | ".join(res["frames"]))
     if res.get("headings"):
@@ -832,11 +1079,12 @@ def main():
     if cmd == "stop":
         return stop(sid)
     need = {"go": ["url"], "click": ["target"], "fill": ["target", "value"], "select": ["target", "value"],
-            "press": ["key"], "wait": ["target"], "shot": ["name"], "snap": [], "text": [], "tabs": [], "tab": ["n"]}
+            "press": ["key"], "wait": ["target"], "shot": ["name"], "snap": [], "text": [], "tabs": [], "tab": ["n"],
+            "mark": [], "watch": ["seconds"], "net": [], "console": [], "cookies": [], "diag": []}
     if cmd not in need:
         die(f"comando desconhecido: {cmd}")
-    flags = {"full": "--full" in rest}
-    rest = [x for x in rest if x != "--full"]
+    flags = {"full": "--full" in rest, "all": "--all" in rest}
+    rest = [x for x in rest if x not in ("--full", "--all")]
     caption = None
     if "--caption" in rest:
         i = rest.index("--caption")
@@ -847,7 +1095,17 @@ def main():
     args = dict(zip(need[cmd], rest))
     if cmd == "shot":
         args.update(flags, caption=caption)
-    return report(call(sid, cmd, args))
+    # Opcionais: mark/diag <nome>, net/console <filtro> (net --all inclui imagem/js/css).
+    if cmd in ("mark", "diag") and rest:
+        args["name"] = rest[0]
+    if cmd in ("net", "console") and rest:
+        args["filter"] = rest[0]
+    if cmd == "net":
+        args["all"] = flags["all"]
+    timeout = 120
+    if cmd == "watch" and str(args.get("seconds", "")).isdigit():
+        timeout = min(int(args["seconds"]), WATCH_MAX) + 90
+    return report(call(sid, cmd, args, timeout=timeout))
 
 
 if __name__ == "__main__":

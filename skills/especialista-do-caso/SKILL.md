@@ -505,6 +505,28 @@ Quando o prompt pedir para investigar a fundo, confirme no codigo/banco antes de
 (master x qa x release) quando a duvida for "por que no ambiente X nao funciona", e diga claramente o que ainda falta
 confirmar e como.
 
+### Causa sem prova nao e resposta (card 79047)
+No 79047 dois itens seguidos de analise terminaram com "hipoteses H1..H4, nenhuma provada", e a resposta mandou a pessoa
+pedir um HAR ao QA. As ferramentas ja davam conta de provar: reproduzir com rede/cookies achou em minutos o app embutido
+que apagava a sessao. Quem trata o card quer a causa e a correcao, nao uma lista de hipoteses. A regra:
+- **Antes de dizer "inconclusivo"** ou pedir captura/HAR/log/print a uma pessoa, faca voce mesmo o que as ferramentas
+  permitem. "O navegador nao mostra a rede" nao vale mais (secao "Diagnostico" da skill validar-ambiente):
+  - **Defeito de tela, sessao, redirect, "nao carrega", "cai depois de X s", erro generico:** item com
+    `env-reproduction` cuja descricao pede o diagnostico (`mark` → acao → `watch <s>` → `net`/`console` → `diag <nome>`).
+    A resposta mostra a requisicao que falhou (status + corpo), quem apagou o cookie (pilha) ou o redirect, e a
+    comparacao com o caminho que funciona (controle).
+  - **"Nosso codigo esta no ambiente X?":** ache a esteira que publica X (`aws codepipeline get-pipeline` → acao com
+    `EnvironmentName` do ambiente; ex.: performancetest = `core26-sandbox-hotfix`, branch `hotfix-version`). Pegue o
+    `sourceRevisions` (acao `Source`) da ultima execucao em que a acao do ambiente deu `Succeeded` e rode
+    `git merge-base --is-ancestor <merge do PR> <revision>`. A aba AWS nao cobrir o ambiente nao e motivo para dizer
+    "nao sei". Os PRs do card dizem quais branches procurar.
+  - **Erro de servidor:** logs da AWS do servico/ambiente. Sem grupo de log, diga qual procurou.
+- **O item de investigacao que voce cria ja termina na correcao:** as sub-tarefas acabam em "causa provada (evidencia)
+  + item de correcao proposto". Sem prova depois de usar tudo, o resultado diz o que foi tentado, com o comando, e a
+  proxima prova concreta que as ferramentas permitem. Pedido a uma pessoa so do que so ela tem (senha, acesso, decisao).
+- **Prova = evidencia anexada:** `diagnostico-*.md` da reproducao, trecho de log ou codigo com fotografia. Na resposta,
+  mostre a cadeia (gatilho → falha → efeito) em poucas linhas.
+
 ## Ferramentas (MCP primeiro)
 | Para | Use |
 |---|---|

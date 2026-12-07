@@ -99,7 +99,11 @@ seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. 
   - `investigar-codigo`: repositorio + commit lido e os trechos como fotografia `[caminho:linhas](ref:<id>)` (o PRMake
     mostra o codigo) — uma linha por trecho dizendo o que confirma; o fluxo reconstruido em passos numerados;
   - `causa-raiz`: a analise detalhada — causa confirmada, hipoteses priorizadas (confirmado × hipotese, com
-    evidencia), pontos suspeitos `ref:`, por que acontece so neste caso;
+    evidencia), pontos suspeitos `ref:`, por que acontece so neste caso. **Hipotese que decide a solucao se prova antes de
+    concluir** (card 79047): reproduza no ambiente com o diagnostico do navegador (`validar-ambiente`, secao
+    "Diagnostico": `mark`/`watch`/`net`/`console`/`diag`), confira o commit implantado pela esteira do ambiente
+    (`sourceRevisions` + `git merge-base --is-ancestor`) e leia os logs. So depois disso e "nao provado", dizendo o que
+    foi tentado; nunca "peca um HAR a alguem" sem ter tentado a captura;
   - `montar-analise`/`publicar`: o que foi gerado (arquivos, scripts) e o link/resumo publicado;
   - `propor-solucoes`: as opcoes (tabela pros/contras/risco/impacto) e as perguntas feitas.
   Esqueceu ou faltou dado: `prmake_step(card, key, result: ...)` / `bash $PLAN result <card> <key> arquivo.md` completa

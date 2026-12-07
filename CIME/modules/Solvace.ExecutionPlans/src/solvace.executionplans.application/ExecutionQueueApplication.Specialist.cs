@@ -140,7 +140,12 @@ public partial class ExecutionQueueApplication
                // Card 79738: a pessoa nao deveria precisar pedir a situacao atualizada.
                "Mudou o tratamento (etapa, sub-tarefa, agendamento, item, decisao da conversa)? Na mesma vez, atualize a Situacao atual " +
                "com prmake_handoff (sem plano: prmake_situation_publish) contando o caso inteiro — todas as sub-tarefas (prmake_handling) " +
-               "e o que foi decidido na conversa —, sem esperar pedido. Espera de hora conhecida e prmake_work_schedule, nunca etapa em espera.\n\n" +
+               "e o que foi decidido na conversa —, sem esperar pedido. Espera de hora conhecida e prmake_work_schedule, nunca etapa em espera. " +
+               // Card 79047: duas investigacoes terminaram "hipoteses sem prova" e o especialista mandou a pessoa pedir HAR ao QA.
+               "Causa sem prova nao e resposta: antes de concluir 'inconclusivo' ou pedir captura/HAR/log a uma pessoa, prove voce mesmo — " +
+               "reproduza no ambiente com o diagnostico do navegador (validar-ambiente: mark/watch/net/console/cookies/diag), veja o " +
+               "commit implantado pela esteira (sourceRevisions + git merge-base) e os logs; o item que voce cria ja pede isso e termina " +
+               "com a causa provada e a correcao como item.\n\n" +
                CodeRule + deep +
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }

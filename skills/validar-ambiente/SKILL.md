@@ -1,6 +1,6 @@
 ---
 name: validar-ambiente
-description: Valida a demanda de um card num ambiente Solvace (feature 0092) — entra no ambiente pelo navegador da maquina (Chrome sem janela, com a senha guardada SO nesta maquina), segue o roteiro do que mudou e grava a sequencia de prints mostrando o funcionamento como evidencia na sub-tarefa `env-validation` do item de validacao no PRMake. Sabe achar a URL do ambiente (configuracao ValidationEnvironments e banco corporativo), as plantas e os bancos de cada planta (TB_WCM_SITE) e o admin da planta (admin<sigla>@solvacelabs.com); sem a senha, orienta a pessoa a grava-la no proprio terminal. DEMO e producao sao somente leitura (o navegador bloqueia gravacoes). Tambem REPRODUZ o bug no ambiente (feature 0093, sub-tarefa `env-reproduction`): por padrao no ambiente relatado pelo cliente no card (campos Environment/Site), ou noutro indicado, com os prints do erro. Use quando a sub-tarefa for `env-validation` ou `env-reproduction`, quando pedirem para "reproduzir o bug no ambiente/no cliente/em qa", quando o prompt pedir para "validar em <ambiente>", "validar em dev/qa/sandboxefeso/sandboxrt/producao", "tirar prints da validacao", "gravar as evidencias da validacao", ou para criar o item de validacao de um card.
+description: Valida a demanda de um card num ambiente Solvace (feature 0092) — entra no ambiente pelo navegador da maquina (Chrome sem janela, com a senha guardada SO nesta maquina), segue o roteiro do que mudou e grava a sequencia de prints mostrando o funcionamento como evidencia na sub-tarefa `env-validation` do item de validacao no PRMake. Sabe achar a URL do ambiente (configuracao ValidationEnvironments e banco corporativo), as plantas e os bancos de cada planta (TB_WCM_SITE) e o admin da planta (admin<sigla>@solvacelabs.com); sem a senha, orienta a pessoa a grava-la no proprio terminal. DEMO e producao sao somente leitura (o navegador bloqueia gravacoes). Tambem REPRODUZ o bug no ambiente (feature 0093, sub-tarefa `env-reproduction`): por padrao no ambiente relatado pelo cliente no card (campos Environment/Site), ou noutro indicado, com os prints do erro e o DIAGNOSTICO (rede, console, cookies e navegacoes, com quem apagou a sessao e qual chamada falhou — para provar a causa, nao so mostrar o sintoma). Use quando a sub-tarefa for `env-validation` ou `env-reproduction`, quando pedirem para "reproduzir o bug no ambiente/no cliente/em qa", quando o prompt pedir para "validar em <ambiente>", "validar em dev/qa/sandboxefeso/sandboxrt/producao", "tirar prints da validacao", "gravar as evidencias da validacao", ou para criar o item de validacao de um card.
 ---
 
 # validar-ambiente
@@ -187,7 +187,11 @@ Params: `environment` (`cliente` = o relatado no card — padrao; ou chave/URL d
 5. **Seguir os passos** com `snap`/`click`/`fill` (tela que voce nao sabe onde fica: "Achar a tela"; nao da para
    mostrar: "Nao da para mostrar na tela" — os dois sem `wait`); `shot` so do **ponto de partida do fluxo relatado e do erro**
    (mensagem, tela quebrada, valor errado, `Invalid date`...) — e de um passo intermediario so se ele mudar a tela de forma
-   que importe para entender. Navegacao: `snap`. Tipico: 2–4 prints. Erro de console/rede ajuda: anote a URL e o texto do erro no relatorio.
+   que importe para entender. Navegacao: `snap`. Tipico: 2–4 prints. **Defeito que a tela nao explica** (sessao cai,
+   redirect, "nao carrega", erro generico, "depois de X s"): `mark` antes do passo, `watch <s>` depois, `net`/`console` e
+   `diag <nome>` (secao "Diagnostico"). O relatorio cita a requisicao que falhou (status + corpo), quem apagou cookie
+   (pilha) e a navegacao, e anexa o `diagnostico-<nome>.md`. Faca tambem o **controle**: o mesmo fim por um caminho que
+   funciona (ex.: troca manual × link). "Nao consegui capturar rede/cookies" nao e resultado aceito.
 6. **Somente leitura (producao/DEMO)**: reproduza ate o passo que grava; se o bug so aparece ao salvar/alterar, **nao
    contorne o bloqueio** — tire o print do ponto em que parou e repita a parte que grava no **sandbox do cliente**
    (`bash $ENV resolve sandbox<cliente>`/URL do sandbox; ex.: `sandboxmondelez`) ou em `qa`, dizendo isso no relatorio.
@@ -199,6 +203,31 @@ Params: `environment` (`cliente` = o relatado no card — padrao; ou chave/URL d
    versao), `output: {environment, url, user, plant?, shots, reproduced: "sim|nao|parcial"}`, `undo: {action: "none",
    params: {reason: "so leitura/reproducao"}}`. `fail` so quando nao deu para tentar (ambiente fora do ar etc.).
 Com plano de analise aberto, cite o resultado na analise (secao Reproducao) — o item nao muda o plano.
+
+## Diagnostico: rede, console, cookies e navegacoes (card 79047)
+Desde o login, a sessao do navegador grava sozinha:
+- **rede** (documento/xhr/fetch): metodo, rota, status, `Set-Cookie` por NOME (grava/APAGA), `Location`, corpo curto
+  dos erros 4xx/5xx e o iframe que fez a chamada;
+- **console** e erros de JS;
+- **navegacoes** da moldura e dos iframes;
+- **quem apaga cookie por JS**, com a pilha da chamada (ex.: `H.signOut` do copilot).
+
+Valor de cookie, token e senha nunca saem: tokens aparecem mascarados e cookies so pelo nome e por uma impressao.
+
+| Comando (`bash $ENV browser <cmd> <sessao> ...`) | Para |
+|---|---|
+| `mark <nome>` | zera o relogio antes do passo que interessa (`net`/`console` contam a partir dele) |
+| `watch <segundos>` (ate 300) | fica olhando a tela e os cookies e devolve a linha do tempo (`SUMIU`/`apareceu`/`mudou`). Use para "cai depois de X s" e recargas |
+| `net [filtro] [--all]` | rede desde a marca (`--all` inclui imagem/js/css e telemetria) |
+| `console [filtro]` | console, erros de JS e `cookiejs APAGOU <nome> \| pilha: ...` |
+| `cookies` | cookies atuais (nome, dominio, expira, `valor#` = impressao que muda quando o valor muda) |
+| `diag <nome>` | grava `diagnostico-<nome>.md/.json` na pasta da sessao. E a evidencia da causa: cite e anexe |
+
+Roteiro: `mark` → acao (`go`/`click`) → `watch 60..120` → leia a linha do tempo de baixo para cima a partir do sintoma
+(login, 500, tela vazia) ate o primeiro erro → `diag`. Repita o **controle** (o caminho que funciona) e compare as duas
+linhas do tempo: a diferenca e a causa. Exemplo real (79047): o link chamava o ChangeSite do legado; o iframe
+`/copilot/legacy` recebia `400 user/infos/cached`; `cookiejs APAGOU ... H.signOut` apagava 37 cookies e a sessao caia. Na
+troca manual, `/api/auth/sub` regravava o token e a sessao seguia viva.
 
 ## Criar o item de reproducao
 - MCP: `prmake_env_reproduction(card, environments?, plant?, user?, steps?, expected?, execute?)` — `environments`
