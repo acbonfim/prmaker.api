@@ -127,8 +127,10 @@ public class CaseChatApplication(
         await ThreadActivityAsync(card, t => t.TitleFromMessage(request.Voice ? request.Transcript ?? request.Text : request.Text), cancellationToken);
         // 0112: na conversa do Especialista do PRMake toda mensagem é um pedido a ele (mesmo com vários admins na conversa).
         var people = PrmakeKey.Is(ChatKey.CaseOf(card)) ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
+        // 79047: pedido de diagnóstico sobe sozinho para "investigar a fundo" (a pessoa não precisa marcar).
         if (message.AsksSpecialist(people))
-            await AskSpecialistAsync(card, actor, message.Deep, cancellationToken);
+            await AskSpecialistAsync(card, actor, message.Deep || DiagnosisIntent.Matches(request.Voice ? request.Transcript ?? request.Text : request.Text),
+                cancellationToken);
         return message.ToResponse(files);
     }
 

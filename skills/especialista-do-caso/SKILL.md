@@ -155,9 +155,11 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    **aprovacao do time do produto**. Nunca afirme que um termo existe pelo grep do codigo (no 79047 "Acesso negado." estava
    no codigo e nao no Multilingual) nem concatene texto fixo ao termo. Sem acesso (exit 3/4): diga que nao conferiu o
    Multilingual e peca para a pessoa confirmar.
-19. **Logs da AWS: busca curta e com teto (card 79158).** Como na `analisar-bug`: janela de no maximo 7 dias, um termo
-   por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50` (ou Logs Insights com `limit`); sem resultado, "logs nao conclusivos"
-   — nunca amplie a janela nem repita com variacoes (a conversa e rapida: busca longa trava a sua vez).
+19. **Logs da AWS: comeca curta, com teto (card 79158), e amplia em degraus (79047).** Como na `analisar-bug`: 1o degrau
+   de no maximo 7 dias, um termo por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50`;
+   vazio → Logs Insights 14 → 30 dias, varios termos numa query, outros grupos do servico, teto por busca. Resposta
+   rapida (conversa simples) fica no 1o degrau; **investigacao** (a fundo/diagnostico) percorre os degraus ou cria o
+   item que percorre. "Logs nao conclusivos" so depois dos degraus, listando o que tentou.
 
 ## Governanca (0098)
 
@@ -196,8 +198,8 @@ atuais. PRMake fora: siga e diga que nao conferiu.
    leitura) e responda com o resultado; nunca afirme que algo esta num ambiente sem essa prova.
    **Tem erro no Sentry? desde quando? afeta outros clientes? continua depois do deploy?** (0118, modulos revamp) →
    `prmake_sentry_issues(card, module, environment, from, to, query)` → `prmake_sentry_issue(card, issue)` /
-   `prmake_sentry_events(card, issue, query)`, com o token de quem pediu (so leitura). Janela curta (dia do relato ±1, no
-   maximo 7 dias); vazio = "sem ocorrencias no periodo" (nao amplie). Responda com o link, 1a/ultima vez, eventos/usuarios
+   `prmake_sentry_events(card, issue, query)`, com o token de quem pediu (so leitura). Comece no dia do relato ±1; vazio →
+   amplie para 7 e depois 30 dias (o PRMake corta em 30) e tente o termo da rota/tela; so entao "sem ocorrencias". Responda com o link, 1a/ultima vez, eventos/usuarios
    e os clientes/ambientes (tags), e confirme o frame no codigo antes de citar a linha. Sem integracao: diga que a pessoa
    liga o Sentry em Minhas integracoes e siga com as outras fontes.
 2. Entenda o que a pessoa quer. Imagem/arquivo citado como "arquivo #n" → `bash $CASE file <card> <n>` e `Read` no

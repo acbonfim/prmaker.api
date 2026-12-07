@@ -88,6 +88,14 @@ public static class SkillsConfigurationKeys
     public const string SpecialistModel = "SpecialistModel";
     /// <summary>0080: modelo do Especialista do caso ao "investigar a fundo".</summary>
     public const string SpecialistDeepModel = "SpecialistDeepModel";
+    /// <summary>79047: esforço (<c>--effort</c>) do especialista ao investigar a fundo — inclusive diagnóstico detectado (padrão high).</summary>
+    public const string SpecialistDeepEffort = "SpecialistDeepEffort";
+    /// <summary>79047: esforço da análise pelo executor (padrão high).</summary>
+    public const string ExecutorAnalysisEffort = "ExecutorAnalysisEffort";
+    /// <summary>79047: esforço da correção (plano de correção) pelo executor (padrão medium).</summary>
+    public const string ExecutorCorrectionEffort = "ExecutorCorrectionEffort";
+    /// <summary>79047: esforço dos itens de trabalho (pesquisa, reprodução, validação e código; padrão high).</summary>
+    public const string ExecutorWorkItemEffort = "ExecutorWorkItemEffort";
     /// <summary>0102: modelo do Claude Code nas perguntas da Base Solvace pelo executor (padrão sonnet).</summary>
     public const string BaseAskExecutorModel = "BaseAskExecutorModel";
     /// <summary>0102: esforço (<c>--effort</c>) nas perguntas da Base Solvace pelo executor (padrão low).</summary>

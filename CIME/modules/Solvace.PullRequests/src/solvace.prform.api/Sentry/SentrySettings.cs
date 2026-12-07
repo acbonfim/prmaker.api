@@ -68,7 +68,7 @@ public static class SentrySettings
 ]
 """;
 
-    public const int DefaultMaxDays = 7;
+    public const int DefaultMaxDays = 30; // 79047: a skill comeca em 7 dias e amplia em degraus ate aqui
     public const int DefaultMaxIssues = 10;
     public const int DefaultMaxEvents = 20;
 

@@ -143,6 +143,9 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
                 // 0080: o especialista roda com o token do caso (só lê e conversa) e o modelo dele.
                 claim.CaseToken = caseTokens.Issue(User, claim.Request.Id, claim.Request.CardNumber);
                 claim.Model = await ModelForAsync(claim.Request.Deep ? DeepSpecialistPhase : ExecutionQueueApplication.SpecialistPhase, settings, logger, ct);
+                // 79047: investigando (a fundo ou diagnóstico detectado), o especialista pensa mais.
+                if (claim.Request.Deep)
+                    claim.Effort = await EffortForAsync(solvace.prform.Skills.SkillsConfigurationKeys.SpecialistDeepEffort, "high", settings, logger, ct);
                 // 0112: orientações a mais de cada especialista (Governança → Ações inteligentes).
                 await AppendInstructionsAsync(claim, SpecialistInstructionsKey(claim.Request.CardNumber), settings, logger, ct);
                 return Ok(claim);
@@ -163,6 +166,9 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
                 return Ok(claim);
             }
             claim.Model = await ModelForAsync(claim.Phase, settings, logger, ct);
+            // 79047: esforço por fase (análise e itens alto, correção médio) — antes ia o padrão da máquina.
+            var (effortKey, effortDefault) = EffortKeyFor(claim.Phase);
+            claim.Effort = await EffortForAsync(effortKey, effortDefault, settings, logger, ct);
             return Ok(claim);
         });
 
@@ -195,6 +201,31 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
         {
             logger.LogWarning(e, "Sem as orientações a mais ({Key}) — o pedido segue com as de sempre", key);
         }
+    }
+
+    /// <summary>79047: chave e padrão do esforço de cada fase do executor.</summary>
+    public static (string Key, string Default) EffortKeyFor(string? phase) => phase switch
+    {
+        ExecutionPhase.Correction => (solvace.prform.Skills.SkillsConfigurationKeys.ExecutorCorrectionEffort, "medium"),
+        ExecutionQueueApplication.WorkItemPhase => (solvace.prform.Skills.SkillsConfigurationKeys.ExecutorWorkItemEffort, "high"),
+        _ => (solvace.prform.Skills.SkillsConfigurationKeys.ExecutorAnalysisEffort, "high")
+    };
+
+    /// <summary>79047: esforço pela "Skills Configurations" (valor fora da lista = sem --effort).</summary>
+    private static async Task<string?> EffortForAsync(string key, string fallback,
+        solvace.prform.application.UserIntegrations.IPluginConfigurationResolver settings, ILogger logger, CancellationToken ct)
+    {
+        var effort = fallback;
+        try
+        {
+            var config = await settings.GetEffectiveConfigurationAsync(solvace.prform.Skills.SkillsConfigurationKeys.PluginName, ct);
+            effort = solvace.prform.domain.Extensions.PluginConfigurationExtensions.GetConfigurationValueOrDefault(config, key, fallback).Trim().ToLowerInvariant();
+        }
+        catch (Exception e) when (e is InvalidOperationException or solvace.prform.application.UserIntegrations.PersonalIntegrationRequiredException)
+        {
+            logger.LogWarning(e, "Sem a configuração do esforço ({Key}) — vai o padrão {Effort}", key, fallback);
+        }
+        return Efforts.Contains(effort) ? effort : null;
     }
 
     /// <summary>0102: efforts que o Claude Code aceita em <c>--effort</c>.</summary>

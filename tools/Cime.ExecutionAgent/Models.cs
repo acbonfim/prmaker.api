@@ -115,6 +115,8 @@ public sealed class RequestInfo
     public string RequestedBy { get; set; } = string.Empty;
     public int Attempts { get; set; }
     public int MaxAttempts { get; set; }
+    /// <summary>79047: especialista investigando (a fundo ou diagnóstico detectado) — teto de tempo maior.</summary>
+    public bool Deep { get; set; }
 }
 
 public sealed class ClaimResponse
