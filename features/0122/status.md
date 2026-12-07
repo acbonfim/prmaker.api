@@ -12,4 +12,14 @@
 ## Log
 - 2026-12-07: pedido (grupos do Teams, mensagens por sub-tarefa, aprovação automática nos fluxos, recorrente, modelos, sugestões); spec e plano.
 - 2026-12-07: B1–B3, F1–F2 e Q1. Achados no e2e e corrigidos: toda mensagem do card contava como item duplicado (assinatura sem grupo/texto); erro do envio virava 500 em vez de falha da sub-tarefa; o pedido de aprovação esperaria o merge (a etapa de PR só conclui no merge) — agora sai quando o PR abre; no editor, o modelo deixava `{ask:group}` cru no campo (agora vazio, com a combobox).
+- 2026-12-07 (card 79807, depois do deploy): PRs abertos só com `AB#79807` e sem o pedido de aprovação. Ajustes: (1) **PR só abre
+  com descrição** — `PullRequestGithubApplication.Open` (tela, skill, MCP, promoção) sem descrição de verdade usa a salva no card ou a do
+  último PR do card e, sem nenhuma, recusa (`PullRequestDescription`: `AB#`, links e a marca do especialista não contam); editar o PR
+  também não esvazia; `open-pr` não cai mais em `AB#<card>` (arquivo informado tem de existir; sem arquivo, só com a salva no card); a
+  ferramenta `prmake_pr_open` deixou o padrão `AB#`; skills (correção, US, executar item, especialista) com a regra. (2) **Pedido de
+  aprovação logo depois de cada PR** — a vez dele chega com a sub-tarefa do PR em andamento (no 79807 a etapa de PR ficou
+  "em andamento" com os PRs abertos, sem passar a aguardando); PR aberto garante a etapa `aprovacao-teams-*` no plano que já andava
+  (criado antes da regra ou do grupo com URL) e a leitura do plano também (a cada 30 s); o 2º PR da mesma etapa (outro destino) ganha o
+  pedido dele na hora, guardado na mesma sub-tarefa. e2e `.t0122/e2e_79807.py` (GitHub falso `fakegithub.py` na 55919 via ApiBaseUrl do
+  plugin) 17/17 + `e2e.py` 41/41; `open-pr` conferido contra a API local (arquivo faltando, card sem descrição, com `desc.md`).
 - Pendente (fora do código): colar a URL do Workflow do grupo "Somente Dev - Sustain Team" (e dos outros sugeridos) em Grupos do Teams — o envio automático começa sozinho a partir daí. O tique de agendados/recorrentes segue o da 0103 (sinais de vida dos executores).

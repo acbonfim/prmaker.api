@@ -37,14 +37,16 @@ public class PullRequestMcpTools(
                  "que prmake-plan.sh open-pr. Use os nomes das regras do card (prmake_rules: branch por destino, ex.: hotfix/<card>-rv -> " +
                  "release-version); branch de outro card ou sem prefixo e recusada. title padrao = PrTitlePattern. PR ja aberto para " +
                  "head->base volta o existente. Nunca mescla. Especialista do caso: so com pedido explicito da pessoa (usa a integracao " +
-                 "do GitHub de quem pediu).")]
+                 "do GitHub de quem pediu). DESCRICAO OBRIGATORIA: sem description, usa a descricao do PR salva no card (ou a do ultimo PR " +
+                 "dele); sem nenhuma, o PR NAO abre — gere a descricao no layout padrao antes (correcao: prmake-plan.sh pr-text + " +
+                 "save-pr-text; senao escreva o que mudou, por que e como validar) e passe em description.")]
     public Task<string> Open(string card,
         [Description("Repositorio (ex.: edv-solvace)")] string repository,
         [Description("Branch de origem completa, ja existente (ex.: hotfix/77434-rv)")] string source,
         [Description("Branch de destino (ex.: release-version, development)")] string target,
         [Description("Titulo (padrao: PrTitlePattern do card)")] string? title = null,
         [Description("Abrir como rascunho")] bool draft = false,
-        [Description("Descricao do PR (markdown; padrao: AB#<card>)")] string? description = null,
+        [Description("Descricao do PR (markdown, layout padrao). Sem ela: a salva no card; sem nenhuma, o PR nao abre")] string? description = null,
         [Description("0091: sub-tarefa (#n) que abriu o PR — vira entrega dela (padrao: a sub-tarefa de PR em andamento no card)")] long? taskNumber = null,
         CancellationToken ct = default) => Safe(async () =>
     {
@@ -60,7 +62,8 @@ public class PullRequestMcpTools(
         if (error is not null) throw new McpException(error);
 
         var prTitle = string.IsNullOrWhiteSpace(title) ? DefaultTitle(r.PrTitlePattern, c, to) : title.Trim();
-        var body = specialist.Mark(string.IsNullOrWhiteSpace(description) ? $"AB#{c}" : description.Trim());
+        // Sem descrição: o PRMake usa a salva no card (ou recusa) — nunca abre só com AB#<card> (card 79807).
+        var body = string.IsNullOrWhiteSpace(description) ? null : specialist.Mark(description.Trim());
         var slash = branch.IndexOf('/');
         var request = new OpenPullRequestGithubRequest
         {

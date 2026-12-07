@@ -269,7 +269,9 @@ Regras:
   vai do worktree direto para o PRMake (nao leia nem cole o diff no chat). Novos commits na mesma etapa (CI, nova
   rodada) → rode de novo (substitui). O `prmake_advance` avisa quando uma etapa de codigo da correcao conclui sem isso.
   PRs abertos com `open-pr`, acoes do DevOps e Timeline viram entrega da etapa em andamento sozinhos.
-- Etapa de PR — **descricao no layout padrao do PRMake, salva no card**, antes de abrir os PRs de cada repositorio:
+- Etapa de PR — **descricao no layout padrao do PRMake, salva no card**, antes de abrir os PRs de cada repositorio.
+  **Obrigatorio**: PR sem descricao nao abre (o PRMake recusa e o `open-pr` para) — nunca pule os passos 1–3 nem
+  abra pelo `prmake_pr_open` sem `description`:
   1. `bash $PLAN pr-text <card> <repo> <branch-correcao>` (a do `branches`, ja no GitHub): baixa o **prompt
      configurado** (o mesmo da `gerar-prmake`), os repro steps e o diff em `$CARD_DIR/pr/<repo>/`.
   2. Gere `pr_generated.md` seguindo o prompt **exatamente como a `gerar-prmake`** (ingles, markdown, titulos em

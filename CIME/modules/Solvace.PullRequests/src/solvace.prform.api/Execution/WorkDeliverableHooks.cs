@@ -16,8 +16,16 @@ public class WorkDeliverableHooks(IWorkItemDeliverableApplication deliverables, 
     public async Task PullRequestAsync(string card, PullRequestGithubResponse pr, long? taskNumber, bool byClaude, ExecutionActor actor, CancellationToken ct)
     {
         var recorded = await RecordPullRequestAsync(card, pr, taskNumber, byClaude, actor, ct);
-        // 0122: PR aberto → o pedido de aprovação no Teams que vem depois da sub-tarefa do PR já pode ir (best-effort).
-        if (recorded?.TaskNumber is { } task && !pr.IsDraft && services.GetService<IWorkItemApplication>() is { } items)
+        if (pr.IsDraft) return;
+        // 0122: PR aberto → o pedido de aprovação no Teams sai na hora (best-effort). Plano que andava antes da regra ganha a
+        // etapa agora (a sincronização do item espelho já envia); depois, o item da sub-tarefa do PR envia o que for da vez
+        // dele — inclusive o pedido de um segundo PR (outro destino) aberto depois do primeiro.
+        if (services.GetService<IExecutionPlanApplication>() is { } plans)
+        {
+            try { await plans.EnsureTeamsApprovalStepsAsync(card, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { /* a etapa entra na próxima leitura do plano */ }
+        }
+        if (recorded?.TaskNumber is { } task && services.GetService<IWorkItemApplication>() is { } items)
         {
             try
             {

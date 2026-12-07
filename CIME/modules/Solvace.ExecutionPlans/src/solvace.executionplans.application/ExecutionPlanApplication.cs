@@ -273,6 +273,8 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
     {
         await SyncPullRequestsAsync(planId, cancellationToken);
         await EnsureDevTestInQaAsync(planId, cancellationToken);
+        // 0122: plano que já andava antes da regra/do grupo pronto também ganha o pedido de aprovação no Teams.
+        await EnsureTeamsApprovalStepsAsync(planId, force: false, cancellationToken);
         var plan = await LoadAsync(planId, cancellationToken);
         return await BuildResponseAsync(plan, cancellationToken);
     }

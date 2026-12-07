@@ -79,19 +79,13 @@ public static class WorkItemTeamsApprovalRule
     /// </summary>
     public static int EnsurePlanSteps(ExecutionPlan plan, Settings settings, DateTimeOffset now)
     {
-        if (!settings.Active || plan.Phase != ExecutionPhase.Correction || plan.IsFinished) return 0;
         var added = 0;
-        foreach (var pr in plan.Steps.OrderBy(s => s.Order).ToList())
+        foreach (var pr in MissingFor(plan, settings).ToList())
         {
-            if (!IsPr(WorkTaskKind.FromStep(pr.Kind, pr.Executor, pr.Key, pr.Title, pr.TaskKind))) continue;
-            if (ExecutionStatus.IsStepFinished(pr.Status) && pr.Status != ExecutionStatus.Completed) continue; // PR pulado/cancelado
             var key = StepKeyFor(pr.Key);
-            if (plan.Steps.Any(s => s.Key == key)) continue;
             var ordered = plan.Steps.OrderBy(s => s.Order).ToList();
             var index = ordered.FindIndex(s => s.Key == pr.Key);
             var anchor = ordered.Skip(index + 1).FirstOrDefault();
-            // PR já concluído antes da regra existir (ou ligada depois): não manda pedido atrasado.
-            if (pr.Status == ExecutionStatus.Completed) continue;
             var definition = new ExecutionStepDefinition
             {
                 Key = key,
@@ -107,12 +101,44 @@ public static class WorkItemTeamsApprovalRule
                 plan.AddStep(definition, anchor?.Key, now, anchor is null ? TaskPosition.Last : null);
                 added++;
             }
+            catch (DomainException) when (anchor is not null)
+            {
+                // Dependências/estado não deixam a etapa logo depois do PR: vai para o fim (a vez dela segue o PR, não a ordem).
+                try
+                {
+                    plan.AddStep(definition, null, now, TaskPosition.Last);
+                    added++;
+                }
+                catch (DomainException) { /* o PR fica sem o pedido automático */ }
+            }
             catch (DomainException)
             {
                 // Dependências/estado não deixam a etapa nessa posição: o PR fica sem o pedido automático.
             }
         }
         return added;
+    }
+
+    /// <summary>
+    /// Há etapa de PR sem o pedido de aprovação (plano criado antes da regra, ou com o envio automático ligado depois) — sem
+    /// mexer no plano (a aplicação só grava quando precisa).
+    /// </summary>
+    public static bool NeedsPlanSteps(ExecutionPlan plan, Settings settings) => MissingFor(plan, settings).Any();
+
+    /// <summary>
+    /// Etapas de PR sem a etapa de aprovação correspondente (em qualquer status). PR pulado/cancelado não pede; PR já concluído
+    /// (mesclado) antes da regra existir ou ser ligada também não — não manda pedido atrasado.
+    /// </summary>
+    private static IEnumerable<ExecutionStep> MissingFor(ExecutionPlan plan, Settings settings)
+    {
+        if (!settings.Active || plan.Phase != ExecutionPhase.Correction || plan.IsFinished) yield break;
+        foreach (var pr in plan.Steps.OrderBy(s => s.Order).ToList())
+        {
+            if (!IsPr(WorkTaskKind.FromStep(pr.Kind, pr.Executor, pr.Key, pr.Title, pr.TaskKind))) continue;
+            if (ExecutionStatus.IsStepFinished(pr.Status)) continue;
+            if (plan.Steps.Any(s => s.Key == StepKeyFor(pr.Key))) continue;
+            yield return pr;
+        }
     }
 
     /// <summary>Chave da etapa de aprovação do PR <paramref name="prKey"/> (<c>pr-master</c> → <c>aprovacao-teams-master</c>).</summary>

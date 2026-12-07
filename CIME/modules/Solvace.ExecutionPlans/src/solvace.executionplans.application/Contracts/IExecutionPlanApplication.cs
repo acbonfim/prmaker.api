@@ -17,6 +17,11 @@ public interface IExecutionPlanApplication
     Task<List<ExecutionPlanSummaryResponse>> GetByCardAsync(string cardNumber, CancellationToken cancellationToken);
     Task<ExecutionPlanResponse?> GetCurrentAsync(string cardNumber, CancellationToken cancellationToken);
     Task<ExecutionPlanResponse> GetAsync(Guid planId, CancellationToken cancellationToken);
+    /// <summary>
+    /// 0122: o plano de entrega aberto do card ganha a etapa "Pedir aprovação no Teams" depois de cada etapa de PR que ainda não
+    /// tem (envio automático ligado; plano criado antes da regra). Best-effort; devolve se acrescentou.
+    /// </summary>
+    Task<bool> EnsureTeamsApprovalStepsAsync(string cardNumber, CancellationToken cancellationToken);
 
     Task<ExecutionPlanResponse> UpsertStepsAsync(Guid planId, UpsertExecutionStepsRequest request, ExecutionActor actor, CancellationToken cancellationToken);
     /// <summary>Etapa nova, pendente, a pedido de uma pessoa — sem mexer nas outras (antes da etapa em andamento).</summary>

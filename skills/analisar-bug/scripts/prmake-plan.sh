@@ -73,6 +73,8 @@
 #   note        <card> <texto|-> [arquivo...] [--step <key>]  o Claude comenta no plano (com anexos)
 #   open-pr     <card> <repo> <branch> <destino> [titulo] [descricao.md] [--item <n>] [--task <n>]
 #                                                        abre o PR pelo PRMake (registra no card) — NUNCA faz merge;
+#                                                        descricao OBRIGATORIA (desc.md do pr-text; sem o arquivo, so com
+#                                                        a salva no card pelo save-pr-text — senao o PR nao abre);
 #                                                        --item = PR de um item de trabalho (0085): nao exige plano nem
 #                                                        anexa a etapa de PR do plano (o PR vai no output da sub-tarefa);
 #                                                        --task = sub-tarefa que abriu o PR (0091: vira entrega dela; sem
@@ -1776,13 +1778,23 @@ PY
     PREFIX="${BRANCH%%/*}/"; NAME="${BRANCH#*/}"
     USER_ID="$(printf '%s' "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | sed -n 's/.*"ExternalId":"\([^"]*\)".*/\1/p')"
     [[ -n "$USER_ID" ]] || die "nao consegui extrair o ExternalId do token"
-    if [[ -n "$DESC_FILE" && -f "$DESC_FILE" ]]; then DESC="$(cat "$DESC_FILE")"; else DESC="AB#$CARD"; fi
+    # PR so abre com descricao (card 79807): arquivo informado tem de existir com texto; sem arquivo, o PRMake usa a
+    # descricao salva no card (save-pr-text) e recusa se nao houver nenhuma — nunca abre so com AB#<card>.
+    DESC=""
+    if [[ -n "$DESC_FILE" ]]; then
+      [[ -s "$DESC_FILE" ]] || die "descricao do PR nao encontrada ou vazia: $DESC_FILE — gere antes (pr-text <card> <repo> <branch>, escreva desc.md, save-pr-text) e rode o open-pr com ela"
+      DESC="$(cat "$DESC_FILE")"
+    fi
     jq -n --arg repo "$REPO" --arg prefix "$PREFIX" --arg name "$NAME" --arg target "$TARGET" --arg title "$TITLE" \
       --arg desc "$DESC" --arg uid "$USER_ID" \
       '{repositoryId:$repo, branchPrefix:$prefix, branchName:$name, targetBranch:$target, title:$title, description:$desc, draft:false, userId:$uid}' > "$TMP/pr.json"
     CODE="$(curl -s --max-time 90 -o "$TMP/resp" -w '%{http_code}' -X POST "$BASE/PullRequest/$CARD/github${PR_TASK:+?workItemTask=$PR_TASK}" \
       -H "x-api-key: $TOKEN" -H 'content-type: application/json' -H 'X-Execution-Client: skill' --data-binary "@$TMP/pr.json" 2>/dev/null)"
-    [[ "$CODE" =~ ^2 ]] || die "HTTP $CODE ao abrir o PR: $(resp_error)"
+    if ! [[ "$CODE" =~ ^2 ]]; then
+      ERR="$(resp_error)"
+      [[ "$ERR" == *"Sem descrição"* ]] && die "PR nao aberto: sem descricao. Gere a descricao no layout padrao (bash \$PLAN pr-text $CARD $REPO <branch-correcao>; escreva desc.md; save-pr-text) e rode: open-pr $CARD $REPO $BRANCH $TARGET \"<titulo>\" <pasta>/desc.md"
+      die "HTTP $CODE ao abrir o PR: $ERR"
+    fi
     NUMBER=$(jq -r '.number // empty' "$TMP/resp"); URL=$(jq -r '.url // empty' "$TMP/resp")
     echo "PR #$NUMBER aberto: $REPO $BRANCH -> $TARGET  $URL$(jq -e '.alreadyExisted' "$TMP/resp" >/dev/null && echo '  (ja existia)')"
     if [[ -n "$ITEM" ]]; then

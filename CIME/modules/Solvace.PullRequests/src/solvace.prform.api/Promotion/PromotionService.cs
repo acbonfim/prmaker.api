@@ -736,13 +736,22 @@ public class PromotionService(
 
     private async Task<string> BuildDescriptionAsync(PromotionItem item, string version, CancellationToken ct)
     {
-        var description = await context.PullRequests.AsNoTracking()
-            .Where(p => p.CardNumber == item.CardNumber).Select(p => p.Description).FirstOrDefaultAsync(ct);
+        // PR só abre com descrição de verdade: a nota da promoção sozinha não basta (card 79807).
+        var description = await githubApplication.SavedDescriptionAsync(item.CardNumber, ct)
+                          ?? throw new PrDomainException($"O card {item.CardNumber} não tem a descrição do PR no PRMake. " +
+                                                         PullRequestDescription.MissingMessage);
         var how = item.Mode == PromotionMode.Direct
             ? $"PR da branch `{item.SourceBranch}`"
             : $"Cherry-pick de {item.CommitCount} commit(s) de `{item.SourceBranch}`";
         var note = $"Promoção {version}: {how} → `{item.TargetBranch}`.";
-        return string.IsNullOrWhiteSpace(description) ? note : $"{description.Trim()}\n\n---\n{note}";
+        return $"{StripPromotionNote(description)}\n\n---\n{note}";
+    }
+
+    /// <summary>Descrição vinda de um PR de promoção anterior: tira a nota dele (cada promoção leva só a sua).</summary>
+    private static string StripPromotionNote(string description)
+    {
+        var at = description.LastIndexOf("\n---\nPromoção ", StringComparison.Ordinal);
+        return (at > 0 ? description[..at] : description).Trim();
     }
 
     private async Task WriteTimelineAsync(PromotionItem item, string version, Guid owner, bool alreadyExisted, CancellationToken ct)

@@ -39,6 +39,11 @@ public class PullRequestGithubApplication : IPullRequestGithubApplication
         if (string.IsNullOrWhiteSpace(request.RepositoryId) || string.IsNullOrWhiteSpace(request.BranchName)
             || string.IsNullOrWhiteSpace(request.TargetBranch) || string.IsNullOrWhiteSpace(request.Title))
             throw new DomainException("Repositório, branch, branch de destino e título são obrigatórios");
+        if (!PullRequestDescription.IsMeaningful(request.Description))
+            request.Description = await SavedDescriptionAsync(cardNumber, cancellationToken)
+                                  ?? throw new DomainException(PullRequestDescription.MissingMessage);
+        else
+            request.Description = request.Description!.Trim();
 
         var sourceBranch = $"{request.BranchPrefix?.Trim()}{request.BranchName.Trim()}";
         var pr = await _gitHubService.CreatePullRequestAsync(sourceBranch, request.TargetBranch.Trim(), request.Title.Trim(),
@@ -100,11 +105,25 @@ public class PullRequestGithubApplication : IPullRequestGithubApplication
         return response;
     }
 
+    public async Task<string?> SavedDescriptionAsync(string cardNumber, CancellationToken cancellationToken)
+    {
+        cardNumber = NormalizeCard(cardNumber);
+        var saved = await _context.PullRequests.AsNoTracking()
+            .Where(x => x.CardNumber == cardNumber).Select(x => x.Description).FirstOrDefaultAsync(cancellationToken);
+        if (PullRequestDescription.IsMeaningful(saved)) return saved!.Trim();
+        var recent = await _context.PullRequestsGithub.AsNoTracking()
+            .Where(x => x.CardNumber == cardNumber && x.Description != "")
+            .OrderByDescending(x => x.CreatedAt).Select(x => x.Description).Take(10).ToListAsync(cancellationToken);
+        return recent.FirstOrDefault(PullRequestDescription.IsMeaningful)?.Trim();
+    }
+
     public async Task<PullRequestGithubResponse> Update(string cardNumber, int id, UpdatePullRequestGithubRequest request, CancellationToken cancellationToken)
     {
         cardNumber = NormalizeCard(cardNumber);
         if (string.IsNullOrWhiteSpace(request.Title))
             throw new DomainException("Título é obrigatório");
+        if (!PullRequestDescription.IsMeaningful(request.Description))
+            throw new DomainException(PullRequestDescription.MissingMessage);
 
         var entity = await _context.PullRequestsGithub
             .FirstOrDefaultAsync(x => x.Id == id && x.CardNumber == cardNumber, cancellationToken)
