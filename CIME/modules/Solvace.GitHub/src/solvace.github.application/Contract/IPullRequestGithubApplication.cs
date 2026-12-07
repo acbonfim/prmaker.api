@@ -11,7 +11,13 @@ namespace solvace.github.application.Contract;
 /// </summary>
 public interface IPullRequestGithubApplication
 {
+    /// <summary>
+    /// Abre o PR. Sem descrição de verdade (<see cref="solvace.prform.domain.Entities.PullRequestDescription"/>), usa a salva no
+    /// card ou a do último PR dele; sem nenhuma, recusa — PR do PRMake nunca sai só com <c>AB#&lt;card&gt;</c>.
+    /// </summary>
     Task<PullRequestGithubResponse> Open(string cardNumber, OpenPullRequestGithubRequest request, CancellationToken cancellationToken);
+    /// <summary>Descrição de PR do card para reaproveitar: a salva no card ou a do último PR com descrição (null = nenhuma).</summary>
+    Task<string?> SavedDescriptionAsync(string cardNumber, CancellationToken cancellationToken);
     Task<PullRequestGithubResponse> Update(string cardNumber, int id, UpdatePullRequestGithubRequest request, CancellationToken cancellationToken);
     /// <summary>Troca o status no GitHub (OPEN, DRAFT ou CLOSED) e grava o novo status.</summary>
     Task<PullRequestGithubResponse> SetStatus(string cardNumber, int id, SetPullRequestGithubStatusRequest request, CancellationToken cancellationToken);

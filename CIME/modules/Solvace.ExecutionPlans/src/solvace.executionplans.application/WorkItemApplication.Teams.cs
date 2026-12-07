@@ -47,6 +47,7 @@ public partial class WorkItemApplication
                 ran = true; // tentou (enviou, pulou ou marcou a falha): quem chamou relê o item
                 if (!moved) break;
             }
+            ran |= await SendLateApprovalsAsync(number, actor, ct);
         }
         finally
         {
@@ -134,6 +135,115 @@ public partial class WorkItemApplication
         {
             ServerRunning.TryRemove(task.Number, out _);
         }
+    }
+
+    /// <summary>
+    /// PR aberto depois de o pedido de aprovação já ter saído (a etapa de PR abre um PR por destino, um de cada vez): cada PR novo
+    /// da mesma sub-tarefa de PR ganha o pedido dele na hora, e a sub-tarefa de aprovação (já concluída) guarda o envio. Pedido
+    /// que a pessoa pulou/cancelou não volta. Devolve se enviou (ou tentou).
+    /// </summary>
+    private async Task<bool> SendLateApprovalsAsync(long number, ExecutionActor actor, CancellationToken ct)
+    {
+        _items.DetachWorkItems();
+        var item = await _items.GetByNumberAsync(number, ct);
+        if (item is null || WorkItemStatus.IsClosed(item.Status) && item.Status != WorkItemStatus.Completed) return false;
+        var tried = false;
+        foreach (var task in item.Tasks.Where(t => t.Status == WorkTaskStatus.Completed && WorkItem.IsTeamsApproval(t)).ToList())
+        {
+            if (SentAt(task) is null) continue;
+            var done = SentPrs(task);
+            var missing = (await PullRequestsForAsync(item, task, ct)).Where(p => !done.Any(d => SamePr(d, p))).ToList();
+            if (missing.Count == 0 || !ServerRunning.TryAdd(task.Number, 0)) continue;
+            try
+            {
+                tried = true;
+                string line;
+                var sent = new List<TeamsTaskPr>();
+                try
+                {
+                    var result = await TeamsSender!.SendAsync(new TeamsTaskSendRequest(item.CardNumber, item.Number, item.Title, task.Number,
+                        task.Title, task.Params, true, missing, actor.UserId, ActorDisplayName(actor, item)), ct);
+                    sent.AddRange(result.Prs);
+                    line = result.Summary;
+                }
+                catch (DomainException e)
+                {
+                    // Não tenta de novo a cada mudança do item: o PR fica marcado e a pessoa usa o botão do PR.
+                    sent.AddRange(missing);
+                    line = $"Não deu para pedir a aprovação do PR {string.Join(", ", missing.Select(p => $"#{p.Number}"))} no Teams: {e.Message} " +
+                           "Use \"Pedir aprovação no Teams\" no PR.";
+                }
+                var all = done.Concat(sent).DistinctBy(p => (p.Repository, p.Number, p.Url)).ToList();
+                var output = JsonSerializer.Serialize(new
+                {
+                    teams = new
+                    {
+                        groupId = TeamsInt(task, "groupId"),
+                        groupName = TeamsText(task, "groupName"),
+                        sentAt = SentAt(task),
+                        prs = all.Select(p => new { repository = p.Repository, number = p.Number, url = p.Url }),
+                    },
+                });
+                var text = string.IsNullOrWhiteSpace(task.Result) ? line : $"{task.Result.Trim()}\n\n{line}";
+                await MutateAsync(() => _items.GetByNumberAsync(number, ct), number,
+                    i => i.AnnotateTask(task.Number, text, output, null, DateTimeOffset.UtcNow), ct);
+                _items.DetachWorkItems();
+            }
+            finally
+            {
+                ServerRunning.TryRemove(task.Number, out _);
+            }
+        }
+        return tried;
+    }
+
+    private static bool SamePr(TeamsTaskPr a, TeamsTaskPr b) =>
+        !string.IsNullOrWhiteSpace(a.Url) && string.Equals(a.Url, b.Url, StringComparison.OrdinalIgnoreCase)
+        || a.Number is not null && a.Number == b.Number
+           && string.Equals(a.Repository ?? string.Empty, b.Repository ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>PRs que o pedido de aprovação já cobriu (<c>output.teams.prs</c>).</summary>
+    private static List<TeamsTaskPr> SentPrs(WorkItemTask task)
+    {
+        var list = new List<TeamsTaskPr>();
+        try
+        {
+            var o = task.OutputElement;
+            if (o.ValueKind != JsonValueKind.Object || !o.TryGetProperty("teams", out var t) || t.ValueKind != JsonValueKind.Object
+                || !t.TryGetProperty("prs", out var prs) || prs.ValueKind != JsonValueKind.Array)
+                return list;
+            foreach (var p in prs.EnumerateArray())
+            {
+                if (p.ValueKind != JsonValueKind.Object) continue;
+                string? S(string n) => p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                int? number = p.TryGetProperty("number", out var nv) && nv.ValueKind == JsonValueKind.Number && nv.TryGetInt32(out var x) ? x : null;
+                list.Add(new TeamsTaskPr(S("repository"), number, S("url")));
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or JsonException) { }
+        return list;
+    }
+
+    private static string? TeamsText(WorkItemTask task, string name)
+    {
+        try
+        {
+            var o = task.OutputElement;
+            return o.ValueKind == JsonValueKind.Object && o.TryGetProperty("teams", out var t) && t.ValueKind == JsonValueKind.Object
+                   && t.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or JsonException) { return null; }
+    }
+
+    private static int? TeamsInt(WorkItemTask task, string name)
+    {
+        try
+        {
+            var o = task.OutputElement;
+            return o.ValueKind == JsonValueKind.Object && o.TryGetProperty("teams", out var t) && t.ValueKind == JsonValueKind.Object
+                   && t.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or JsonException) { return null; }
     }
 
     /// <summary>Nome de quem pede o envio (sem o "(agendado)" do agendamento; executor/plano → quem criou o item).</summary>

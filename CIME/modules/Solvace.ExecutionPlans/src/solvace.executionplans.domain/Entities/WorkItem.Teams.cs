@@ -10,8 +10,9 @@ public partial class WorkItem
     /// <summary>
     /// Sub-tarefa do servidor que já pode rodar (null = nenhuma): pendente/em andamento, sem pausa e
     /// <list type="bullet">
-    /// <item>pedido de aprovação do PR: a sub-tarefa do PR dela já abriu o PR (aguardando o merge) ou terminou — a etapa de PR do
-    /// plano só conclui no merge, e o pedido vai assim que o PR abre;</item>
+    /// <item>pedido de aprovação do PR: a sub-tarefa do PR dela já começou (em andamento, aguardando o merge ou terminada) — a
+    /// etapa de PR do plano só conclui no merge e pode seguir "em andamento" com o PR já aberto, e o pedido vai assim que o PR
+    /// abre (sem PR registrado ainda, a aplicação espera);</item>
     /// <item>as demais: todas as anteriores na ordem já saíram da fila.</item>
     /// </list>
     /// </summary>
@@ -30,7 +31,7 @@ public partial class WorkItem
                     continue;
                 if (IsTeamsApproval(t) && PullRequestTaskFor(t) is { } pr)
                 {
-                    if (pr.Status == WorkTaskStatus.Waiting || IsSettled(pr)) return t;
+                    if (pr.Status is WorkTaskStatus.Running or WorkTaskStatus.Waiting || IsSettled(pr)) return t;
                     continue;
                 }
                 if (ordered.Take(i).All(IsSettled)) return t;

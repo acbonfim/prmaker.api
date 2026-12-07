@@ -118,6 +118,23 @@ public class TeamsMessage0122Tests
     }
 
     [Fact]
+    public void Plan_already_running_gets_the_approval_step_when_the_pr_step_is_open()
+    {
+        // Card 79807: plano criado antes da regra, PR em andamento (aberto, esperando o merge) — ganha o pedido agora.
+        var plan = Correction(Def("corrigir-codigo", ExecutionStepKind.Code), Def("pr-edv-solvace", ExecutionStepKind.PullRequest),
+            Def("mapear-deploy-aws", taskKind: "aws-deploy-map"), Def("fechar-card"));
+        plan.UpdateStep("corrigir-codigo", ExecutionStatus.Completed, "ok", null, null, null, null, "Claude", Now, fromExecutor: true);
+        plan.UpdateStep("pr-edv-solvace", ExecutionStatus.Running, "PRs abertos", null, null, null, null, "Claude", Now, fromExecutor: true);
+        Assert.True(WorkItemTeamsApprovalRule.NeedsPlanSteps(plan, On));
+        Assert.False(WorkItemTeamsApprovalRule.NeedsPlanSteps(plan, WorkItemTeamsApprovalRule.Settings.Off));
+
+        Assert.Equal(1, WorkItemTeamsApprovalRule.EnsurePlanSteps(plan, On, Now));
+        Assert.Equal(["corrigir-codigo", "pr-edv-solvace", "aprovacao-teams-edv-solvace", "mapear-deploy-aws", "fechar-card"], Keys(plan));
+        Assert.False(WorkItemTeamsApprovalRule.NeedsPlanSteps(plan, On));
+        Assert.Equal(ExecutionStatus.Pending, plan.Steps.Single(s => s.Key == "aprovacao-teams-edv-solvace").Status);
+    }
+
+    [Fact]
     public void Step_key_comes_from_the_pr_key()
     {
         Assert.Equal("aprovacao-teams-master", WorkItemTeamsApprovalRule.StepKeyFor("pr-master"));
@@ -177,8 +194,10 @@ public class TeamsMessage0122Tests
         var item = Loose(T("pr", "PR qa"), T("teams-message", "Aprovação qa", approval), T("pr", "PR master"),
             T("teams-message", "Aprovação master", new(approval)));
         Assert.Null(item.DueServerTask);
+        // Card 79807: a sub-tarefa do PR segue "em andamento" com o PR já aberto — o pedido já é da vez (a aplicação só
+        // envia com o PR registrado; sem PR, espera).
         item.ApplyTaskAction(3001, WorkTaskAction.Start, null, null, null, "Claude", Now);
-        Assert.Null(item.DueServerTask);
+        Assert.Equal(3002, item.DueServerTask?.Number);
         item.ApplyTaskAction(3001, WorkTaskAction.Wait, "aguardando o merge", null, null, "Claude", Now);
         Assert.Equal(3002, item.DueServerTask?.Number);
         item.ApplyTaskAction(3002, WorkTaskAction.Start, null, null, null, "PRMake", Now);
