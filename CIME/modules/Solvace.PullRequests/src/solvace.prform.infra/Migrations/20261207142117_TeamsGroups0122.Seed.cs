@@ -92,7 +92,7 @@ namespace solvace.prform.infra.Migrations
     "description": "Mensagem num grupo do Teams, com um modelo pronto ou o texto livre — na hora, agendada ou recorrente.",
     {{TemplateTasks}} },
   { "key": "mensagem-teams-epico", "type": "task", "group": "Comunicação",
-    "title": "Enviar mensagem no Teams",
+    "title": "Enviar mensagem no Teams (épico)",
     "description": "Mensagem num grupo do Teams (resumo, lembrete, aviso) — na hora, agendada ou recorrente.",
     "when": { "type": ["epic"] },
     {{TemplateTasks}} }
