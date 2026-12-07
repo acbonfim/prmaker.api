@@ -16,9 +16,11 @@ public static class SettingTypes
     public const string Pattern = "pattern";
     public const string Prompt = "prompt";
     public const string Json = "json";
+    /// <summary>0122: id de um grupo do Teams (combobox com os grupos disponíveis).</summary>
+    public const string TeamsGroup = "teams-group";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
-        { Text, Textarea, Secret, Bool, Number, Enum, List, Steps, Map, Table, Pattern, Prompt, Json };
+        { Text, Textarea, Secret, Bool, Number, Enum, List, Steps, Map, Table, Pattern, Prompt, Json, TeamsGroup };
 
     /// <summary>Tipos de coluna de uma tabela.</summary>
     public static readonly IReadOnlySet<string> ColumnTypes = new HashSet<string> { Text, Textarea, Number, Bool, Enum, List };

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 using solvace.prform.application.UserIntegrations;
 using solvace.prform.domain.Entities;
+using solvace.prform.domain.Entities.Teams;
 using solvace.prform.domain.Enums;
 using solvace.prform.domain.Extensions;
 using solvace.prform.domain.Requests;
@@ -34,13 +35,6 @@ public partial class TeamsApprovalService : ITeamsApprovalService
 {
     public const string PluginName = "Teams Configurations";
     public const string HttpClientName = "TeamsWebhook";
-
-    /// <summary>
-    /// Só hosts de Workflows/Power Automate (e o webhook legado do Office 365): a URL é informada
-    /// pelo usuário e é o servidor que faz o POST — não pode apontar para endereços internos.
-    /// </summary>
-    private static readonly string[] AllowedHostSuffixes =
-        { ".logic.azure.com", ".powerplatform.com", ".powerautomate.com", ".webhook.office.com" };
 
     private static readonly HashSet<string> TitleColors = new(StringComparer.OrdinalIgnoreCase)
         { "Default", "Dark", "Light", "Accent", "Good", "Warning", "Attention" };
@@ -106,12 +100,7 @@ public partial class TeamsApprovalService : ITeamsApprovalService
         var pr = await _context.PullRequestsGithub.AsNoTracking()
                      .FirstOrDefaultAsync(x => x.Id == request.PullRequestGithubId && x.CardNumber == cardNumber, cancellationToken)
                  ?? throw new DomainException($"PR {request.PullRequestGithubId} não encontrado para o card {cardNumber}");
-        if (pr.IsLegacy || string.IsNullOrWhiteSpace(pr.Url))
-            throw new DomainException("Registro legado sem PR no GitHub — abra o PR antes de pedir aprovação");
-        if (pr.Status != PullRequestGithubStatus.Open || pr.IsDraft)
-            throw new DomainException(pr.IsDraft && pr.Status == PullRequestGithubStatus.Open
-                ? "O PR está como DRAFT — marque como pronto (OPEN) antes de pedir aprovação"
-                : $"Só é possível pedir aprovação de PR aberto (este está {pr.Status})");
+        EnsureApprovable(pr);
 
         // Fora do try: sem configuração → PersonalIntegrationRequiredException → 403 (0002).
         var config = await _resolver.GetEffectiveConfigurationAsync(PluginName, cancellationToken);
@@ -149,6 +138,17 @@ public partial class TeamsApprovalService : ITeamsApprovalService
         }
 
         return new TeamsApprovalResponse { Sent = true, GroupName = groupName };
+    }
+
+    /// <summary>PR que pode ter a aprovação pedida (no GitHub, aberto e fora de rascunho) — senão DomainException com o motivo.</summary>
+    public static void EnsureApprovable(PullRequestGithub pr)
+    {
+        if (pr.IsLegacy || string.IsNullOrWhiteSpace(pr.Url))
+            throw new DomainException("Registro legado sem PR no GitHub — abra o PR antes de pedir aprovação");
+        if (pr.Status != PullRequestGithubStatus.Open || pr.IsDraft)
+            throw new DomainException(pr.IsDraft && pr.Status == PullRequestGithubStatus.Open
+                ? $"O PR #{pr.GithubPrNumber} está como DRAFT — marque como pronto (OPEN) antes de pedir aprovação"
+                : $"Só é possível pedir aprovação de PR aberto (o #{pr.GithubPrNumber} está {pr.Status})");
     }
 
     /// <summary>Monta o Adaptive Card no formato aceito pelo Workflow ("type": "message" + attachments).</summary>
@@ -217,19 +217,9 @@ public partial class TeamsApprovalService : ITeamsApprovalService
         PlaceholderRegex().Replace(template, m =>
             values.TryGetValue(m.Groups[1].Value, out var value) ? value : m.Value);
 
-    /// <summary>URL do Workflow válida (https + host permitido), ou DomainException com a orientação.</summary>
-    public static Uri ValidateWebhookUrl(string? value)
-    {
-        const string help = "Cole em Minhas integrações a URL gerada pelo Workflow do Teams (\"Enviar alertas de webhook para um chat\")";
-        if (string.IsNullOrWhiteSpace(value) || !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri))
-            throw new DomainException($"URL do Workflow do Teams inválida. {help}");
-        if (uri.Scheme != Uri.UriSchemeHttps)
-            throw new DomainException($"A URL do Workflow do Teams precisa ser https. {help}");
-        var host = uri.IdnHost.ToLowerInvariant();
-        if (uri.HostNameType != UriHostNameType.Dns || !AllowedHostSuffixes.Any(s => host.EndsWith(s, StringComparison.Ordinal)))
-            throw new DomainException($"A URL não é de um Workflow do Teams (Power Automate). {help}");
-        return uri;
-    }
+    /// <summary>URL do Workflow válida (https + host permitido — 0122: <see cref="TeamsWebhook"/>), ou DomainException com a orientação.</summary>
+    public static Uri ValidateWebhookUrl(string? value) =>
+        TeamsWebhook.Validate(value, "Cole em Minhas integrações a URL gerada pelo Workflow do Teams (\"Enviar alertas de webhook para um chat\")");
 
     private Plugin? FindPlugin() =>
         _pluginCacheManager.GetCachedPlugins()?

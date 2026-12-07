@@ -11,6 +11,12 @@ public class TeamsStatusResponse
 
     public int? PluginId { get; set; }
     public string GroupName { get; set; } = string.Empty;
+
+    /// <summary>0122: grupo do Teams do pedido de aprovação (Configurações → Teams), quando ativo e com URL.</summary>
+    public int? ApprovalGroupId { get; set; }
+    public string? ApprovalGroupName { get; set; }
+    /// <summary>0122: grupos do Teams disponíveis para escolher (ativos e com URL).</summary>
+    public int GroupsAvailable { get; set; }
 }
 
 public class TeamsApprovalResponse

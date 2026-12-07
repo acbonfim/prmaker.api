@@ -240,3 +240,15 @@ public static class WorkTaskControl
     public const string DependentsCancel = "cancel";
     public const string DependentsKeep = "keep";
 }
+
+/// <summary>0122: <c>PATCH WorkItems/tasks/{n}/teams</c> — grupo/modelo/texto da mensagem no Teams (null = mantém; "" = tira).</summary>
+public class WorkTaskTeamsRequest
+{
+    /// <summary>Id do grupo do Teams.</summary>
+    public string? Group { get; set; }
+    public string? GroupName { get; set; }
+    /// <summary>Id do modelo, <c>pr-approval</c> ou "" (sem modelo).</summary>
+    public string? Template { get; set; }
+    public string? Title { get; set; }
+    public string? Message { get; set; }
+}

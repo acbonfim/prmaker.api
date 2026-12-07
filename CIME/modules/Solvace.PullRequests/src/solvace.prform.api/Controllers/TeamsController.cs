@@ -20,17 +20,28 @@ public class TeamsController : ControllerBase
 {
     private readonly ITeamsApprovalService _teams;
     private readonly solvace.timeline.application.Contracts.IUserRepository _users;
+    private readonly solvace.prform.Teams.TeamsGroupService _groups;
 
-    public TeamsController(ITeamsApprovalService teams, solvace.timeline.application.Contracts.IUserRepository users)
+    public TeamsController(ITeamsApprovalService teams, solvace.timeline.application.Contracts.IUserRepository users,
+        solvace.prform.Teams.TeamsGroupService groups)
     {
         _teams = teams;
         _users = users;
+        _groups = groups;
     }
 
     /// <summary>Se o botão "Pedir aprovação" pode ser usado (plugin existe e o usuário configurou).</summary>
     [HttpGet("status")]
-    public async Task<ActionResult<TeamsStatusResponse>> Status(CancellationToken cancellationToken) =>
-        Ok(await _teams.GetStatusAsync(cancellationToken));
+    public async Task<ActionResult<TeamsStatusResponse>> Status(CancellationToken cancellationToken)
+    {
+        var status = await _teams.GetStatusAsync(cancellationToken);
+        // 0122: com grupo do Teams escolhido nas Configurações, o botão não depende do Workflow pessoal.
+        var (groupId, groupName, available) = await _groups.ApprovalStatusAsync(cancellationToken);
+        status.ApprovalGroupId = groupId;
+        status.ApprovalGroupName = groupName;
+        status.GroupsAvailable = available;
+        return Ok(status);
+    }
 
     [HttpPost("approval")]
     public async Task<ActionResult<TeamsApprovalResponse>> RequestApproval(TeamsApprovalRequest request, CancellationToken cancellationToken)
@@ -38,6 +49,11 @@ public class TeamsController : ControllerBase
         try
         {
             var author = await ResolveAuthorNameAsync(cancellationToken);
+            // 0122: grupo do Teams (o escolhido ou o das Configurações); sem grupo, o Workflow pessoal (0007).
+            Guid? userId = Guid.TryParse(User.FindFirst("ExternalId")?.Value, out var id) && id != Guid.Empty ? id : null;
+            if (await _groups.RequestApprovalAsync(request.CardNumber, request.PullRequestGithubId, request.GroupId,
+                    new solvace.prform.Teams.TeamsActor(userId, author, User.IsInRole("admin")), cancellationToken) is { } sent)
+                return Ok(new TeamsApprovalResponse { Sent = sent.Sent, GroupName = sent.GroupName });
             return Ok(await _teams.RequestApprovalAsync(request, author, cancellationToken));
         }
         catch (DomainException e)

@@ -107,13 +107,12 @@ public static class PluginSettingsCatalog
             new("copilot", "Copilot", "Configuração do provedor Copilot."),
             new("custos", "Custos", "Preços usados para estimar o custo de cada ação de IA.")
         ]),
-        new("prompts", "Prompts e modelos de texto", "edit_note", "Textos que a IA segue para gerar PR, resumo e passagem de conhecimento, e as mensagens do Teams.",
+        new("prompts", "Prompts e modelos de texto", "edit_note", "Textos que a IA segue para gerar PR, resumo e passagem de conhecimento.",
         [
             new("pr", "Pull Request", "Prompts da descrição do PR e do RCA."),
             new("devops", "Resumo no DevOps", "Resumo não técnico postado na discussion do card."),
             new("handover", "Passagem de conhecimento", "Modelo do formulário de handover."),
             new("provedor", "Instruções do provedor", "Instruções fixas enviadas em toda chamada de IA (system prompt)."),
-            new("teams", "Mensagem do Teams", "Título e corpo do pedido de aprovação de PR no Teams."),
             new("especialistas", "Especialistas e Pergunte", "Orientações a mais que entram no pedido de cada especialista e do Pergunte (0112)."),
             new("textos", "Textos gerados", "Regras do \"Gerar de novo com IA\" dos Textos gerados do card (0112).")
         ]),
@@ -133,11 +132,17 @@ public static class PluginSettingsCatalog
         [
             new("limite", "Limite do mês", "O Google cobra pelos caracteres enviados: os primeiros 500.000 do mês são grátis e depois US$ 20 por milhão. Tradução repetida não conta.")
         ]),
+        // 0122: grupos do Teams (cadastro em Grupos do Teams) — o envio automático nos fluxos e o layout do pedido de aprovação.
+        new("teams", "Teams", "forum", "Envios automáticos nos fluxos e a mensagem do pedido de aprovação de PR. Os grupos e os modelos de mensagem ficam em Grupos do Teams.",
+        [
+            new("automatico", "Envios automáticos nos fluxos", "Cada PR aberto pelo PRMake ganha, logo depois, a sub-tarefa \"Pedir aprovação no Teams\" para o grupo escolhido (o grupo de cada sub-tarefa pode ser trocado antes do envio)."),
+            new("aprovacao", "Mensagem do pedido de aprovação", "Layout fixo do pedido de aprovação de PR (o botão \"Pedir aprovação no Teams\" e a sub-tarefa automática).")
+        ]),
         new("integracoes", "Integrações", "hub", "GitHub, Sentry, Teams, tempo real e o serviço de imagens.",
         [
             new("github", "GitHub", "Organização, repositório e token do GitHub."),
             new("sentry", "Sentry", "Leitura dos erros dos módulos revamp (só leitura, com o token de cada pessoa): organização, projetos por módulo e ambientes."),
-            new("teams", "Teams", "Pedido de aprovação de PR num grupo do Teams."),
+            new("teams", "Teams", "Workflow pessoal do Teams (Minhas integrações) — usado no pedido de aprovação quando nenhum grupo do Teams está escolhido."),
             new("tempo-real", "Tempo real", "Origens aceitas pelo canal de tempo real."),
             new("imagens", "Imagens", "Credenciais do Cloudinary (fotos de perfil).")
         ])
@@ -665,9 +670,9 @@ public static class PluginSettingsCatalog
             Label = "Instruções fixas do Claude", Help = "Enviadas como system prompt em toda chamada. Vazio = nenhuma." },
         new() { Section = "prompts", Group = "provedor", Plugin = Gemini, Key = "SystemInstruction", Type = SettingTypes.Prompt, ReadBy = Api,
             Label = "Instruções fixas do Gemini", Help = "Diretrizes de precisão e estilo enviadas em toda chamada. Vazio = nenhuma." },
-        new() { Section = "prompts", Group = "teams", Plugin = Teams, Key = "MessageTitle", Type = SettingTypes.Prompt, ReadBy = Api,
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.MessageTitle, Type = SettingTypes.Prompt, ReadBy = Api,
             Label = "Título da mensagem", Default = TeamsApprovalService.DefaultTitle, Variables = TeamsVariables },
-        new() { Section = "prompts", Group = "teams", Plugin = Teams, Key = "MessageBody", Type = SettingTypes.Prompt, ReadBy = Api,
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.MessageBody, Type = SettingTypes.Prompt, ReadBy = Api,
             Label = "Corpo da mensagem", Help = "Aceita markdown simples (negrito, quebras de linha).", Default = TeamsApprovalService.DefaultBody, Variables = TeamsVariables },
 
         // ============================================================== Engenharia reversa — Aprovação e cobertura
@@ -795,20 +800,28 @@ public static class PluginSettingsCatalog
         new() { Section = "integracoes", Group = "sentry", Plugin = Sentry, Key = solvace.prform.Sentry.SentryConfigurationKeys.MaxEvents, Type = SettingTypes.Number, ReadBy = Api,
             Label = "Eventos por consulta", Default = solvace.prform.Sentry.SentrySettings.DefaultMaxEvents.ToString(), Min = 1, Max = 100 },
 
+        // ============================================================== Teams — envios automáticos (0122)
+        new() { Section = "teams", Group = "automatico", Plugin = Teams, Key = TeamsConfigurationKeys.ApprovalAutoEnabled, Type = SettingTypes.Bool, ReadBy = Api,
+            Label = "Pedir aprovação no Teams depois de cada PR", Default = "true",
+            Help = "Ligado e com grupo escolhido: cada PR aberto pelo PRMake (item de trabalho ou etapa do plano) ganha a sub-tarefa \"Pedir aprovação no Teams\", enviada sozinha assim que o PR abre." },
+        new() { Section = "teams", Group = "automatico", Plugin = Teams, Key = TeamsConfigurationKeys.ApprovalGroupId, Type = SettingTypes.TeamsGroup, ReadBy = ApiFe,
+            Label = "Grupo do pedido de aprovação",
+            Help = "Grupo que recebe o pedido de aprovação dos PRs (sub-tarefa automática e botão \"Pedir aprovação no Teams\"). Só aparecem grupos ativos e com a URL do Workflow. Vazio = sem envio automático; o botão usa o Workflow pessoal." },
+
         // ============================================================== Integrações — Teams
-        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "WebhookUrl", Type = SettingTypes.Secret, ReadBy = Api,
+        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = TeamsConfigurationKeys.WebhookUrl, Type = SettingTypes.Secret, ReadBy = Api,
             Label = "URL do Workflow do Teams", Help = "No grupo do Teams: ⋯ → Workflows → \"Enviar alertas de webhook para um chat\". Cada pessoa cola a sua em Minhas integrações." },
-        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "GroupName", Type = SettingTypes.Text, ReadBy = ApiFe,
-            Label = "Nome do grupo", Help = "Exibido na tela ao pedir a aprovação." },
-        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "ButtonText", Type = SettingTypes.Pattern, ReadBy = Api,
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.GroupName, Type = SettingTypes.Text, ReadBy = ApiFe,
+            Label = "Nome do grupo do Workflow pessoal", Help = "Exibido na tela ao pedir a aprovação pelo Workflow pessoal (sem grupo do Teams escolhido)." },
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.ButtonText, Type = SettingTypes.Pattern, ReadBy = Api,
             Label = "Texto do botão", Default = TeamsApprovalService.DefaultButton, Variables = TeamsVariables },
-        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "TitleColor", Type = SettingTypes.Enum, ReadBy = Api,
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.TitleColor, Type = SettingTypes.Enum, ReadBy = Api,
             Label = "Cor do título", Default = TeamsApprovalService.DefaultTitleColor,
             Options = [new("Default", "Padrão"), new("Dark", "Escura"), new("Light", "Clara"), new("Accent", "Destaque"), new("Good", "Verde"),
                 new("Warning", "Amarela"), new("Attention", "Vermelha")] },
-        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "IncludeDescription", Type = SettingTypes.Bool, ReadBy = Api,
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.IncludeDescription, Type = SettingTypes.Bool, ReadBy = Api,
             Label = "Incluir a descrição do PR", Default = "false" },
-        new() { Section = "integracoes", Group = "teams", Plugin = Teams, Key = "DescriptionMaxLength", Type = SettingTypes.Number, ReadBy = Api,
+        new() { Section = "teams", Group = "aprovacao", Plugin = Teams, Key = TeamsConfigurationKeys.DescriptionMaxLength, Type = SettingTypes.Number, ReadBy = Api,
             Label = "Tamanho máximo da descrição", Help = "Passou, a descrição é cortada.", Default = TeamsApprovalService.DefaultDescriptionMaxLength.ToString(), Min = 1, Unit = "caracteres" },
 
         // ============================================================== Integrações — Tempo real e imagens

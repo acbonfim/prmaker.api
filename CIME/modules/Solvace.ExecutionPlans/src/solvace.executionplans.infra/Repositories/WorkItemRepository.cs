@@ -95,6 +95,18 @@ public class WorkItemRepository(ExecutionPlanContext context) : IWorkItemReposit
         return (items, tasks);
     }
 
+    public Task<List<WorkItem>> ListOpenWithTaskKindAsync(string kind, CancellationToken cancellationToken) =>
+        context.WorkItems.AsNoTracking()
+            .Include(i => i.Tasks)
+            .Where(i => i.Status != WorkItemStatus.Completed && i.Status != WorkItemStatus.Cancelled
+                        && i.Status != WorkItemStatus.Reverted && i.Status != WorkItemStatus.Reverting
+                        || i.RecurrenceUnit != null && i.RecurrenceEndedAt == null
+                           && i.Status != WorkItemStatus.Cancelled && i.Status != WorkItemStatus.Reverted)
+            .Where(i => context.WorkItemTasks.Any(t => t.WorkItemId == i.Id && t.Kind == kind))
+            .OrderBy(i => i.Number)
+            .Take(500)
+            .ToListAsync(cancellationToken);
+
     public async Task<(List<WorkItemRun> Runs, bool More)> ListRunsAsync(Guid workItemId, int limit, CancellationToken cancellationToken)
     {
         var runs = await context.WorkItemRuns.AsNoTracking()

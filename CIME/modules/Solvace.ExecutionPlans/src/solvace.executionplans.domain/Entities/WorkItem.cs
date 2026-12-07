@@ -828,6 +828,7 @@ public partial class WorkItem
 
     /// <summary>Parâmetros que identificam o que a sub-tarefa faz (o resto — mensagem, descrição — não conta).</summary>
     public static readonly IReadOnlyList<string> FingerprintParams = ["repository", "source", "target", "branch"];
+    private static readonly IReadOnlyList<string> TeamsFingerprintParams = ["group", "template", "title", "message"];
 
     /// <summary>
     /// sha256 (hex minúsculo) de <c>tipo|kind1,kind2|repository=..;source=..;target=..;branch=..|...</c>, tudo
@@ -844,6 +845,9 @@ public partial class WorkItem
             sb.Append('|');
             var dict = t.Params.ToDictionary(p => Norm(p.Key), p => Norm(p.Value));
             sb.Append(string.Join(';', FingerprintParams.Select(k => $"{k}={(dict.TryGetValue(k, out var v) ? v : string.Empty)}")));
+            // 0122: mensagens no Teams diferem pelo grupo, modelo e texto (senão toda mensagem do card seria "duplicada").
+            if (WorkTaskKind.IsServerRun(t.Kind))
+                sb.Append(';').Append(string.Join(';', TeamsFingerprintParams.Select(k => $"{k}={(dict.TryGetValue(k, out var v) ? v : string.Empty)}")));
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
 

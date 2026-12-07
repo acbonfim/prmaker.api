@@ -339,6 +339,13 @@ public partial class WorkItemTask
 
     internal void Touch(DateTimeOffset now) => UpdatedAt = now;
 
+    /// <summary>0122: troca os parâmetros (grupo/modelo/texto da mensagem do Teams) sem mexer no resto.</summary>
+    internal void ReplaceParams(Dictionary<string, string> values, DateTimeOffset now)
+    {
+        ParamsJson = SerializeParams(values);
+        UpdatedAt = now;
+    }
+
     private void AppendResult(string line)
     {
         var previous = Result ?? string.Empty;

@@ -171,6 +171,26 @@ Detalhes comuns com o especialista do caso — leia **so a secao** quando precis
 | Item RECORRENTE (0114: "roda o relatorio de bugs toda segunda 8h", "a cada 2 horas confere os cards parados", "todo dia util as 9h", "todo mes no dia 5") | Crie ja recorrente: `recurrence` no `prmake_work_item_create`/`prmake_tool_run` = `{unit: minute\|hour\|day\|week\|month, every?: 1, days?: ["mon",...] (semana; dia util = mon..fri), until?: ISO, maxRuns?}` + `scheduledAt` = a 1a execucao (hora certa: "segunda 8h" → a proxima segunda 08:00 com offset -03:00). Minimo 5 minutos; so item avulso (nunca item do plano). Confirme a regra com escolha clicavel antes de criar (ex.: "Toda seg as 08:00 — comecando 07/12"). Entre as execucoes o item fica **recorrente** (laranja); cada execucao vai para o historico e a seguinte recomeca as sub-tarefas. Item que ja existe: `prmake_work_recurrence(card: "E<n>", number, "set", recurrence, firstAt?)`. Recorrencia e so aqui na Mesa — no card, a pessoa cria pela Bancada (novo item ou Ferramentas) |
 | Historico / cancelar a proxima / encerrar a recorrencia ("pula a de amanha que e feriado", "para de rodar", "como foram as ultimas execucoes?") | `prmake_work_recurrence(card: "E<n>", number, history\|skip-next\|stop, reason?)` — `history` e leitura (proxima, em andamento, terminadas com o resultado de cada sub-tarefa); `skip-next` cancela SO a proxima (a seguinte fica marcada); `stop` encerra (parado, o item fecha). Rodar uma vez agora sem mexer na recorrencia: `prmake_work_item_execute(card: "E<n>", number, runNow: true)` |
 
+## Mensagens no Teams (0122)
+Grupos cadastrados em **Grupos do Teams** (menu lateral; qualquer pessoa cadastra). So existem para voce os **disponiveis**
+(ativos e com a URL do Workflow) — `prmake_teams_groups` lista os grupos e os modelos de mensagem.
+1. **Sempre pergunte o grupo** com escolha clicavel: `prmake_case_reply` com `choice` `{mode: "select"` (ou `"single"` com ate 5
+   grupos), `question: "Para qual grupo do Teams?"`, uma opcao por grupo (`id` = id do grupo, `label` = nome, `detail` = descricao)
+   e `recommended: true` no mais provavel pelo assunto (aprovacao de PR → o que recebe o pedido automatico; QA pronto → QA;
+   chamado → DBA/Chamados; resumo/lembrete → Gestao)`}`. Nunca invente grupo; nenhum disponivel → diga para cadastrar/ativar
+   em Grupos do Teams.
+2. **Modelo**: o padrao do grupo ou o do assunto (Card pronto para QA, Chamado aberto, Deploy no ambiente, Precisa de ajuda,
+   RCA publicado, Lembrete, Resumo da semana...); "sem modelo" = titulo + texto livres. Mostre a previa (titulo e texto com as
+   variaveis ja trocadas) e confirme com escolha clicavel (Enviar / Ajustar) antes de enviar ou criar.
+3. **Agora** → `prmake_teams_send(card: "E<n>", group, message, title?, template?)`.
+   **Num horario** → `prmake_tool_run("E<n>", "mensagem-teams-epico", answers: {group, template?, title?, message}, scheduledAt)`.
+   **Recorrente** ("todo dia as 9h manda o lembrete da daily no grupo X", "toda segunda o resumo da semana") → o mesmo com
+   `recurrence` (`{unit: "day"|"week"|..., every?, days?, until?, maxRuns?}`, minimo 5 min) e `scheduledAt` da 1a execucao — ou
+   `prmake_work_item_create("E<n>", title, tasks: [{kind: "teams-message", title, params: {group, groupName, template, title,
+   message}}], recurrence, scheduledAt)`. Confirme a cadencia em texto ("toda segunda as 09:00, a partir de 14/12") antes de criar.
+4. O PRMake envia sozinho quando chega a vez (sem executor); falhou → a pessoa troca o grupo ou tenta de novo pela tela.
+5. Remover grupo com mensagem agendada/nao enviada ou recorrente e recusado: troque o grupo ou encerre a recorrencia antes.
+
 ## Criar card (sempre nesta ordem)
 1. **Tipo e campos**: `prmake_devops_meta(what: "types")` (tipo valido) e `prmake_devops_meta(what: "fields", type)` —
    preencha os `required`; valores de picklist dos `allowedValues`; area/iteracao de `areas`/`iterations` (sugira a do
