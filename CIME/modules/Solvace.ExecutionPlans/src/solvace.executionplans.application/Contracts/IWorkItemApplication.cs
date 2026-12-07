@@ -67,6 +67,15 @@ public interface IWorkItemApplication
     /// cujo horário chegou começam, com o pedido na máquina de quem agendou. Devolve quantos foram liberados.
     /// </summary>
     Task<int> ReleaseDueSchedulesAsync(CancellationToken ct, bool force = false);
+
+    /// <summary>0122: troca grupo/modelo/texto de uma sub-tarefa de mensagem no Teams ainda não enviada (com falha → tenta de novo).</summary>
+    Task<WorkItemResponse> UpdateTeamsTaskAsync(long taskNumber, WorkTaskTeamsRequest req, ExecutionActor actor, CancellationToken ct);
+
+    /// <summary>0122: sub-tarefas abertas e itens recorrentes que mandam mensagem para o grupo (bloqueiam remover o grupo).</summary>
+    Task<IReadOnlyList<TeamsGroupUsage>> TeamsGroupUsageAsync(int groupId, CancellationToken ct);
+
+    /// <summary>0122: roda as sub-tarefas do servidor que chegaram a vez no item (mensagem no Teams). Devolve se rodou alguma.</summary>
+    Task<bool> RunServerTasksAsync(long number, ExecutionActor actor, CancellationToken ct);
     Task<WorkItemResponse> CancelAsync(long number, bool undo, string? reason, ExecutionActor actor, CancellationToken ct);
     /// <summary>Desfaz item já cancelado/concluído/falho (pedido <c>work-item-undo</c>).</summary>
     Task<WorkItemResponse> UndoAsync(long number, ExecutionActor actor, CancellationToken ct);
@@ -199,6 +208,8 @@ public interface IWorkItemRepository
     /// pendentes, de item aberto) — os mais antigos primeiro.
     /// </summary>
     Task<(List<long> Items, List<long> Tasks)> GetDueSchedulesAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+    /// <summary>0122: itens abertos (ou recorrentes ativos) com sub-tarefa do tipo <paramref name="kind"/> (sem rastrear).</summary>
+    Task<List<WorkItem>> ListOpenWithTaskKindAsync(string kind, CancellationToken cancellationToken);
     /// <summary>0114: execuções terminadas do item recorrente (mais recentes primeiro) e se há mais.</summary>
     Task<(List<WorkItemRun> Runs, bool More)> ListRunsAsync(Guid workItemId, int limit, CancellationToken cancellationToken);
     /// <summary>Salva. Conflito de concorrência → <see cref="ExecutionPlanConcurrencyException"/>.</summary>

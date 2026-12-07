@@ -41,6 +41,8 @@ public static class PluginSettingsRules
                 if (def.Max is { } max && n > max)
                     return $"O máximo é {Format(max)}.";
                 return null;
+            case SettingTypes.TeamsGroup:
+                return int.TryParse(v, out var group) && group > 0 ? null : "Escolha um grupo do Teams.";
             case SettingTypes.Enum when !def.AllowCustom:
                 return def.Options?.Any(o => string.Equals(o.Value, v, StringComparison.OrdinalIgnoreCase)) == true
                     ? null : $"Escolha uma das opções: {string.Join(", ", def.Options?.Select(o => o.Value) ?? [])}.";

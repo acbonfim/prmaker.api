@@ -1,5 +1,6 @@
 using solvace.executionplans.application.Contracts;
 using solvace.executionplans.domain.Entities;
+using solvace.executionplans.domain.Responses;
 using solvace.prform.domain.Responses;
 
 namespace solvace.prform.Execution;
@@ -10,9 +11,25 @@ namespace solvace.prform.Execution;
 /// diz se foi o Claude (MCP/skill): só aí uma sub-tarefa em andamento de outro tipo recebe a entrega; pela tela, só a de
 /// tipo compatível. Nunca falha a ação que já aconteceu.
 /// </summary>
-public class WorkDeliverableHooks(IWorkItemDeliverableApplication deliverables)
+public class WorkDeliverableHooks(IWorkItemDeliverableApplication deliverables, IServiceProvider services)
 {
-    public Task PullRequestAsync(string card, PullRequestGithubResponse pr, long? taskNumber, bool byClaude, ExecutionActor actor, CancellationToken ct) =>
+    public async Task PullRequestAsync(string card, PullRequestGithubResponse pr, long? taskNumber, bool byClaude, ExecutionActor actor, CancellationToken ct)
+    {
+        var recorded = await RecordPullRequestAsync(card, pr, taskNumber, byClaude, actor, ct);
+        // 0122: PR aberto → o pedido de aprovação no Teams que vem depois da sub-tarefa do PR já pode ir (best-effort).
+        if (recorded?.TaskNumber is { } task && !pr.IsDraft && services.GetService<IWorkItemApplication>() is { } items)
+        {
+            try
+            {
+                var item = await items.ResolveAsync(task, false, ct);
+                await items.RunServerTasksAsync(item.Number, actor, ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { /* a mensagem sai na próxima mudança do item */ }
+        }
+    }
+
+    private Task<WorkDeliverableResponse?> RecordPullRequestAsync(string card, PullRequestGithubResponse pr, long? taskNumber, bool byClaude,
+        ExecutionActor actor, CancellationToken ct) =>
         deliverables.RecordAutoAsync(card, taskNumber, new WorkDeliverableInput
         {
             Kind = WorkDeliverableKind.PullRequest,

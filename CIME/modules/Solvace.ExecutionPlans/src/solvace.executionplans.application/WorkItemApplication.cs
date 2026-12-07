@@ -349,6 +349,9 @@ public partial class WorkItemApplication : IWorkItemApplication
         var tasks = WorkItemTicketRule.Apply(req.Tasks ?? [], settings?.TicketSystem);
         // 0100: item que muda código ganha o mapa do deploy na AWS depois da última sub-tarefa de código.
         tasks = WorkItemAwsDeployRule.Apply(tasks);
+        // 0122: cada PR ganha logo depois o pedido de aprovação no Teams (envio automático ligado e com grupo).
+        if (planId is null)
+            tasks = WorkItemTeamsApprovalRule.Apply(tasks, await TeamsApprovalRuleAsync(ct));
         var now = DateTimeOffset.UtcNow;
         var item = new WorkItem(cardNumber, type, req.Title, req.Description, o, req.TemplateKey, planId, tasks,
             actor.UserId, actor.Name, now);
@@ -437,9 +440,11 @@ public partial class WorkItemApplication : IWorkItemApplication
         var settings = TypeSource is { } source ? await source.GetAsync(ct) : null;
         // Como na criação: sub-tarefa de script ganha as do chamado (gerar o arquivo + abrir no sistema de chamados).
         var tasks = WorkItemTicketRule.Apply(req.Tasks ?? [], settings?.TicketSystem);
+        // 0122: PR novo ganha logo depois o pedido de aprovação no Teams (item avulso; no espelho a regra vai pelo plano).
+        var teamsRule = await TeamsApprovalRuleAsync(ct);
         // 0100: sub-tarefa nova de código num item que ainda não teve o mapa do deploy na AWS leva ele junto.
         var item = await MutateAsync(() => _items.GetByNumberAsync(number, ct), number,
-            i => i.AddTasks(WorkItemAwsDeployRule.ApplyToAdded(i, tasks), req.Before, actor.Name, DateTimeOffset.UtcNow,
+            i => i.AddTasks(WorkItemTeamsApprovalRule.Apply(WorkItemAwsDeployRule.ApplyToAdded(i, tasks), i.MirrorsPlan ? WorkItemTeamsApprovalRule.Settings.Off : teamsRule, i.Tasks.Count), req.Before, actor.Name, DateTimeOffset.UtcNow,
                 first: string.Equals(req.Position?.Trim(), TaskPosition.First, StringComparison.OrdinalIgnoreCase), actorId: actor.UserId), ct);
         await NotifyAsync(item, ExecutionPlanRealTimeEvents.WorkItemActions.Updated, null, ct);
         await CaptureItemRefAsync(item.CardNumber, item.Number, null, tasks.Select(t => t.Description), actor, ct);
@@ -632,6 +637,14 @@ public partial class WorkItemApplication : IWorkItemApplication
         // 0094: o resultado de uma sub-tarefa pode citar itens de outros cards → relatados do card.
         if (!string.IsNullOrWhiteSpace(req.Result))
             await CaptureAsync(item.CardNumber, req.Result, WorkItemRelatedSource.ItemRef, $"sub-tarefa #{taskNumber}", actor, ct);
+        // 0122: a anterior saiu da vez (ou alguém começou/pediu de novo a mensagem) → a mensagem no Teams que vem depois vai já.
+        // (Wait: a sub-tarefa do PR abriu o PR e espera o merge — o pedido de aprovação vai já.)
+        if (a is WorkTaskAction.Complete or WorkTaskAction.Skip or WorkTaskAction.Cancel or WorkTaskAction.Retry or WorkTaskAction.Wait
+            || a == WorkTaskAction.Start && WorkTaskKind.IsServerRun(task.Kind))
+        {
+            if (await TryRunServerTasksAsync(item.Number, actor, ct))
+                return await GetAsync(item.Number, false, ct);
+        }
         return (await ToResponsesAsync([item], ct))[0];
     }
 
@@ -862,6 +875,19 @@ public partial class WorkItemApplication : IWorkItemApplication
         {
             if (item.ActiveRequestId is not null)
                 return (await ToResponsesAsync([item], ct))[0];
+            // 0122: mensagens no Teams da vez rodam aqui (sem executor); só com elas por fazer, o item não vai ao executor.
+            if (TeamsSender is not null && !ServerRunActive.Value)
+            {
+                if (item.DueServerTask is null && item.OnlyServerTasksLeft
+                    && item.OrderedTasks.FirstOrDefault(t => t.Status == WorkTaskStatus.Failed && WorkTaskKind.IsServerRun(t.Kind)) is { } failed)
+                    await TaskActionAsync(failed.Number, WorkTaskAction.Retry, new WorkTaskActionRequest(), actor, ct);
+                else if (item.DueServerTask is not null)
+                    await RunServerTasksAsync(number, actor, ct);
+                _items.DetachWorkItems();
+                item = await _items.GetByNumberAsync(number, ct) ?? throw NotFound(number);
+                if (item.Tasks.All(WorkItem.IsSettled) || item.OnlyServerTasksLeft || WorkItemStatus.IsClosed(item.Status))
+                    return (await ToResponsesAsync([item], ct))[0];
+            }
             try
             {
                 requestId = await Queue.EnqueueAsync(item, actor, ct);
@@ -1144,6 +1170,9 @@ public partial class WorkItemApplication : IWorkItemApplication
                         : ExecutionPlanRealTimeEvents.WorkItemActions.Task, null, ct);
                     await AfterStatusChangeAsync(item, before, actor, ct);
                 }
+                // 0122: etapa de mensagem no Teams (pedido de aprovação depois do PR) que chegou a vez → o servidor envia.
+                foreach (var number in changes.Where(c => c.Item.DueServerTask is not null).Select(c => c.Item.Number).ToList())
+                    await TryRunServerTasksAsync(number, actor, ct);
                 return;
             }
             catch (ExecutionPlanConcurrencyException) when (attempt < ConcurrencyRetries)

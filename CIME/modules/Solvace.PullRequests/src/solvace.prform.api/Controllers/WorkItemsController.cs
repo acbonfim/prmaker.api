@@ -167,6 +167,11 @@ public partial class WorkItemsController : ExecutionControllerBase
     /// Card 78505: muda a ordem — a sub-tarefa ainda não feita passa para antes de <c>before</c> (ou para o fim). Card 78680:
     /// <c>position</c> = first | last | up | down; vale também para a sub-tarefa espelho do plano.
     /// </summary>
+    /// <summary>0122: troca grupo/modelo/texto da mensagem no Teams da sub-tarefa (antes do envio, ou depois de uma falha → tenta de novo).</summary>
+    [HttpPatch("tasks/{taskNumber:long}/teams")]
+    public Task<ActionResult<WorkItemResponse>> UpdateTeamsTask([FromRoute] long taskNumber, [FromBody] WorkTaskTeamsRequest request, CancellationToken ct) =>
+        RunItem<WorkItemResponse>(async () => Ok(await _items.UpdateTeamsTaskAsync(taskNumber, request, await ActorAsync(ct), ct)));
+
     [HttpPost("tasks/{taskNumber:long}/move")]
     public Task<ActionResult<WorkItemResponse>> MoveTask([FromRoute] long taskNumber, [FromQuery] long? before, [FromQuery] bool execute,
         [FromQuery] string? position, CancellationToken ct) =>

@@ -145,6 +145,8 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
         "prmake_gov_skill_save", "prmake_gov_skill_revert", "prmake_gov_setting_save", "prmake_gov_tool_save", "prmake_gov_kind_save",
         // 0113: fluxos conhecidos (só admin) e o fluxo que o plano do caso segue.
         "prmake_gov_flow_save", "prmake_gov_flow_reset", "prmake_plan_flow",
+        // 0122: mensagem no Teams agora, como quem pediu (grupos cadastrados em Grupos do Teams).
+        "prmake_teams_send",
         // 0117: tratamento do card sem a análise do botão (registra e passa a acompanhar como o plano).
         "prmake_handling_start",
         // 0118: Sentry (só leitura) com o token pessoal de quem pediu, como o GitHub da 0115.

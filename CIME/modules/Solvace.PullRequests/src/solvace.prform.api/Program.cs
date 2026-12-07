@@ -149,6 +149,7 @@ builder.Services.AddMcpServer(o =>
     .WithTools<solvace.prform.Execution.LessonsMcpTools>()
     .WithTools<solvace.prform.Execution.GovernanceConfigMcpTools>()  // 0112: skills/ações/ferramentas sem deploy (Especialista do PRMake)
     .WithTools<solvace.prform.Execution.SentryMcpTools>()  // 0118: Sentry (só leitura) com o token de quem pediu
+    .WithTools<solvace.prform.Execution.TeamsMcpTools>()  // 0122: grupos do Teams e envio a pedido de quem pediu
     // 0096: mudanças do plano pelo Especialista do caso (pausa/retoma o tratamento, ator "a pedido de", cartão da ação).
     .WithRequestFilters(f =>
     {
@@ -197,7 +198,13 @@ builder.Services.AddScoped<solvace.prform.application.UserIntegrations.IUserPlug
 builder.Services.AddScoped<solvace.prform.application.UserIntegrations.IPluginConfigurationResolver, solvace.prform.application.UserIntegrations.PluginConfigurationResolver>();
 // Pedido de aprovação de PR no Teams via Workflow (feature 0007).
 builder.Services.AddScoped<solvace.prform.application.Teams.ITeamsApprovalService, solvace.prform.application.Teams.TeamsApprovalService>();
-builder.Services.AddHttpClient(solvace.prform.application.Teams.TeamsApprovalService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
+var teamsWebhook = builder.Services.AddHttpClient(solvace.prform.application.Teams.TeamsApprovalService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
+// 0122: e2e local — só em Development e com Teams:FakeWebhookBase, o POST ao Workflow vai para o servidor falso.
+if (builder.Environment.IsDevelopment() && Uri.TryCreate(builder.Configuration["Teams:FakeWebhookBase"], UriKind.Absolute, out var fakeTeams))
+    teamsWebhook.AddHttpMessageHandler(() => new solvace.prform.Teams.TeamsWebhookRedirectHandler(fakeTeams));
+// 0122: grupos do Teams, modelos e o envio da sub-tarefa teams-message pelo servidor.
+builder.Services.AddScoped<solvace.prform.Teams.TeamsGroupService>();
+builder.Services.AddScoped<solvace.executionplans.application.Contracts.ITeamsTaskSender>(sp => sp.GetRequiredService<solvace.prform.Teams.TeamsGroupService>());
 // 0098: governança — completa o lote da trilha (card/fase pelo plano ou item) e roda os gatilhos do servidor.
 builder.Services.AddScoped<solvace.governance.application.Contracts.IGovernanceEventEnricher, solvace.prform.Governance.GovernanceEventEnricher>();
 builder.Services.AddScoped<solvace.governance.application.Contracts.IGovernanceServerHookRunner, solvace.prform.Governance.GovernanceServerHookRunner>();

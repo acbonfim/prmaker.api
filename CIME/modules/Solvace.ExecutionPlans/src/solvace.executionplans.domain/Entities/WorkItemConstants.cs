@@ -197,6 +197,15 @@ public static class WorkTaskKind
     public const string PrUpdate = "pr-update";
     /// <summary>0106: responder cada comentário do review no PR e pedir nova revisão.</summary>
     public const string ReviewReply = "review-reply";
+    /// <summary>
+    /// 0122: mensagem num grupo do Teams (params <c>group</c>, <c>template</c>, <c>title</c>, <c>message</c>; no pedido de aprovação
+    /// automático, <c>template = pr-approval</c> e <c>pr</c> = <c>#n</c> da sub-tarefa do PR). Executada pelo SERVIDOR (sem executor)
+    /// quando chega a vez dela — ver <see cref="IsServerRun"/>.
+    /// </summary>
+    public const string TeamsMessage = "teams-message";
+
+    /// <summary>0122: sub-tarefa que o próprio servidor executa (o executor/Claude não faz nada nela).</summary>
+    public static bool IsServerRun(string? kind) => string.Equals(kind?.Trim(), TeamsMessage, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Tipos de sub-tarefa: levantamento/consulta sem alterar nada (impacto na base, ler o card, mapear o código).</summary>
     public const string Research = "research";
@@ -208,7 +217,7 @@ public static class WorkTaskKind
     public static readonly IReadOnlySet<string> Known = new HashSet<string>
         { Branch, CherryPick, Code, PullRequest, DevOpsState, SqlScript, Validation, Comment, Manual, Ticket, Notify,
           DevOpsAction, PrText, SqlQuery, PrReview, CardBrief, Research, Decision, Task, EnvValidation, EnvReproduction, EvidenceComment,
-          AwsDeployMap, PrUpdate, ReviewReply, Sentry };
+          AwsDeployMap, PrUpdate, ReviewReply, Sentry, TeamsMessage };
 
     /// <summary>
     /// Tipo da sub-tarefa que espelha uma etapa do plano: o <c>taskKind</c> que a skill informou; sem ele, pelo tipo da
@@ -256,6 +265,8 @@ public static class WorkTaskKind
             case "propor-solucoes": return Decision;
             case "preparar-fechamento" or "fechar-card": return DevOpsAction;
         }
+        // 0122: pedido de aprovação no Teams depois do PR (etapa automática) — antes de "pr-".
+        if (k.StartsWith(WorkItemTeamsApprovalRule.StepKeyPrefix, StringComparison.Ordinal)) return TeamsMessage;
         if (k.StartsWith("preparar-script", StringComparison.Ordinal)) return SqlScript;
         if (k.StartsWith("pr-", StringComparison.Ordinal)) return PullRequest;
         if (k.StartsWith("implementar-", StringComparison.Ordinal) || k.StartsWith("corrigir-", StringComparison.Ordinal)) return Code;

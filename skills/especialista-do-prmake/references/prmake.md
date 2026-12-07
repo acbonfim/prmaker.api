@@ -52,6 +52,11 @@ analise, correcao, PRs, validacao, fechamento — tudo registrado no PRMake. Par
 - **Skills**: texto base no repositorio (deploy) + **ajustes da governanca** (`GovernanceSkillOverrides`: replace/append de
   uma secao, ou orientacao `add` para varias skills), com revisoes. O pacote servido ja sai com os ajustes; as sessoes
   abertas recebem as "Orientacoes da governanca" em `prmake_rules`.
+- **Grupos do Teams** (`auth/teams-groups`, 0122, qualquer pessoa): grupos (nome + URL do Workflow "Enviar alertas de webhook
+  para um chat"; so os ativos e com URL aparecem nas escolhas), modelos de mensagem e o historico dos envios. Configuracoes
+  → **Teams**: envio automatico do pedido de aprovacao depois de cada PR (`ApprovalAutoEnabled`, grupo `ApprovalGroupId`) e o
+  layout fixo do pedido (`MessageTitle`, `MessageBody`, `ButtonText`, `TitleColor`...). A sub-tarefa `teams-message` e
+  executada pelo servidor (sem executor); remover grupo com mensagem agendada/nao enviada e recusado.
 - **Regras do card** (`prmake_rules`): calculadas das configuracoes + card no DevOps + governanca + padroes + licoes +
   orientacoes da skill.
 
@@ -94,3 +99,4 @@ pontos de configuracao: `setting:<plugin>:<chave>`, `section:<skill>:<arquivo>:<
 - 0104 rascunhos de historias · 0105 SLA · 0106 licoes e review de PR · 0107 escolhas clicaveis
 - 0108 GitHub em tres caminhos · 0109 Meus acessos · 0110 instalacao em um comando · 0111 IA da tela pelo executor
 - 0112 Skills e acoes inteligentes na Governanca + Especialista do PRMake
+- 0113 fluxos conhecidos · 0114 recorrencia · 0118 Sentry · 0119/0120 tradutor · 0121 VPN · 0122 grupos do Teams e mensagens por sub-tarefa

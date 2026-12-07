@@ -25,6 +25,13 @@ public static class KnownFlows
     private static readonly FlowDetour Replaced = D("Uma etapa foi substituída por outra de verdade",
         "Cancelar com replacedBy = a nova: quem dependia da antiga passa a esperar a nova.");
 
+    /// <summary>
+    /// 0122 (revisão dos fluxos): avisos no Teams que valem pedir — QA pronto, chamado aberto, deploy, ajuda, RCA publicado. Só o
+    /// pedido de aprovação do PR é automático; os outros são sub-tarefa a pedido, com o grupo escolhido pela pessoa.
+    /// </summary>
+    private static readonly FlowDetour TeamsNotice = D("A pessoa quer avisar um grupo no Teams (card pronto para QA, chamado aberto, deploy no ambiente, pedido de ajuda, RCA publicado)",
+        "Sub-tarefa teams-message (antes/depois da etapa do assunto) com o modelo do assunto e o grupo que a pessoa escolher (escolha clicável com os grupos de prmake_teams_groups); o PRMake envia sozinho quando chega a vez. Só o pedido de aprovação do PR é automático.");
+
     private static readonly FlowDetour[] CodeDetours =
     [
         D("CI falhou no PR", "Corrigir no mesmo PR (etapa pedida antes da etapa de PR); o PR continua aberto e a etapa de PR segue esperando o merge."),
@@ -33,7 +40,7 @@ public static class KnownFlows
         D("Validação em QA falhou", "Ajustes (pedido-*) antes de \"Validar em QA\", com PR novo; a etapa de PR reabre e espera o merge de novo (card 79047)."),
         D("O erro continua no Sentry depois do deploy (0118)",
             "Etapa pedida antes do fechamento para investigar os eventos novos (release, ambiente, frame do nosso código); o card não fecha como resolvido."),
-        ExtraCheck, Redo, Failed,
+        TeamsNotice, ExtraCheck, Redo, Failed,
     ];
 
     private static readonly FlowDetour[] TicketDetours =
@@ -44,7 +51,7 @@ public static class KnownFlows
         D("Chamado resolvido", "A pessoa marca \"Marcar como resolvido\" no menu Chamado (lista, sessão ou detalhe da sub-tarefa): a etapa conclui e a conferência começa."),
         D("A conferência dos dados divergiu", "A conferência falha dizendo o que ficou diferente; o chamado volta para a pessoa."),
         D("Sem acesso ao banco para conferir", "A etapa espera a pessoa liberar o acesso (\"Já resolvi\")."),
-        ExtraCheck, Redo, Failed, Replaced,
+        TeamsNotice, ExtraCheck, Redo, Failed, Replaced,
     ];
 
     /// <summary>0118: conferir no Sentry depois do deploy (sub-tarefa <c>sentry</c>, mode=verify) — prova de que a correção funcionou.</summary>
@@ -59,6 +66,15 @@ public static class KnownFlows
         "Issue do Sentry com onde acontece (frames do nosso código), desde quando, quais clientes/ambientes e os logs antes do erro; link no card.",
         optional: true,
         notes: "Só módulo revamp com erro relatado (principalmente em produção). Sub-tarefa sentry (mode=investigate), token de quem executa.");
+
+    /// <summary>
+    /// 0122: pedido de aprovação no Teams depois de cada PR (uma etapa por PR). Entra sozinha quando o envio automático está ligado
+    /// e com grupo (Configurações → Teams); o servidor envia assim que o PR abre e conclui a etapa.
+    /// </summary>
+    private static readonly FlowStage TeamsApproval = S("aprovacao-teams-*", "Pedir aprovação no Teams (um por PR)", "task", A,
+        "Mensagem enviada pelo PRMake ao grupo do Teams; nunca trava o plano (falhou → a pessoa troca o grupo ou tenta de novo).",
+        notes: "Automática: o PRMake põe a etapa depois de cada PR e envia sozinho (mesma mensagem do botão \"Pedir aprovação no Teams\"). " +
+               "O Claude não executa nem conclui esta etapa.");
 
     public static readonly IReadOnlyList<FlowDefinition> All =
     [
@@ -75,6 +91,7 @@ public static class KnownFlows
                 S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
                 S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA",
                     notes: "O PRMake move para Dev Test in QA quando o PR da branch de QA mescla."),
+                TeamsApproval,
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
                 SentryVerify("ambiente de QA"),
                 S("preparar-fechamento", "Preparar o fechamento", "task", C,
@@ -96,6 +113,7 @@ public static class KnownFlows
                 S("corrigir-*", "Corrigir o código (um por repositório)", "code", C, "Código corrigido e commitado na branch do fluxo."),
                 S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
                 S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho)."),
+                TeamsApproval,
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
                 SentryVerify("ambiente onde o deploy chegou; em produção, o do cliente"),
                 S("fechar-card", "Fechar o card", "task", C,
@@ -229,7 +247,7 @@ public static class KnownFlows
                 D("O cliente respondeu com dados novos", "Voltar à análise com os dados (etapa pedida antes do fechamento); se reproduzir, o fluxo passa a ser o do tipo de solução."),
                 D("O Sentry mostra o erro do cliente, mesmo sem reproduzir (0118)",
                     "Não é \"não reproduz\": voltar à análise com a issue e os eventos (etapa pedida antes do fechamento); o fluxo passa a ser o do tipo de solução."),
-                ExtraCheck,
+                TeamsNotice, ExtraCheck,
             ],
             Closing = "Classificação cannot-reproduce ou no-user-feedback.",
         },
@@ -296,6 +314,7 @@ public static class KnownFlows
                 S("implementar-*", "Implementar (um por repositório/entrega)", "code", C, "Código da entrega pronto na branch do fluxo."),
                 S("validar", "Validar (build, testes, critérios)", "validation", C, "Build/testes verdes e critérios de aceite atendidos em dev."),
                 S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA"),
+                TeamsApproval,
                 S("validar-qa", "Validar em QA", "validation", U, "A pessoa valida os critérios de aceite em QA.", optional: true,
                     notes: "Só quando o repositório tem PR para QA."),
                 S("fechar-card", "Fechar a US", "task", C, "Remaining zerado e a US movida para o estado de pronto.", "Ready for QA"),
@@ -320,6 +339,7 @@ public static class KnownFlows
             Stages =
             [
                 S("pr-*", "RCA na descrição do PR", "pr", C, "O <RCA> do PR passa na conferência do formato (rca_check)."),
+                TeamsApproval,
                 S("preparar-fechamento", "Root cause no card", "task", C, "Root cause gravado no DevOps a partir do RCA do PR, com classificação e Bug Type."),
                 S("fechar-card", "Fechar o card", "task", C, "Card sem pendências no estado final do fluxo."),
             ],
@@ -343,6 +363,7 @@ public static class KnownFlows
                 S("entender-us", "Entender a US e o card de origem", "task", C, "O card de origem (o problema) e a Main Cause identificados."),
                 S("implementar-*", "Implementar a prevenção", "code", C, "Código/configuração da ação de prevenção pronto."),
                 S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA"),
+                TeamsApproval,
                 S("validar-qa", "Validar em QA", "validation", U, "A pessoa valida os critérios de aceite em QA."),
                 S("fechamento-rca-us", "Fechamento do RCA da US", "task", C,
                     "RCA no Modelo (na US vai como comentário na discussion), classificação, resumo PT/EN, Remaining zerado e Ready for QA.",
@@ -367,7 +388,7 @@ public static class KnownFlows
                 S("revisar-rca", "Revisar e aprovar (a pessoa)", "validation", U, "A pessoa aprova o texto (ou pede ajustes)."),
                 S("publicar-rca", "Gerar o PDF e publicar", "task", C, "PDF gerado e anexado onde a pessoa pediu."),
             ],
-            Detours = [D("A pessoa pediu ajustes", "Refazer a redação (prmake_work_task_redo) e voltar à revisão."), ExtraCheck],
+            Detours = [D("A pessoa pediu ajustes", "Refazer a redação (prmake_work_task_redo) e voltar à revisão."), TeamsNotice, ExtraCheck],
             Closing = "Documento aprovado e publicado.",
         },
     ];

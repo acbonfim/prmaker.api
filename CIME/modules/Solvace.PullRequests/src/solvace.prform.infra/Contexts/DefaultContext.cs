@@ -1,6 +1,7 @@
 using Cime.BuildingBlocks.Persistence;
 using Microsoft.EntityFrameworkCore;
 using solvace.prform.domain.Entities;
+using solvace.prform.domain.Entities.Teams;
 using solvace.prform.domain.Entities.Usage;
 
 namespace solvace.prform.Infra.Contexts;
@@ -26,6 +27,10 @@ public class DefaultContext(DbContextOptions<DefaultContext> options) : DbContex
     public DbSet<PluginSettingChange> PluginSettingChanges { get; set; }
     /// <summary>Gasto do tradutor por mês (0120).</summary>
     public DbSet<TranslationUsage> TranslationUsages { get; set; }
+    /// <summary>Grupos do Teams, modelos de mensagem e histórico dos envios (0122).</summary>
+    public DbSet<TeamsGroup> TeamsGroups { get; set; }
+    public DbSet<TeamsMessageTemplate> TeamsMessageTemplates { get; set; }
+    public DbSet<TeamsMessageLog> TeamsMessageLogs { get; set; }
 
     /// <summary>Schema do PostgreSQL deste módulo (feature 0015).</summary>
     public const string Schema = "prform";
@@ -190,6 +195,48 @@ public class DefaultContext(DbContextOptions<DefaultContext> options) : DbContex
             b.ToTable("TranslationUsage");
             b.HasKey(x => x.Month);
             b.Property(x => x.Month).HasMaxLength(TranslationUsage.MonthLength);
+        });
+
+        // 0122: grupos do Teams, modelos de mensagem e histórico dos envios.
+        modelBuilder.Entity<TeamsGroup>(b =>
+        {
+            b.ToTable("TeamsGroups");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Name).HasMaxLength(TeamsGroup.NameMax);
+            b.Property(x => x.Description).HasMaxLength(TeamsGroup.DescriptionMax);
+            b.Property(x => x.WebhookUrl).HasMaxLength(TeamsGroup.WebhookMax);
+            b.Property(x => x.CreatedByName).HasMaxLength(200);
+            b.Property(x => x.UpdatedByName).HasMaxLength(200);
+            b.Property(x => x.LastError).HasMaxLength(TeamsGroup.ErrorMax);
+            b.HasIndex(x => x.IsDeleted);
+        });
+        modelBuilder.Entity<TeamsMessageTemplate>(b =>
+        {
+            b.ToTable("TeamsMessageTemplates");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Name).HasMaxLength(TeamsMessageTemplate.NameMax);
+            b.Property(x => x.Description).HasMaxLength(TeamsGroup.DescriptionMax);
+            b.Property(x => x.Title).HasMaxLength(TeamsMessageTemplate.TitleMax);
+            b.Property(x => x.Body).HasMaxLength(TeamsMessageTemplate.BodyMax);
+            b.Property(x => x.ButtonText).HasMaxLength(TeamsMessageTemplate.ButtonMax);
+            b.Property(x => x.ButtonUrl).HasMaxLength(TeamsMessageTemplate.UrlMax);
+            b.Property(x => x.TitleColor).HasMaxLength(20);
+            b.Property(x => x.CreatedByName).HasMaxLength(200);
+            b.Property(x => x.UpdatedByName).HasMaxLength(200);
+        });
+        modelBuilder.Entity<TeamsMessageLog>(b =>
+        {
+            b.ToTable("TeamsMessageLogs");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.GroupName).HasMaxLength(TeamsGroup.NameMax);
+            b.Property(x => x.TemplateKey).HasMaxLength(40);
+            b.Property(x => x.TemplateName).HasMaxLength(TeamsMessageTemplate.NameMax);
+            b.Property(x => x.Title).HasMaxLength(TeamsMessageTemplate.TitleMax);
+            b.Property(x => x.CardNumber).HasMaxLength(40);
+            b.Property(x => x.SentByName).HasMaxLength(200);
+            b.Property(x => x.Error).HasMaxLength(TeamsGroup.ErrorMax);
+            b.HasIndex(x => new { x.GroupId, x.SentAt });
+            b.HasIndex(x => new { x.CardNumber, x.SentAt });
         });
 
         modelBuilder.Entity<Plugin>()

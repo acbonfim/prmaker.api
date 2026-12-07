@@ -20,14 +20,19 @@ public static class WorkItemParamInputs
     public const string Select = "select";
     /// <summary>r4: PR do card / aberto no repositório (kind pr-review).</summary>
     public const string PullRequest = "pull-request";
+    /// <summary>0122: grupo do Teams (combobox com os grupos ativos e com URL) e modelo de mensagem (com "sem modelo").</summary>
+    public const string TeamsGroup = "teams-group";
+    public const string TeamsTemplate = "teams-template";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { Repository, Branch, TargetBranch, State, Commits, Text, Textarea, Select, PullRequest };
+        { Repository, Branch, TargetBranch, State, Commits, Text, Textarea, Select, PullRequest, TeamsGroup, TeamsTemplate };
 
     /// <summary>Input padrão (e opções, quando é select) do param <paramref name="key"/> do tipo <paramref name="kind"/>.</summary>
     public static (string Input, string[]? Options) Default(string? kind, string? key) =>
         (key?.Trim().ToLowerInvariant(), kind?.Trim().ToLowerInvariant()) switch
         {
+            ("group", "teams-message") => (TeamsGroup, null),
+            ("template", "teams-message") => (TeamsTemplate, null),
             ("repository", _) => (Repository, null),
             ("branch" or "source" or "from", _) => (Branch, null),
             ("target", "comment") => (Select, ["timeline", "devops"]),

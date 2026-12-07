@@ -577,6 +577,19 @@ public partial class PrmakeMcpTools(
         // Card 78680: a pessoa pode ter reordenado/pausado etapas — a próxima é a primeira pronta da ordem atual.
         var current = await plans.GetAsync(planId, ct);
         var target = current.Steps.FirstOrDefault(s => s.Key == ExecutionStep.NormalizeKey(to));
+        // 0122: etapa de mensagem no Teams é do servidor (enviada quando a anterior terminou) — a vez segue para a próxima pronta.
+        if (target is not null && WorkTaskKind.IsServerRun(target.TaskKind))
+        {
+            var after = current.Steps.Where(s => s.Order > target.Order && s.Status == ExecutionStatus.Pending && !s.Held && !WorkTaskKind.IsServerRun(s.TaskKind))
+                .OrderBy(s => s.Order).FirstOrDefault();
+            var sent = target.Status == ExecutionStatus.Completed ? "enviada pelo PRMake"
+                : target.Status == ExecutionStatus.Failed ? "falhou — a pessoa troca o grupo ou tenta de novo pela tela; nao tente enviar"
+                : $"{target.Status}, o PRMake envia sozinho";
+            if (after is null)
+                return $"OK {from} -> completed · {to} e mensagem no Teams ({sent}) — sem outra etapa pronta: encerre a vez{note}";
+            await plans.UpdateStepAsync(planId, after.Key, new UpdateExecutionStepRequest { Status = ExecutionStatus.Running }, actor, ct);
+            return $"OK {from} -> completed · {to} e mensagem no Teams ({sent}) · {after.Key} -> running{note}";
+        }
         if (target is { Held: true })
         {
             var next = current.Steps.Where(s => s.Status == ExecutionStatus.Pending && !s.Held).OrderBy(s => s.Order).FirstOrDefault();

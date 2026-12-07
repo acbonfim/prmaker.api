@@ -31,13 +31,16 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
     private readonly IWorkItemApplication? _workItems;
     /// <summary>0117: fechamento do card tratado pelos itens (sugestão "Fechar o card pelo PRMake?").</summary>
     private readonly ICardHandlingClosing? _closing;
+    /// <summary>0122: regra do pedido de aprovação no Teams depois de cada etapa de PR.</summary>
+    private readonly ITeamsTaskSender? _teams;
 
     public ExecutionPlanApplication(IExecutionPlanRepository repository, IRealTimeNotifier realTimeNotifier,
         IExecutionPullRequestSource pullRequests, IExecutionTimelineWriter timeline, IExecutionCardRegistrar? cards = null,
         IExecutionResumeTrigger? resumeTrigger = null, IExecutionCardDevOps? devOps = null, IExecutionCardEvidenceSource? evidence = null,
         IWorkItemApplication? workItems = null, ILessonSignalSink? signals = null, IPullRequestReviewHandler? reviews = null,
-        ICardHandlingClosing? closing = null)
+        ICardHandlingClosing? closing = null, ITeamsTaskSender? teams = null)
     {
+        _teams = teams;
         _closing = closing;
         _signals = signals;
         _reviews = reviews;
@@ -95,6 +98,8 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
             plan.UpsertSteps(request.Steps, now);
             // 0100: correção que muda código ganha a etapa do mapa do deploy na AWS (o item espelho ganha a sub-tarefa).
             WorkItemAwsDeployRule.EnsurePlanStep(plan, now);
+            // 0122: cada etapa de PR ganha logo depois o pedido de aprovação no Teams (envio automático ligado).
+            WorkItemTeamsApprovalRule.EnsurePlanSteps(plan, await TeamsApprovalRuleAsync(cancellationToken), now);
         }
 
         _repository.AddPlan(plan);
@@ -277,12 +282,14 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
         if (request.Steps.Count == 0)
             throw new DomainException("Informe ao menos uma etapa.");
 
+        var teamsRule = await TeamsApprovalRuleAsync(cancellationToken);
         var plan = await MutateAsync(planId, p =>
         {
             var now = DateTimeOffset.UtcNow;
             p.UpsertSteps(request.Steps, now, request.Replace);
             // 0100: etapa de código/PR nova → a etapa do mapa do deploy na AWS entra depois dela (uma vez; fica fixa no lugar).
             WorkItemAwsDeployRule.EnsurePlanStep(p, now);
+            WorkItemTeamsApprovalRule.EnsurePlanSteps(p, teamsRule, now);
         }, cancellationToken, actor);
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Steps, null, cancellationToken);
         return await BuildResponseAsync(plan, cancellationToken);
@@ -293,12 +300,14 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
     {
         ArgumentNullException.ThrowIfNull(definition);
         ExecutionStep? step = null;
+        var teamsRule = await TeamsApprovalRuleAsync(cancellationToken);
         var plan = await MutateAsync(planId, p =>
         {
             var now = DateTimeOffset.UtcNow;
             step = p.AddStep(definition, beforeKey, now, position);
             // 0100: etapa de código/PR pedida por alguém também leva o mapa do deploy na AWS (se o plano ainda não tem).
             WorkItemAwsDeployRule.EnsurePlanStep(p, now);
+            WorkItemTeamsApprovalRule.EnsurePlanSteps(p, teamsRule, now);
         }, cancellationToken, actor);
         // Steps: o item espelho ganha a sub-tarefa na sincronização (SyncWorkItemsAsync).
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Steps, step!.Key, cancellationToken);
@@ -1147,6 +1156,14 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
         {
             // O item pode ser gerado depois pela tela (POST WorkItems/card/{c}/from-plan/{planId}).
         }
+    }
+
+    /// <summary>0122: regra do pedido de aprovação no Teams (desligada sem o host ou se a leitura falhar).</summary>
+    private async Task<WorkItemTeamsApprovalRule.Settings> TeamsApprovalRuleAsync(CancellationToken cancellationToken)
+    {
+        if (_teams is null) return WorkItemTeamsApprovalRule.Settings.Off;
+        try { return await _teams.GetApprovalRuleAsync(cancellationToken); }
+        catch (Exception e) when (e is not OperationCanceledException) { return WorkItemTeamsApprovalRule.Settings.Off; }
     }
 
     /// <summary>0085: etapas/status do plano → sub-tarefas/status dos itens ligados a ele. Best-effort.</summary>
