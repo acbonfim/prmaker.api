@@ -5,6 +5,7 @@ using solvace.azure.application.Contract;
 using solvace.azure.domain.Exceptions;
 using solvace.azure.domain.Models;
 using solvace.azure.domain.Requests;
+using solvace.executionplans.application.Contracts;
 using solvace.timeline.application.Contracts;
 using solvace.timeline.domain.Requests;
 
@@ -107,10 +108,19 @@ public class AzureController : ControllerBase
     public async Task<ActionResult<DevOpsActionsConfigResponse>> GetActionsConfig(CancellationToken cancellationToken) =>
         Ok(await _actionsService.GetConfigAsync(cancellationToken));
 
-    /// <summary>Move o card (Bug, sem pendências, na área exigida) para Test in production, com comentário.</summary>
+    /// <summary>
+    /// Move o card (Bug, sem pendências, na área exigida) para Test in production, com comentário. Card 79912: pelo Claude
+    /// (skill, executor, especialista), card com código passa pelo QA — 409 sem <c>?authorization=</c> da pessoa.
+    /// </summary>
     [HttpPost("card/{id}/actions/test-in-production")]
-    public Task<ActionResult<DevOpsActionResponse>> MoveToTestInProduction(string id, [FromServices] ITimelineApplication timeline, CancellationToken cancellationToken) =>
-        RunActionAsync(id, timeline, () => _actionsService.MoveToTestInProductionAsync(id, cancellationToken), cancellationToken, "test-in-production");
+    public async Task<ActionResult<DevOpsActionResponse>> MoveToTestInProduction(string id, [FromQuery] string? authorization,
+        [FromServices] ITimelineApplication timeline, [FromServices] IExecutionPlanApplication plans, CancellationToken cancellationToken)
+    {
+        var byClaude = WorkDeliverableHooks.IsClaude(HttpContext) || CaseClaims.CardOf(User) is not null;
+        if (byClaude && string.IsNullOrWhiteSpace(authorization) && await CodeCardQa.HasCodeAsync(plans, id.Trim(), cancellationToken))
+            return Conflict(new { error = CodeCardQa.TestInProductionRefused });
+        return await RunActionAsync(id, timeline, () => _actionsService.MoveToTestInProductionAsync(id, cancellationToken), cancellationToken, "test-in-production");
+    }
 
     /// <summary>Move o card (Bug, sem pendências) para o estado de Ready for QA.</summary>
     [HttpPost("card/{id}/actions/ready-for-qa")]

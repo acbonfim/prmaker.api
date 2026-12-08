@@ -104,24 +104,28 @@ public static class KnownFlows
         },
         new()
         {
-            Key = "bug-codigo-sem-qa", Type = FlowType.Bug, Title = "Bug com correção de código (sem QA no fluxo)",
-            When = "Defeito no código de um repositório sem PR para QA (revamp-backend: só development).",
+            Key = "bug-codigo-sem-qa", Type = FlowType.Bug, Title = "Bug com correção de código (sem branch de QA: revamp-backend)",
+            When = "Defeito no código de um repositório sem PR para QA (revamp-backend: só development). O PR para development é o " +
+                   "que chega ao QA — a correção passa pelo QA como no fluxo com QA (card 79912: nunca direto para Test in Production).",
             Signals = ["code-fix", "revamp-backend", "issue do Sentry"],
             Stages =
             [
                 S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado."),
                 S("corrigir-*", "Corrigir o código (um por repositório)", "code", C, "Código corrigido e commitado na branch do fluxo."),
                 S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
-                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho)."),
+                S("pr-*", "PR para development (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA",
+                    notes: "Sem PR para QA no plano, o PRMake move para Dev Test in QA quando todos os PRs (development) mesclam."),
                 TeamsApproval,
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
-                SentryVerify("ambiente onde o deploy chegou; em produção, o do cliente"),
-                S("fechar-card", "Fechar o card", "task", C,
-                    "Root cause, classificação + Bug Type, resumo PT/EN, Remaining zerado e o estado final que a pergunta de fechamento autorizou.",
-                    "Test in Production"),
+                SentryVerify("ambiente de QA"),
+                S("preparar-fechamento", "Preparar o fechamento", "task", C,
+                    "Depois do merge: root cause, classificação + Bug Type, resumo PT/EN e Remaining zerado (sem mover o card)."),
+                S("validar-qa", "Validar em QA", "validation", U, "A pessoa conclui ao testar em QA (o diálogo oferece mover para Ready for QA)."),
+                S("fechar-card", "Fechar o card", "task", C, "Card sem pendências movido para Ready for QA.", "Ready for QA",
+                    notes: "Nunca Test in Production: card com código passa pelo QA (o PRMake recusa o Test in Production pedido pelo Claude)."),
             ],
-            Detours = [.. CodeDetours.Where(d => !d.When.StartsWith("Validação em QA", StringComparison.Ordinal))],
-            Closing = "Test in Production (ou o estado que a pessoa autorizou na pergunta de fechamento).",
+            Detours = [.. CodeDetours],
+            Closing = "Ready for QA (fim do fluxo do dev) — depois da validação em QA pela pessoa; nunca Test in Production com código.",
         },
         new()
         {

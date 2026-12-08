@@ -541,7 +541,9 @@ public static class CardSituation
         {
             case CardSituationKind.QaValidation:
             {
-                var qa = r.PullRequests.Where(p => p.IsQa && p.Status == ExecutionLinkStatus.Merged).OrderByDescending(p => p.MergedAt).FirstOrDefault();
+                // Sem PR para QA (revamp-backend, card 79912): o PR para development é o que chega ao QA.
+                var qa = r.PullRequests.Where(p => p.IsQa && p.Status == ExecutionLinkStatus.Merged).OrderByDescending(p => p.MergedAt).FirstOrDefault()
+                         ?? (r.PullRequests.Any(p => p.IsQa) ? null : r.PullRequests.Where(p => p.Status == ExecutionLinkStatus.Merged).OrderByDescending(p => p.MergedAt).FirstOrDefault());
                 var text = new StringBuilder($"A {r.Delivery} foi publicada em QA");
                 if (qa?.MergedAt is { } at) text.Append($" em {Short(at)}");
                 text.Append('.');
