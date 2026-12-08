@@ -16,6 +16,8 @@
 #                                                da pessoa; as da configuracao readOnlyAllow ja entram sozinhas)
 #   env.sh browser go|click|fill|select|press|wait|shot|snap|text|tabs|tab|stop <sessao> [args]   (env_browser.py;
 #                                                aba nova aberta pelo clique vira a da sessao — "ABA:" na saida)
+#   env.sh browser mark|watch|net|console|cookies|diag <sessao> [args]   diagnostico (79047): rede, console, cookies e
+#                                                navegacoes desde o login; watch <s> = linha do tempo; diag <nome> = evidencia
 #   env.sh browser status
 #   env.sh evidence <card> <item> <sub-tarefa> <pasta> [--report <relatorio.md>]
 #                                                sobe como evidencia da sub-tarefa SO os prints citados no relatorio (sem

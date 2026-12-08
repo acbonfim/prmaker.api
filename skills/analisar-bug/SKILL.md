@@ -99,7 +99,11 @@ seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. 
   - `investigar-codigo`: repositorio + commit lido e os trechos como fotografia `[caminho:linhas](ref:<id>)` (o PRMake
     mostra o codigo) — uma linha por trecho dizendo o que confirma; o fluxo reconstruido em passos numerados;
   - `causa-raiz`: a analise detalhada — causa confirmada, hipoteses priorizadas (confirmado × hipotese, com
-    evidencia), pontos suspeitos `ref:`, por que acontece so neste caso;
+    evidencia), pontos suspeitos `ref:`, por que acontece so neste caso. **Hipotese que decide a solucao se prova antes de
+    concluir** (card 79047): reproduza no ambiente com o diagnostico do navegador (`validar-ambiente`, secao
+    "Diagnostico": `mark`/`watch`/`net`/`console`/`diag`), confira o commit implantado pela esteira do ambiente
+    (`sourceRevisions` + `git merge-base --is-ancestor`) e leia os logs. So depois disso e "nao provado", dizendo o que
+    foi tentado; nunca "peca um HAR a alguem" sem ter tentado a captura;
   - `montar-analise`/`publicar`: o que foi gerado (arquivos, scripts) e o link/resumo publicado;
   - `propor-solucoes`: as opcoes (tabela pros/contras/risco/impacto) e as perguntas feitas.
   Esqueceu ou faltou dado: `prmake_step(card, key, result: ...)` / `bash $PLAN result <card> <key> arquivo.md` completa
@@ -199,19 +203,25 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   do commit: `bash $MLG check --repo "$WT" --base origin/<base>` — `NAO CADASTRADO` → troque pelo sugerido (o mesmo
   sentido) ou `ask`. Sem credencial/VPN (exit 3/4): diga na analise que **nao conferiu** o Multilingual e pergunte — o
   grep do codigo nao prova que o termo esta cadastrado (no 79047 "Acesso negado." estava no codigo e nao no Multilingual).
-- **Logs da AWS: busca curta e com teto (card 79158)**: `aws logs filter-log-events` pagina **todos** os streams do
+- **Logs da AWS: comeca curta, com teto (card 79158), e amplia em degraus (79047)**: `aws logs filter-log-events` pagina **todos** os streams do
   periodo e, num grupo de producao, um mes leva varios minutos (no 79158 a analise ficou ~25 min parada em buscas de
   11 meses e de 30 dias por um nome, e a tela so dizia "Executando comando"). Por isso:
-  - **janela curta**: o dia do relato/print ±1 dia (no maximo 7 dias); nunca "desde o inicio do ano";
+  - **comeca curta**: o dia do relato/print ±1 dia (no maximo 7 dias no `filter-log-events`); nunca "desde o inicio do ano";
   - **um termo por busca, com teto**: `perl -e 'alarm 90; exec @ARGV' aws logs filter-log-events ... --max-items 50` (o Mac nao
     tem `timeout`; o perl existe no Mac e no Git Bash); para contar/agrupar, Logs Insights (`aws logs start-query`
     com `| limit 50` + `get-query-results`, desistindo em 90 s);
   - **antes** de buscar, `prmake_log` (kind `progress`) dizendo o grupo, o periodo e o que procura;
-  - estourou o teto ou veio vazio → **nao amplie a janela nem repita com variacoes do termo**: registre "logs nao
-    conclusivos (grupo, periodo)" e siga pelo banco/codigo (a replica do usuario se confere no banco, nao no log).
-- **Sentry: busca curta e com teto (0118, etapa `consultar-sentry`, logo depois da Base)**: modulo revamp com erro relatado → `prmake_sentry_issues` no ambiente do card e
-  no dia do relato ±1 (no maximo 7 dias), com `prmake_log` antes; vazio → "Sentry sem ocorrencias no periodo" e siga (nao
-  amplie a janela nem repita com variacoes). Sem integracao → "Sentry nao consultado (sem integracao)" e siga; nunca
+  - **vazio nao e fim — amplie em degraus (card 79047)**, sempre com teto por busca e `prmake_log` a cada degrau:
+    1. dia do relato ±1 com `filter-log-events` (teto 90 s, como acima);
+    2. vazio → **Logs Insights** (o servidor filtra; nao pagina stream) em **14 dias**, varios termos numa query so
+       (`filter @message like /termo1|termo2|rota/ | sort @timestamp desc | limit 50`), teto 120 s;
+    3. vazio → Logs Insights em **30 dias** e nos **outros grupos do servico** (nome do modulo/ambiente,
+       `~/.prmake/aws/log-groups.json`), teto 180 s;
+    4. so entao "logs nao conclusivos (grupos, periodos e termos tentados)" e siga pelo banco/codigo/reproducao.
+    Nunca `filter-log-events` em mais de 7 dias (foi o que travou o 79158); janela longa so pelo Logs Insights.
+- **Sentry: comeca curta e amplia em degraus (0118/79047, etapa `consultar-sentry`, logo depois da Base)**: modulo revamp com erro relatado → `prmake_sentry_issues` no ambiente do card e
+  no dia do relato ±1, com `prmake_log` antes; vazio → amplie para 7 e depois 30 dias (o PRMake corta em 30) e tente o
+  termo da rota/tela (card 79047); so entao "Sentry sem ocorrencias no periodo" e siga. Sem integracao → "Sentry nao consultado (sem integracao)" e siga; nunca
   peca o token. Frame do Sentry so vira `caminho:linha` na analise depois de conferido no codigo (`coderef`). Detalhes:
   `$REF consultas 3d`.
 - **Arquivos do card sempre no plano (0046/0049), cada um na sua fase (0050)**: todo script, analise e **texto do

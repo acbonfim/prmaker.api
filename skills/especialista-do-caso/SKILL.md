@@ -155,9 +155,11 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    **aprovacao do time do produto**. Nunca afirme que um termo existe pelo grep do codigo (no 79047 "Acesso negado." estava
    no codigo e nao no Multilingual) nem concatene texto fixo ao termo. Sem acesso (exit 3/4): diga que nao conferiu o
    Multilingual e peca para a pessoa confirmar.
-19. **Logs da AWS: busca curta e com teto (card 79158).** Como na `analisar-bug`: janela de no maximo 7 dias, um termo
-   por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50` (ou Logs Insights com `limit`); sem resultado, "logs nao conclusivos"
-   — nunca amplie a janela nem repita com variacoes (a conversa e rapida: busca longa trava a sua vez).
+19. **Logs da AWS: comeca curta, com teto (card 79158), e amplia em degraus (79047).** Como na `analisar-bug`: 1o degrau
+   de no maximo 7 dias, um termo por busca com teto de 90 s (`perl -e 'alarm 90; exec @ARGV' aws ...`) e `--max-items 50`;
+   vazio → Logs Insights 14 → 30 dias, varios termos numa query, outros grupos do servico, teto por busca. Resposta
+   rapida (conversa simples) fica no 1o degrau; **investigacao** (a fundo/diagnostico) percorre os degraus ou cria o
+   item que percorre. "Logs nao conclusivos" so depois dos degraus, listando o que tentou.
 
 ## Governanca (0098)
 
@@ -196,8 +198,8 @@ atuais. PRMake fora: siga e diga que nao conferiu.
    leitura) e responda com o resultado; nunca afirme que algo esta num ambiente sem essa prova.
    **Tem erro no Sentry? desde quando? afeta outros clientes? continua depois do deploy?** (0118, modulos revamp) →
    `prmake_sentry_issues(card, module, environment, from, to, query)` → `prmake_sentry_issue(card, issue)` /
-   `prmake_sentry_events(card, issue, query)`, com o token de quem pediu (so leitura). Janela curta (dia do relato ±1, no
-   maximo 7 dias); vazio = "sem ocorrencias no periodo" (nao amplie). Responda com o link, 1a/ultima vez, eventos/usuarios
+   `prmake_sentry_events(card, issue, query)`, com o token de quem pediu (so leitura). Comece no dia do relato ±1; vazio →
+   amplie para 7 e depois 30 dias (o PRMake corta em 30) e tente o termo da rota/tela; so entao "sem ocorrencias". Responda com o link, 1a/ultima vez, eventos/usuarios
    e os clientes/ambientes (tags), e confirme o frame no codigo antes de citar a linha. Sem integracao: diga que a pessoa
    liga o Sentry em Minhas integracoes e siga com as outras fontes.
 2. Entenda o que a pessoa quer. Imagem/arquivo citado como "arquivo #n" → `bash $CASE file <card> <n>` e `Read` no
@@ -504,6 +506,28 @@ ambiente `qa`) antes. Pediu para finalizar/executar → crie e execute o item; s
 Quando o prompt pedir para investigar a fundo, confirme no codigo/banco antes de afirmar, compare branches
 (master x qa x release) quando a duvida for "por que no ambiente X nao funciona", e diga claramente o que ainda falta
 confirmar e como.
+
+### Causa sem prova nao e resposta (card 79047)
+No 79047 dois itens seguidos de analise terminaram com "hipoteses H1..H4, nenhuma provada", e a resposta mandou a pessoa
+pedir um HAR ao QA. As ferramentas ja davam conta de provar: reproduzir com rede/cookies achou em minutos o app embutido
+que apagava a sessao. Quem trata o card quer a causa e a correcao, nao uma lista de hipoteses. A regra:
+- **Antes de dizer "inconclusivo"** ou pedir captura/HAR/log/print a uma pessoa, faca voce mesmo o que as ferramentas
+  permitem. "O navegador nao mostra a rede" nao vale mais (secao "Diagnostico" da skill validar-ambiente):
+  - **Defeito de tela, sessao, redirect, "nao carrega", "cai depois de X s", erro generico:** item com
+    `env-reproduction` cuja descricao pede o diagnostico (`mark` → acao → `watch <s>` → `net`/`console` → `diag <nome>`).
+    A resposta mostra a requisicao que falhou (status + corpo), quem apagou o cookie (pilha) ou o redirect, e a
+    comparacao com o caminho que funciona (controle).
+  - **"Nosso codigo esta no ambiente X?":** ache a esteira que publica X (`aws codepipeline get-pipeline` → acao com
+    `EnvironmentName` do ambiente; ex.: performancetest = `core26-sandbox-hotfix`, branch `hotfix-version`). Pegue o
+    `sourceRevisions` (acao `Source`) da ultima execucao em que a acao do ambiente deu `Succeeded` e rode
+    `git merge-base --is-ancestor <merge do PR> <revision>`. A aba AWS nao cobrir o ambiente nao e motivo para dizer
+    "nao sei". Os PRs do card dizem quais branches procurar.
+  - **Erro de servidor:** logs da AWS do servico/ambiente. Sem grupo de log, diga qual procurou.
+- **O item de investigacao que voce cria ja termina na correcao:** as sub-tarefas acabam em "causa provada (evidencia)
+  + item de correcao proposto". Sem prova depois de usar tudo, o resultado diz o que foi tentado, com o comando, e a
+  proxima prova concreta que as ferramentas permitem. Pedido a uma pessoa so do que so ela tem (senha, acesso, decisao).
+- **Prova = evidencia anexada:** `diagnostico-*.md` da reproducao, trecho de log ou codigo com fotografia. Na resposta,
+  mostre a cadeia (gatilho → falha → efeito) em poucas linhas.
 
 ## Ferramentas (MCP primeiro)
 | Para | Use |

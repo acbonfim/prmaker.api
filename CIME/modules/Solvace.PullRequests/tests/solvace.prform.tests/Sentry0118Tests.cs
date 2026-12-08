@@ -31,7 +31,8 @@ public class Sentry0118Tests
         Assert.Equal(SeedSentry0118.Projects, SentrySettings.DefaultProjectsJson);
         Assert.Equal(SeedSentry0118.ApiBaseUrl, SentrySettings.DefaultApiBaseUrl);
         Assert.Equal(SeedSentry0118.Organization, SentrySettings.DefaultOrganization);
-        Assert.Equal(SeedSentry0118.MaxDays, SentrySettings.DefaultMaxDays.ToString());
+        Assert.Equal(SeedSentry0118.MaxDays, "7"); // 79047: a 0118 semeou 7; a SentryWindow79047 sobe para o padrao do codigo
+        Assert.Equal(SentryWindow79047.MaxDays, SentrySettings.DefaultMaxDays.ToString());
         Assert.Equal(SeedSentry0118.MaxIssues, SentrySettings.DefaultMaxIssues.ToString());
         Assert.Equal(SeedSentry0118.MaxEvents, SentrySettings.DefaultMaxEvents.ToString());
     }
@@ -45,7 +46,7 @@ public class Sentry0118Tests
         Assert.Empty(c.Projects);
         Assert.Equal(["dev", "qa", "sandboxefeso", "sandboxrt", "edge", "demo", "prod"], c.Environments.Select(e => e.Key));
         Assert.Equal(["production", "Production"], c.Environments[^1].Environments);
-        Assert.Equal((7, 10, 20), (c.MaxDays, c.MaxIssues, c.MaxEvents));
+        Assert.Equal((30, 10, 20), (c.MaxDays, c.MaxIssues, c.MaxEvents));
     }
 
     [Fact]

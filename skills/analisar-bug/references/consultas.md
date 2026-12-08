@@ -185,7 +185,8 @@ salvar/carregar", tela em branco ou que trava, mensagem tecnica no print. Nao co
    - o termo curto e o texto do erro, o endpoint/rota ou o nome da tela;
    - sem termo, vem o padrao `is:unresolved`;
    - para incluir as resolvidas, informe `query`.
-3. Janela: o dia do relato ±1 dia, **no maximo 7 dias**. O PRMake corta janelas maiores.
+3. Janela: comece no dia do relato ±1 dia; vazio → amplie para 7 e depois 30 dias (o PRMake corta em 30 — card
+   79047) e tente tambem o termo da rota/tela. So depois disso "sem ocorrencias no periodo".
 4. Escolha a issue que casa com o relato (titulo, rota, horario) e leia `prmake_sentry_issue(card, issue)`:
    - excecao;
    - frames do nosso codigo;

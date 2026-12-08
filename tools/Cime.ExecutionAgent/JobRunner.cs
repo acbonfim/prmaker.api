@@ -57,6 +57,8 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
     private const int MaxResultChars = 400_000;
     /// <summary>0080: uma resposta do especialista não deveria passar disso.</summary>
     private static readonly TimeSpan SpecialistTimeout = TimeSpan.FromMinutes(20);
+    // 79047: investigar (reproduzir com diagnóstico, logs, esteira) não cabe em 20 min.
+    private static readonly TimeSpan SpecialistDeepTimeout = TimeSpan.FromMinutes(45);
     /// <summary>0102: alguém está esperando a resposta na tela.</summary>
     private static readonly TimeSpan BaseAskTimeout = TimeSpan.FromMinutes(10);
     /// <summary>0102: efforts que o Claude Code aceita (o PRMake já confere; aqui só não passa lixo para a linha de comando).</summary>
@@ -609,7 +611,8 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
             var configured = TimeSpan.FromMinutes(Math.Max(5, config.TimeoutMinutes));
             if (IsBaseAsk && configured > BaseAskTimeout) return BaseAskTimeout;
             if (IsAiGenerate && configured > AiGenerateTimeout) return AiGenerateTimeout;
-            return IsSpecialist && configured > SpecialistTimeout ? SpecialistTimeout : configured;
+            var specialistCap = claim.Request.Deep ? SpecialistDeepTimeout : SpecialistTimeout;
+            return IsSpecialist && configured > specialistCap ? specialistCap : configured;
         }
     }
 

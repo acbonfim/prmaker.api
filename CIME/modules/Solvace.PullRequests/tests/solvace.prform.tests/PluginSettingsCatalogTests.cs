@@ -164,7 +164,7 @@ public class PluginSettingsCatalogTests
         // + ReverseEngineeringPracticalMinQuestions (0097) + AwsDeployEnvironments/FollowMinutes/FollowMax (0100)
         // + BaseAskExecutorModel/Effort/DeepEffort (0102) + DatabaseServers (0109) + ManagedRepositoriesPrefetch (0110)
         // + AiExecutorModel/Effort/TimeoutSeconds (0111) + Specialist{Case,Desk,Prmake}Instructions/BaseAskInstructions (0112)
-        // + TranslatorMonthlyCharLimit (0120).
-        Assert.Equal(67, Fields.Count(f => f.Plugin == PluginSettingsCatalog.Skills));
+        // + TranslatorMonthlyCharLimit (0120) + SpecialistDeepEffort/Executor{Analysis,Correction,WorkItem}Effort (79047).
+        Assert.Equal(71, Fields.Count(f => f.Plugin == PluginSettingsCatalog.Skills));
     }
 }

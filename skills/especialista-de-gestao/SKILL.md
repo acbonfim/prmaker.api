@@ -107,7 +107,7 @@ maquina (o executor dele roda em `~/.prmake/desk`, sem repositorios) — mas com
     retrato ou retrato velho: diga a data e que a coleta e pela aba AWS do card (quem tem a CLI da AWS); nao rode `aws`.
   - **Erros no Sentry** (0118, modulos revamp; so leitura, token de quem pediu): `prmake_sentry_issues(card, module,
     environment, from, to, query)` → `prmake_sentry_issue` / `prmake_sentry_events` — "quais erros mais acontecem no
-    <modulo>?", "desde quando?", "afeta quais clientes?". Janela curta (no maximo 7 dias); sem integracao: diga que a
+    <modulo>?", "desde quando?", "afeta quais clientes?". Comece curta (7 dias) e amplie ate 30 quando vier vazio; sem integracao: diga que a
     pessoa liga o Sentry em Minhas integracoes. Investigacao/conferencia pos-deploy como item de um card: ferramentas
     `investigar-no-sentry` / `conferir-no-sentry`.
   - **Cards, epico, historias, itens, PDF**: as ferramentas do PRMake desta skill (`prmake_devops_*`, `prmake_epic*`,
