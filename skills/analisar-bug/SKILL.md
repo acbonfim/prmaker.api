@@ -281,7 +281,7 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
 - **Configuracao vem do PRMake** (`prmake_config` · `prmake_devops_config` — acoes e classificacoes; sem MCP: `bash $PLAN settings <card>`, `devops <card> config|classifications`; `branches` sempre pelo script): nunca escreva de
   memoria estados, areas, branches, titulos. Faltou regra → pergunte e sugira configurar no PRMake.
 - **Ready for QA so com autorizacao**: com a correcao em QA o PRMake move o card para Dev Test in QA sozinho (0075, PR
-  da branch de QA mesclado); voce confere e, se ele avisar erro, move (`devops <card> dev-test-in-qa`, sem perguntar);
+  da branch de QA mesclado; revamp-backend, sem branch de QA: todos os PRs para development mesclados); voce confere e, se ele avisar erro, move (`devops <card> dev-test-in-qa`, sem perguntar);
   `devops <card> ready-for-qa` so quando o usuario concluir a etapa `validar-qa` no plano (a tela ja oferece mover) ou
   autorizar explicitamente depois dela (a resposta do passo 6 nao vale). Detalhes: `$REF catalogo "ready for qa"`.
 - **"Ja esta em QA/sandboxefeso/producao?" so com prova (0100)**: antes de afirmar que a correcao esta (ou nao) num
@@ -289,11 +289,14 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   veredito por ambiente); sem retrato, velho (> 1 h) ou com deploy em andamento → `bash
   ~/.claude/skills/aws-deploy/scripts/aws.sh collect <card>` (somente leitura). Deploy `failed` → leia o fim do log do
   build antes de culpar o nosso codigo.
-- **Fechamento com a correcao em QA (0075, card 78728)**: com codigo e QA no fluxo, root cause, classificacao, resumo
+- **Codigo sempre passa pelo QA (card 79912)**: toda correcao com codigo — inclusive revamp-backend, que so tem PR para
+  `development` — tem `preparar-fechamento` → `validar-qa` (pessoa) → `fechar-card` em **Ready for QA**; nunca Test in
+  Production (nem ofereca isso na pergunta de fechamento; o PRMake recusa). Test in Production e so do fechamento sem codigo.
+- **Fechamento com a correcao em QA (0075, card 78728)**: com codigo, root cause, classificacao, resumo
   PT/EN e Remaining zerado vao na etapa `preparar-fechamento`, que depende das etapas `pr-*` — roda **so depois do merge**
   (correcao em QA, card em Dev Test in QA), nunca com o PR aberto; nao troque `dependsOn` para adianta-la. Depois o plano
   **espera** `validar-qa` (usuario); o `fechar-card` confere e move para Ready for QA — o fim do fluxo do dev. Card que
-  fecha em Test in Production: o `fechar-card` faz tudo. Ajustar uma etapa: `prmake_steps` so com ela (lista parcial nao
+  fecha em Test in Production (so sem codigo): o `fechar-card` faz tudo. Ajustar uma etapa: `prmake_steps` so com ela (lista parcial nao
   remove nada); `replace: true` so com o plano inteiro.
 - **Estimativa e horas sao da pessoa (0078)**: o PRMake pergunta na tela (assistente do card, sem travar o plano) se
   registra a estimativa inicial e sugere lancar horas em Completed conforme as etapas concluem — **nao** rode

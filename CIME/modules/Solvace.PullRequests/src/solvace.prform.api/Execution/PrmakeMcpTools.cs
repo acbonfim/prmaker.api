@@ -342,9 +342,9 @@ public partial class PrmakeMcpTools(
     private WorkDeliverableHooks? Hooks => http.HttpContext?.RequestServices.GetService<WorkDeliverableHooks>();
 
     [McpServerTool(Name = "prmake_devops", Destructive = true)]
-    [Description("Move/atualiza o card no Azure DevOps pelas regras configuradas no PRMake e registra na Timeline. action: dev-test-in-qa | ready-for-qa | test-in-production | zero-remaining | initial-estimate | classify | set-state (0085: 'state' = estado valido do tipo do card; desfazer de item volta o estado anterior) | log-hours (r5: 'hours' trabalhadas — soma no Completed Work e tira do Remaining). ready-for-qa so com a etapa validar-qa concluida pelo usuario ou com 'authorization' (quem autorizou e quando, explicitamente). User Story (fechamento do RCA, ferramenta fechamento-rca-us): classify (sem bugType), zero-remaining e ready-for-qa (estado de pronto da US) valem; dev-test-in-qa/test-in-production/initial-estimate sao so do Bug. classify: 'preset' (chave de prmake_devops_config) ou os tres valores e, nos Bugs, 'bugType' (um valor de bugTypes do prmake_devops_config, pela area/funcionalidade afetada; pode ir sozinho). Especialista do caso: so com pedido explicito da pessoa (usa a integracao de quem pediu).")]
+    [Description("Move/atualiza o card no Azure DevOps pelas regras configuradas no PRMake e registra na Timeline. action: dev-test-in-qa | ready-for-qa | test-in-production | zero-remaining | initial-estimate | classify | set-state (0085: 'state' = estado valido do tipo do card; desfazer de item volta o estado anterior) | log-hours (r5: 'hours' trabalhadas — soma no Completed Work e tira do Remaining). ready-for-qa so com a etapa validar-qa concluida pelo usuario ou com 'authorization' (quem autorizou e quando, explicitamente). test-in-production (card 79912): card com codigo (etapa de codigo concluida ou PR mesclado) nunca vai para Test in Production — passa pelo QA (Dev Test in QA -> validar-qa -> ready-for-qa), mesmo sem branch de QA (revamp-backend); so com 'authorization' explicita da pessoa. User Story (fechamento do RCA, ferramenta fechamento-rca-us): classify (sem bugType), zero-remaining e ready-for-qa (estado de pronto da US) valem; dev-test-in-qa/test-in-production/initial-estimate sao so do Bug. classify: 'preset' (chave de prmake_devops_config) ou os tres valores e, nos Bugs, 'bugType' (um valor de bugTypes do prmake_devops_config, pela area/funcionalidade afetada; pode ir sozinho). Especialista do caso: so com pedido explicito da pessoa (usa a integracao de quem pediu).")]
     public Task<string> DevOps(string card, string action,
-        [Description("Autorizacao explicita do usuario para ready-for-qa")] string? authorization = null,
+        [Description("Autorizacao explicita do usuario para ready-for-qa (ou test-in-production num card com codigo)")] string? authorization = null,
         [Description("classify: chave da classificacao pronta")] string? preset = null,
         [Description("classify: Resolution Type")] string? resolutionType = null,
         [Description("classify: General Classification")] string? generalClassification = null,
@@ -379,6 +379,10 @@ public partial class PrmakeMcpTools(
         if (action.Trim().Equals("ready-for-qa", StringComparison.OrdinalIgnoreCase)
             && string.IsNullOrWhiteSpace(authorization) && !await QaValidatedAsync(id, ct))
             throw new McpException("Ready for QA so com a etapa validar-qa concluida pelo usuario no plano ou com a autorizacao explicita dele (informe em 'authorization').");
+        // Card 79912: card com código passa pelo QA — Test in Production só com a autorização explícita da pessoa.
+        if (action.Trim().Equals("test-in-production", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(authorization) && await CodeCardQa.HasCodeAsync(plans, id, ct))
+            throw new McpException(CodeCardQa.TestInProductionRefused);
         var label = action.Trim().ToLowerInvariant() switch
         {
             "log-hours" => $"Lançar {hours}h no card",

@@ -230,8 +230,8 @@ public partial class ExecutionPlanApplication
     }
 
     /// <summary>
-    /// PR da branch de QA mesclado + <c>validar-qa</c> pendente → move o card para Dev Test in QA (uma vez; falhou = nova
-    /// tentativa em 10 min). Roda na leitura do plano e no heartbeat da skill — sem depender da sessão do Claude.
+    /// Correção em QA + <c>validar-qa</c> pendente → move o card para Dev Test in QA (uma vez; falhou = nova tentativa em
+    /// 10 min). Roda na leitura do plano e no heartbeat da skill — sem depender da sessão do Claude.
     /// </summary>
     private async Task EnsureDevTestInQaAsync(Guid planId, CancellationToken cancellationToken)
     {
@@ -251,7 +251,7 @@ public partial class ExecutionPlanApplication
             return;
         var links = await _repository.GetLinksAsync(planId, cancellationToken);
         _repository.ClearTracking();
-        var merged = links.FirstOrDefault(l => l.Kind == ExecutionLinkKind.PullRequest && l.Status == ExecutionLinkStatus.Merged && settings.IsQaBranch(l.TargetBranch));
+        var merged = QaReadyPullRequest(links, settings);
         if (merged is null || !DevTestInQaRunning.TryAdd(planId, 0))
             return;
         try
@@ -271,7 +271,7 @@ public partial class ExecutionPlanApplication
                 await AppendLogsAsync(planId, new AppendExecutionLogsRequest
                 {
                     Logs = [new ExecutionLogItem { StepKey = qa.Key, Kind = ExecutionLogKind.Warning,
-                        Message = $"PR de QA [{merged.DisplayName}]({merged.Url}) mesclado, mas não deu para mover o card para Dev Test in QA: {error}. Nova tentativa em 10 min (ou mova pelo menu do DevOps)." }]
+                        Message = $"PR [{merged.DisplayName}]({merged.Url}) mesclado (correção em QA), mas não deu para mover o card para Dev Test in QA: {error}. Nova tentativa em 10 min (ou mova pelo menu do DevOps)." }]
                 }, cancellationToken);
             await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Situation, qa.Key, cancellationToken);
             // Movido (ou não) para Dev Test in QA: o resumo da discussion mostra o estado novo.
@@ -281,5 +281,17 @@ public partial class ExecutionPlanApplication
         {
             DevTestInQaRunning.TryRemove(planId, out _);
         }
+    }
+
+    /// <summary>
+    /// O PR que pôs a correção em QA: o da branch de QA mesclado; sem PR para QA no plano (revamp-backend só tem
+    /// development — card 79912), todos os PRs mesclados.
+    /// </summary>
+    public static ExecutionLink? QaReadyPullRequest(IReadOnlyCollection<ExecutionLink> links, ExecutionQaSettings settings)
+    {
+        var prs = links.Where(l => l.Kind == ExecutionLinkKind.PullRequest).ToList();
+        if (prs.Any(l => settings.IsQaBranch(l.TargetBranch)))
+            return prs.FirstOrDefault(l => l.Status == ExecutionLinkStatus.Merged && settings.IsQaBranch(l.TargetBranch));
+        return prs.Count > 0 && prs.All(l => l.Status == ExecutionLinkStatus.Merged) ? prs[0] : null;
     }
 }
