@@ -22,6 +22,25 @@ public class GovernanceMetricsTests
         Assert.Equal(91, GovernanceMetricsMath.Percentile(Enumerable.Range(1, 101).Select(i => (long)i - 1), 0.9) + 1);
     }
 
+    [Fact]
+    public void Card_usage_sums_cost_and_tokens_of_the_executor_requests()
+    {
+        RequestRow R(decimal? cost, long? input, long? output, long? fresh = null, long? read = null, long? write = null) =>
+            new(Guid.NewGuid(), "79924", "specialist", "done", null, "Ana", T0, T0, T0.AddMinutes(1), cost, input, output, fresh, read, write);
+        var usage = CardUsage.Of([
+            R(1.25m, 100_000, 2_000, 10_000, 85_000, 5_000),
+            R(0.5m, 40_000, 1_000),
+            R(null, null, null) // pedido que não rodou: fica de fora
+        ]);
+        Assert.Equal(1.75m, usage.CostUsd);
+        Assert.Equal(140_000, usage.InputTokens);
+        Assert.Equal(3_000, usage.OutputTokens);
+        Assert.Equal(143_000, usage.TotalTokens);
+        Assert.Equal(85_000, usage.CacheReadTokens);
+        Assert.Equal(2, usage.Runs);
+        Assert.Equal(0, CardUsage.Of([]).TotalTokens);
+    }
+
     [Theory]
     [InlineData("03-correcao", "correcao")]
     [InlineData("correcao-2", "correcao")]

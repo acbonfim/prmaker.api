@@ -18,7 +18,25 @@ public sealed record TaskRow(Guid WorkItemId, long Number, string Kind, string T
     DateTimeOffset? CompletedAt);
 
 public sealed record RequestRow(Guid Id, string CardNumber, string Kind, string Status, Guid? UserId, string UserName,
-    DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, decimal? CostUsd);
+    DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, decimal? CostUsd,
+    long? InputTokens = null, long? OutputTokens = null, long? FreshInputTokens = null, long? CacheReadTokens = null, long? CacheWriteTokens = null);
+
+/// <summary>
+/// Consumo do Claude no card: soma dos pedidos do executor (análise, correção, itens, especialista). Entrada = nova + cache
+/// lido + cache escrito; as partes vêm do executor 1.0.3+ (antes disso só a entrada total).
+/// </summary>
+public sealed record CardUsage(decimal CostUsd, long InputTokens, long OutputTokens, long FreshInputTokens, long CacheReadTokens,
+    long CacheWriteTokens, int Runs)
+{
+    public long TotalTokens => InputTokens + OutputTokens;
+
+    public static CardUsage Of(IEnumerable<RequestRow> requests)
+    {
+        var used = requests.Where(r => r.CostUsd is not null || r.InputTokens is not null || r.OutputTokens is not null).ToList();
+        return new CardUsage(Math.Round(used.Sum(r => r.CostUsd ?? 0), 4), used.Sum(r => r.InputTokens ?? 0), used.Sum(r => r.OutputTokens ?? 0),
+            used.Sum(r => r.FreshInputTokens ?? 0), used.Sum(r => r.CacheReadTokens ?? 0), used.Sum(r => r.CacheWriteTokens ?? 0), used.Count);
+    }
+}
 
 public sealed record EventRow(long Id, DateTimeOffset StartedAt, int? DurationMs, Guid? UserId, string UserName, string Source,
     string Action, string Category, string Outcome, string[] Rules, string? Detail);

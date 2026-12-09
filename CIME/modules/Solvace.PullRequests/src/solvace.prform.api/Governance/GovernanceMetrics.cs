@@ -294,7 +294,7 @@ public sealed class GovernanceMetrics(
             milestones.Select(m => new { key = m.Key, label = m.Label, at = m.At }).ToList<object>(),
             Sum("analysis"), Sum("correction"), GovernanceMetricsMath.Ms(first, closed ?? lastAt) is > 0 and var lead ? lead : null,
             a.WorkItems.Count, a.Tasks.Count(t => t.Status == "completed"), a.Events.Count(e => e.Outcome == "blocked"),
-            latest?.Status ?? a.WorkItems.OrderByDescending(w => w.CreatedAt).FirstOrDefault()?.Status);
+            latest?.Status ?? a.WorkItems.OrderByDescending(w => w.CreatedAt).FirstOrDefault()?.Status, CardUsage.Of(a.Requests));
     }
 
     private async Task<Dictionary<int, CardActivity>> ActivityAsync(IReadOnlyList<int> cards, CancellationToken ct)
@@ -315,7 +315,8 @@ public sealed class GovernanceMetrics(
             .Select(t => new TaskRow(t.WorkItemId, t.Number, t.Kind, t.Title, t.Status, t.StartedAt, t.CompletedAt))
             .Take(MaxRows).ToListAsync(ct);
         var requests = await exec.Requests.AsNoTracking().Where(r => keys.Contains(r.CardNumber))
-            .Select(r => new RequestRow(r.Id, r.CardNumber, r.Kind, r.Status, r.RequestedByUserId, r.RequestedBy, r.CreatedAt, r.StartedAt, r.FinishedAt, r.CostUsd))
+            .Select(r => new RequestRow(r.Id, r.CardNumber, r.Kind, r.Status, r.RequestedByUserId, r.RequestedBy, r.CreatedAt, r.StartedAt, r.FinishedAt, r.CostUsd,
+                r.InputTokens, r.OutputTokens, r.FreshInputTokens, r.CacheReadTokens, r.CacheWriteTokens))
             .Take(MaxRows).ToListAsync(ct);
         var cardInts = cards.ToList();
         var events = await gov.Events.AsNoTracking().Where(e => e.CardNumber != null && cardInts.Contains(e.CardNumber.Value))
@@ -382,6 +383,6 @@ public sealed record UserRow(Guid UserId, string UserName, int Events, int Cards
 
 public sealed record CardRow(int CardNumber, string Title, string? Kind, IReadOnlyList<string> Users, DateTimeOffset? FirstActivityAt,
     DateTimeOffset? LastActivityAt, IReadOnlyList<object> Milestones, long? AnalysisMs, long? CorrectionMs, long? LeadTimeMs, int WorkItems,
-    int TasksDone, int Blocked, string? Status);
+    int TasksDone, int Blocked, string? Status, CardUsage Usage);
 
 public sealed record TaskKindRow(string Kind, string Source, int Count, int Done, int Failed, long? MedianMs, long? P90Ms, int Users);
