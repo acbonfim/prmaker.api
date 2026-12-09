@@ -19,22 +19,42 @@ public sealed record TaskRow(Guid WorkItemId, long Number, string Kind, string T
 
 public sealed record RequestRow(Guid Id, string CardNumber, string Kind, string Status, Guid? UserId, string UserName,
     DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, decimal? CostUsd,
-    long? InputTokens = null, long? OutputTokens = null, long? FreshInputTokens = null, long? CacheReadTokens = null, long? CacheWriteTokens = null);
+    long? InputTokens = null, long? OutputTokens = null, long? FreshInputTokens = null, long? CacheReadTokens = null, long? CacheWriteTokens = null,
+    string? Model = null);
+
+/// <summary>Consumo do card num modelo (a tela calcula o custo de cada parte pelo preço dele).</summary>
+public sealed record CardModelUsage(string Model, long FreshInputTokens, long CacheReadTokens, long CacheWriteTokens, long OutputTokens, int Runs);
+
+/// <summary>0055: de onde as sessões dos planos do card leram (engenharia reversa, base antiga/KC, código, buscas).</summary>
+public sealed record CardReadUsage(string Key, int Calls, long Tokens);
 
 /// <summary>
 /// Consumo do Claude no card: soma dos pedidos do executor (análise, correção, itens, especialista). Entrada = nova + cache
-/// lido + cache escrito; as partes vêm do executor 1.0.3+ (antes disso só a entrada total).
+/// lido + cache escrito; as partes vêm do executor 1.0.3+ (antes disso só a entrada total, contada como nova). O custo é o
+/// informado pelo Claude Code (já com o desconto do cache). <see cref="Models"/>: as mesmas partes por modelo — pedido sem
+/// modelo entra no modelo mais usado. <see cref="Reads"/>: leituras por origem das sessões dos planos do card.
 /// </summary>
 public sealed record CardUsage(decimal CostUsd, long InputTokens, long OutputTokens, long FreshInputTokens, long CacheReadTokens,
-    long CacheWriteTokens, int Runs)
+    long CacheWriteTokens, int Runs, IReadOnlyList<CardModelUsage> Models, IReadOnlyList<CardReadUsage> Reads)
 {
     public long TotalTokens => InputTokens + OutputTokens;
 
-    public static CardUsage Of(IEnumerable<RequestRow> requests)
+    public static CardUsage Of(IEnumerable<RequestRow> requests, IEnumerable<CardReadUsage>? reads = null)
     {
         var used = requests.Where(r => r.CostUsd is not null || r.InputTokens is not null || r.OutputTokens is not null).ToList();
+        long Fresh(RequestRow r) => r.FreshInputTokens ?? Math.Max(0, (r.InputTokens ?? 0) - (r.CacheReadTokens ?? 0) - (r.CacheWriteTokens ?? 0));
+        var groups = used.GroupBy(r => r.Model?.Trim().ToLowerInvariant() ?? string.Empty).ToList();
+        var main = groups.Where(g => g.Key.Length > 0).OrderByDescending(g => g.Sum(r => (r.InputTokens ?? 0) + (r.OutputTokens ?? 0)))
+            .Select(g => g.Key).FirstOrDefault();
+        var models = main is null ? [] : used.GroupBy(r => r.Model?.Trim().ToLowerInvariant() is { Length: > 0 } m ? m : main)
+            .Select(g => new CardModelUsage(g.Select(r => r.Model?.Trim()).FirstOrDefault(m => !string.IsNullOrEmpty(m)) ?? g.Key,
+                g.Sum(Fresh), g.Sum(r => r.CacheReadTokens ?? 0), g.Sum(r => r.CacheWriteTokens ?? 0), g.Sum(r => r.OutputTokens ?? 0), g.Count()))
+            .OrderByDescending(m => m.FreshInputTokens + m.CacheReadTokens + m.CacheWriteTokens + m.OutputTokens)
+            .ToList();
+        var readList = (reads ?? []).GroupBy(x => x.Key).Select(g => new CardReadUsage(g.Key, g.Sum(x => x.Calls), g.Sum(x => x.Tokens)))
+            .Where(x => x.Calls > 0 || x.Tokens > 0).ToList();
         return new CardUsage(Math.Round(used.Sum(r => r.CostUsd ?? 0), 4), used.Sum(r => r.InputTokens ?? 0), used.Sum(r => r.OutputTokens ?? 0),
-            used.Sum(r => r.FreshInputTokens ?? 0), used.Sum(r => r.CacheReadTokens ?? 0), used.Sum(r => r.CacheWriteTokens ?? 0), used.Count);
+            used.Sum(Fresh), used.Sum(r => r.CacheReadTokens ?? 0), used.Sum(r => r.CacheWriteTokens ?? 0), used.Count, models, readList);
     }
 }
 
@@ -54,7 +74,8 @@ public sealed record CardActivity(
     IReadOnlyList<WorkItemRow> WorkItems,
     IReadOnlyList<TaskRow> Tasks,
     IReadOnlyList<RequestRow> Requests,
-    IReadOnlyList<EventRow> Events);
+    IReadOnlyList<EventRow> Events,
+    IReadOnlyList<CardReadUsage>? Reads = null);
 
 /// <summary>0098: contas puras das métricas (mediana, p90, marcos, linha do tempo) — testáveis sem banco.</summary>
 public static partial class GovernanceMetricsMath

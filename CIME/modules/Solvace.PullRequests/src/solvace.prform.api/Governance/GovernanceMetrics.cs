@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using solvace.executionplans.domain.Entities;
 using solvace.executionplans.infra.Contexts;
 using solvace.governance.application.Contracts;
 using solvace.governance.infra.Contexts;
@@ -294,7 +295,7 @@ public sealed class GovernanceMetrics(
             milestones.Select(m => new { key = m.Key, label = m.Label, at = m.At }).ToList<object>(),
             Sum("analysis"), Sum("correction"), GovernanceMetricsMath.Ms(first, closed ?? lastAt) is > 0 and var lead ? lead : null,
             a.WorkItems.Count, a.Tasks.Count(t => t.Status == "completed"), a.Events.Count(e => e.Outcome == "blocked"),
-            latest?.Status ?? a.WorkItems.OrderByDescending(w => w.CreatedAt).FirstOrDefault()?.Status, CardUsage.Of(a.Requests));
+            latest?.Status ?? a.WorkItems.OrderByDescending(w => w.CreatedAt).FirstOrDefault()?.Status, CardUsage.Of(a.Requests, a.Reads));
     }
 
     private async Task<Dictionary<int, CardActivity>> ActivityAsync(IReadOnlyList<int> cards, CancellationToken ct)
@@ -316,8 +317,13 @@ public sealed class GovernanceMetrics(
             .Take(MaxRows).ToListAsync(ct);
         var requests = await exec.Requests.AsNoTracking().Where(r => keys.Contains(r.CardNumber))
             .Select(r => new RequestRow(r.Id, r.CardNumber, r.Kind, r.Status, r.RequestedByUserId, r.RequestedBy, r.CreatedAt, r.StartedAt, r.FinishedAt, r.CostUsd,
-                r.InputTokens, r.OutputTokens, r.FreshInputTokens, r.CacheReadTokens, r.CacheWriteTokens))
+                r.InputTokens, r.OutputTokens, r.FreshInputTokens, r.CacheReadTokens, r.CacheWriteTokens, r.Model))
             .Take(MaxRows).ToListAsync(ct);
+        // 0055: leituras por origem — só as sessões dos planos medem (o leitor do transcript roda no fim de cada pedido do plano).
+        var sessions = await exec.Plans.AsNoTracking().Where(x => keys.Contains(x.CardNumber))
+            .Select(x => new { x.CardNumber, x.Sessions }).ToListAsync(ct);
+        var reads = sessions.GroupBy(x => x.CardNumber).ToDictionary(g => g.Key, g => ExecutionReadSource.Sum(g.SelectMany(x => x.Sessions).SelectMany(s => s.NetSources()))
+            .Select(r => new CardReadUsage(r.Key, r.Calls, r.Tokens)).ToList());
         var cardInts = cards.ToList();
         var events = await gov.Events.AsNoTracking().Where(e => e.CardNumber != null && cardInts.Contains(e.CardNumber.Value))
             .OrderByDescending(e => e.StartedAt).Take(500 * Math.Max(1, cards.Count))
@@ -334,7 +340,8 @@ public sealed class GovernanceMetrics(
                 items.Where(w => w.CardNumber == key).ToList(),
                 tasks.Where(t => itemCard.GetValueOrDefault(t.WorkItemId) == key).ToList(),
                 requests.Where(r => r.CardNumber == key).ToList(),
-                events.Where(e => e.CardNumber == c).Select(e => e.Row).Take(500).ToList());
+                events.Where(e => e.CardNumber == c).Select(e => e.Row).Take(500).ToList(),
+                reads.GetValueOrDefault(key));
         });
     }
 

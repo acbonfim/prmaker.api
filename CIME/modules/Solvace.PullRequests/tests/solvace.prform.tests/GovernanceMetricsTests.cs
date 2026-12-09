@@ -41,6 +41,24 @@ public class GovernanceMetricsTests
         Assert.Equal(0, CardUsage.Of([]).TotalTokens);
     }
 
+    [Fact]
+    public void Card_usage_splits_by_model_and_keeps_the_read_sources()
+    {
+        RequestRow R(string? model, long fresh, long read, long output, long? freshPart = 0) =>
+            new(Guid.NewGuid(), "79924", "plan", "done", null, "Ana", T0, T0, T0, 1m, fresh + read, output, freshPart is null ? null : fresh, read, 0, model);
+        var usage = CardUsage.Of([
+            R("claude-opus-5-5", 1_000, 900_000, 5_000),
+            R("claude-sonnet-5-5", 500, 100_000, 1_000),
+            R(null, 200, 50_000, 100, freshPart: null) // executor antigo, sem modelo nem partes: vai para o modelo mais usado
+        ], [new CardReadUsage("re", 3, 12_000), new CardReadUsage("code-explore", 1, 4_000), new CardReadUsage("re", 1, 1_000)]);
+        Assert.Equal(["claude-opus-5-5", "claude-sonnet-5-5"], usage.Models.Select(m => m.Model));
+        Assert.Equal(1_200, usage.Models[0].FreshInputTokens);
+        Assert.Equal(950_000, usage.Models[0].CacheReadTokens);
+        Assert.Equal(2, usage.Models[0].Runs);
+        Assert.Equal(new CardReadUsage("re", 4, 13_000), usage.Reads[0]);
+        Assert.Empty(CardUsage.Of([R(null, 10, 0, 1)]).Models);
+    }
+
     [Theory]
     [InlineData("03-correcao", "correcao")]
     [InlineData("correcao-2", "correcao")]
