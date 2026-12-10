@@ -11,12 +11,14 @@ namespace Cime.ExecutionAgent;
 public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResponse claim)
 {
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(30);
-    /// <summary>0050: atividade nova vai na hora, mas no máximo um envio a cada 5 s.</summary>
-    private static readonly TimeSpan ActivityMinInterval = TimeSpan.FromSeconds(5);
+    /// <summary>0050: atividade nova vai na hora, mas no máximo um envio a cada 3 s.</summary>
+    private static readonly TimeSpan ActivityMinInterval = TimeSpan.FromSeconds(3);
     private const int StderrLines = 60;
 
     private readonly Queue<string> _stderr = new();
     private readonly ActivityTracker _activity = new();
+    /// <summary>Rótulo de cada tool_use pelo id (para "Falhou: …" quando o resultado volta com erro).</summary>
+    private readonly Dictionary<string, ActivityItem> _toolUses = new();
     private IReadOnlyList<RepoMapEntry> _repos = [];
     private string _workspace = string.Empty;
     private readonly CancellationTokenSource _kill = new();
@@ -515,11 +517,15 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
                     var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
                     if (type == "result")
                         _result = root.Clone();
-                    else if (type == "assistant" && line.Contains("\"tool_use\"", StringComparison.Ordinal))
-                        TrackTools(root);
-                    else if (type == "assistant" && line.Contains("limit", StringComparison.OrdinalIgnoreCase)
-                             && AccountLimit.RetryAt(line, DateTimeOffset.UtcNow) is not null)
-                        _limitText = ExtractText(root) ?? line;
+                    else if (type == "assistant")
+                    {
+                        TrackAssistant(root);
+                        if (!line.Contains("\"tool_use\"", StringComparison.Ordinal) && line.Contains("limit", StringComparison.OrdinalIgnoreCase)
+                            && AccountLimit.RetryAt(line, DateTimeOffset.UtcNow) is not null)
+                            _limitText = ExtractText(root) ?? line;
+                    }
+                    else if (type == "user" && line.Contains("\"is_error\":true", StringComparison.Ordinal))
+                        TrackErrors(root);
                     else if (type == "system")
                     {
                         if (root.TryGetProperty("session_id", out var sid)) _sessionFromStream = sid.GetString();
@@ -538,22 +544,51 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         }
     }
 
-    /// <summary>0050: cada ferramenta usada vira um rótulo para a tela (nunca o comando).</summary>
-    private void TrackTools(JsonElement root)
+    /// <summary>
+    /// 0050: cada ferramenta usada vira um rótulo para a tela (nunca o comando); sessão ao vivo: o que o Claude escreve
+    /// entre as ferramentas também entra no feed, como no Claude Code.
+    /// </summary>
+    private void TrackAssistant(JsonElement root)
     {
         if (!root.TryGetProperty("message", out var m) || !m.TryGetProperty("content", out var c) || c.ValueKind != JsonValueKind.Array)
             return;
         foreach (var part in c.EnumerateArray())
         {
-            if (!part.TryGetProperty("type", out var t) || t.GetString() != "tool_use") continue;
             try
             {
-                if (ActivityLabel.From(part, _repos, _workspace) is { } item) _activity.Add(item);
+                switch (part.TryGetProperty("type", out var t) ? t.GetString() : null)
+                {
+                    case "text" when ActivityLabel.Said(part.TryGetProperty("text", out var text) ? text.GetString() : null) is { } said:
+                        _activity.Add(said);
+                        break;
+                    case "tool_use" when ActivityLabel.From(part, _repos, _workspace) is { } item:
+                        _activity.Add(item);
+                        if (part.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } key)
+                        {
+                            if (_toolUses.Count > 500) _toolUses.Clear();
+                            _toolUses[key] = item;
+                        }
+                        break;
+                }
             }
             catch
             {
                 // rótulo é cortesia: nunca atrapalha a execução
             }
+        }
+    }
+
+    /// <summary>Resultado de ferramenta com erro: "Falhou: &lt;rótulo&gt;" no feed (a mensagem do erro não vai).</summary>
+    private void TrackErrors(JsonElement root)
+    {
+        if (!root.TryGetProperty("message", out var m) || !m.TryGetProperty("content", out var c) || c.ValueKind != JsonValueKind.Array)
+            return;
+        foreach (var part in c.EnumerateArray())
+        {
+            if (part.TryGetProperty("type", out var t) && t.GetString() == "tool_result"
+                && part.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True
+                && part.TryGetProperty("tool_use_id", out var id) && id.GetString() is { } key && _toolUses.TryGetValue(key, out var item))
+                _activity.Add(ActivityLabel.Failed(item));
         }
     }
 

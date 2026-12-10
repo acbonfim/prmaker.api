@@ -87,6 +87,7 @@ public class ExecutionActivityRequest
 {
     public string? Label { get; set; }
     public string? Tool { get; set; }
+    public string? Detail { get; set; }
     public DateTimeOffset? At { get; set; }
 }
 

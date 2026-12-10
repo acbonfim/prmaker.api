@@ -1359,7 +1359,7 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         a is null || string.IsNullOrWhiteSpace(a.Label)
             ? null
             // relógio da máquina adiantado não põe a atividade no futuro
-            : new ExecutionActivity { Label = a.Label, Tool = a.Tool, At = a.At is { } at && at <= now ? at : now };
+            : new ExecutionActivity { Label = a.Label, Tool = a.Tool, Detail = a.Detail, At = a.At is { } at && at <= now ? at : now };
 
     private async Task NotifyWorkersAsync(Guid owner, CancellationToken cancellationToken)
     {

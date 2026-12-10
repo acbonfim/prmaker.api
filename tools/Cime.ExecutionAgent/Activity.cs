@@ -7,10 +7,20 @@ namespace Cime.ExecutionAgent;
 /// 0050: o que o Claude está fazendo agora, para a tela do card. Cada <c>tool_use</c> do stream vira um rótulo curto
 /// em pt-BR ("Consultando o banco", "Lendo Foo.cs") — nunca o comando cru: comandos de banco levam host e credencial,
 /// e a tela é de quem acompanha o card. A API ainda descarta o que parecer segredo.
+/// Sessão ao vivo: além do rótulo, o complemento (<see cref="ActivityItem.Detail"/>) — a descrição que o próprio Claude
+/// deu ao comando, o trecho lido, o filtro da busca —, o que ele escreve entre uma ferramenta e outra (<see cref="Said"/>),
+/// a lista de tarefas dele (<see cref="Todos"/>) e a ferramenta que falhou (<see cref="Failed"/>), como no Claude Code.
 /// </summary>
 public static partial class ActivityLabel
 {
     private const int MaxTerm = 40;
+    private const int MaxLabel = 120;
+    private const int MaxDetail = 400;
+
+    /// <summary>Ferramentas "virtuais" do feed (o ícone da tela sai daqui).</summary>
+    public const string SayTool = "Say";
+    public const string TodoTool = "TodoWrite";
+    public const string ErrorTool = "Error";
 
     /// <summary>Rótulo de um bloco <c>tool_use</c>; null = não vale mostrar (ex.: lista de tarefas interna).</summary>
     public static ActivityItem? From(JsonElement toolUse, IReadOnlyList<RepoMapEntry> repos, string workspace)
@@ -28,13 +38,109 @@ public static partial class ActivityLabel
             "WebFetch" or "WebSearch" => "Pesquisando na web",
             "Task" or "Agent" => Str(input, "description") is { Length: > 0 } d ? $"Subagente: {Cut(d, 60)}" : "Rodando um subagente",
             "Skill" => Str(input, "skill") is { Length: > 0 } s ? $"Carregando a skill {Cut(s, 40)}" : "Carregando uma skill",
-            "TodoWrite" or "ToolSearch" or "ExitPlanMode" => null,
+            "TodoWrite" => null, // vira atividade própria em Todos
+            "ToolSearch" or "ExitPlanMode" => null,
             _ when name.StartsWith("mcp__prmake__", StringComparison.Ordinal) => Prmake(name["mcp__prmake__".Length..].Replace("prmake_", ""), input),
             _ when name.StartsWith("mcp__", StringComparison.Ordinal) => $"Usando {Cut(name.Split("__")[1].Replace('_', ' '), 40)}",
             _ => $"Usando {Cut(name, 40)}"
         };
-        return label is null ? null : new ActivityItem { Label = label, Tool = name, At = DateTimeOffset.UtcNow };
+        if (name == "TodoWrite") return Todos(input);
+        return label is null ? null : new ActivityItem { Label = label, Tool = name, Detail = DetailOf(name, input, repos, workspace), At = DateTimeOffset.UtcNow };
     }
+
+    /// <summary>
+    /// O que o Claude escreveu entre as ferramentas ("Vou confirmar no código onde o filtro entra"): a primeira frase é o
+    /// rótulo e o resto vai no complemento. Texto com cara de credencial não aparece.
+    /// </summary>
+    public static ActivityItem? Said(string? text)
+    {
+        var t = Squash(text);
+        if (t is null || t.Length < 3 || LooksSecretText(t)) return null;
+        var cut = FirstSentenceEnd(t);
+        var (label, rest) = cut <= MaxLabel
+            ? (t[..cut].Trim(), t[cut..].Trim())
+            : (Cut(t, MaxLabel), "…" + t[(MaxLabel - 1)..]); // frase longa: o rótulo corta e o complemento continua dali
+        return new ActivityItem { Label = label, Tool = SayTool, Detail = rest.Length == 0 ? null : Cut(rest, MaxDetail), At = DateTimeOffset.UtcNow };
+    }
+
+    /// <summary>Lista de tarefas do Claude (TodoWrite): a que está em andamento e a contagem, com as próximas no complemento.</summary>
+    internal static ActivityItem? Todos(JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("todos", out var list) || list.ValueKind != JsonValueKind.Array)
+            return null;
+        var todos = list.EnumerateArray()
+            .Select(x => (Status: Str(x, "status") ?? "pending", Content: Squash(Str(x, "content")), Active: Squash(Str(x, "activeForm"))))
+            .Where(x => x.Content is not null)
+            .ToList();
+        if (todos.Count == 0) return null;
+        var done = todos.Count(x => x.Status == "completed");
+        var now = todos.FirstOrDefault(x => x.Status == "in_progress");
+        var head = now.Content is not null ? now.Active ?? now.Content : done == todos.Count ? "Tarefas concluídas" : "Lista de tarefas atualizada";
+        var next = todos.Where(x => x.Status == "pending").Select(x => x.Content!).Take(3).ToList();
+        var detail = next.Count == 0 ? null : "Próximas: " + string.Join(" · ", next);
+        return new ActivityItem { Label = Cut($"{head} ({done}/{todos.Count})", MaxLabel), Tool = TodoTool, Detail = detail is null ? null : Cut(detail, MaxDetail), At = DateTimeOffset.UtcNow };
+    }
+
+    /// <summary>A ferramenta voltou com erro: "Falhou: Lendo Foo.cs" (sem a mensagem, que pode trazer host e credencial).</summary>
+    public static ActivityItem Failed(ActivityItem of) =>
+        new() { Label = Cut($"Falhou: {of.Label}", MaxLabel), Tool = ErrorTool, At = DateTimeOffset.UtcNow };
+
+    /// <summary>Complemento do rótulo de uma ferramenta (null = nada a acrescentar).</summary>
+    private static string? DetailOf(string name, JsonElement input, IReadOnlyList<RepoMapEntry> repos, string workspace)
+    {
+        string? detail = name switch
+        {
+            // A descrição que o Claude dá ao comando ("Confere se o filtro chega no repositório") — nunca o comando.
+            "Bash" or "PowerShell" => Squash(Str(input, "description")),
+            "Read" => Lines(input),
+            "Grep" => Join(Str(input, "glob") is { Length: > 0 } g ? $"arquivos {g}" : null,
+                Str(input, "type") is { Length: > 0 } ty ? $"tipo {ty}" : null),
+            "Glob" => Unquote(Str(input, "pattern")) is { } gp ? $"padrão {gp}" : null,
+            "WebSearch" => Unquote(Str(input, "query")),
+            "WebFetch" => Uri.TryCreate(Str(input, "url"), UriKind.Absolute, out var u) ? u.Host : null,
+            "Task" or "Agent" => Str(input, "subagent_type") is { Length: > 0 } st ? $"agente {st}" : null,
+            _ => null
+        };
+        return detail is null || LooksSecretText(detail) ? null : Cut(detail, MaxDetail);
+    }
+
+    private static string? Lines(JsonElement input)
+    {
+        var offset = Int(input, "offset");
+        var limit = Int(input, "limit");
+        if (offset is null && limit is null) return null;
+        var from = Math.Max(1, offset ?? 1);
+        return limit is { } l ? $"linhas {from}–{from + l - 1}" : $"a partir da linha {from}";
+    }
+
+    private static string? Join(params string?[] parts)
+    {
+        var p = parts.Where(x => !string.IsNullOrEmpty(x)).ToList();
+        return p.Count == 0 ? null : string.Join(", ", p);
+    }
+
+    /// <summary>Fim da primeira frase (ponto/interrogação/exclamação/dois-pontos seguido de espaço, ou quebra de linha).</summary>
+    private static int FirstSentenceEnd(string text)
+    {
+        for (var i = 0; i < text.Length - 1; i++)
+            if (text[i] is '.' or '?' or '!' or ':' && text[i + 1] == ' ' && i >= 12)
+                return i + 1;
+        return text.Length;
+    }
+
+    /// <summary>Espaços e quebras viram um espaço; markdown leve (negrito, crase, títulos) sai.</summary>
+    private static string? Squash(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var t = MarkdownNoise().Replace(text, string.Empty);
+        t = Spaces().Replace(t, " ").Trim();
+        return t.Length == 0 ? null : t;
+    }
+
+    private static bool LooksSecretText(string text) => SecretText().IsMatch(text);
+
+    private static int? Int(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
 
     // ── Bash ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -244,12 +350,31 @@ public static partial class ActivityLabel
 
     [GeneratedRegex(@"(?i)pass(word)?|pwd|secret|token|api[-_]?key|bearer")]
     private static partial Regex SensitiveTerm();
+
+    // mesma régua da API (ExecutionActivity.LooksSecret): senha/token com valor, connection string, -p<senha>, chaves.
+    [GeneratedRegex(@"(?ix)
+        (pass(word)?|pwd|secret|token|api[-_]?key|bearer|authorization)\s*[=:]
+      | \b(server|host|data\s+source|user\s+id|uid)\s*=\s*[^;\s]+\s*;
+      | (^|\s)-p\S+
+      | \bPGPASSWORD\b | \bMYSQL_PWD\b
+      | \b(sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}
+      | \beyJ[A-Za-z0-9_-]{10,}\.
+    ")]
+    private static partial Regex SecretText();
+
+    [GeneratedRegex(@"\*\*|`+|^\#{1,6}\s+", RegexOptions.Multiline)]
+    private static partial Regex MarkdownNoise();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 }
 
 public sealed class ActivityItem
 {
     public string Label { get; set; } = string.Empty;
     public string? Tool { get; set; }
+    /// <summary>Complemento do rótulo (descrição do comando, trecho lido, resto do texto do Claude).</summary>
+    public string? Detail { get; set; }
     public DateTimeOffset At { get; set; }
 }
 
@@ -259,7 +384,7 @@ public sealed class ActivityItem
 /// </summary>
 public sealed class ActivityTracker
 {
-    public const int MaxRecent = 10;
+    public const int MaxRecent = 40;
     private readonly object _lock = new();
     private readonly LinkedList<ActivityItem> _recent = new();
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -274,7 +399,7 @@ public sealed class ActivityTracker
     {
         lock (_lock)
         {
-            if (_recent.First?.Value is { } last && last.Label == item.Label)
+            if (_recent.First?.Value is { } last && last.Label == item.Label && last.Detail == item.Detail)
                 _recent.RemoveFirst(); // mesma atividade repetida: só atualiza a hora
             _recent.AddFirst(item);
             while (_recent.Count > MaxRecent) _recent.RemoveLast();
