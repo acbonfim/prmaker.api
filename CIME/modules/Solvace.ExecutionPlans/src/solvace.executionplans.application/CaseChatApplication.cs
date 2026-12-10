@@ -121,6 +121,8 @@ public class CaseChatApplication(
             if (request.Voice) m.SetVoice(request.Transcript);
             m.SetFlags(request.PeopleOnly, request.Deep);
             m.SetReplyTo(request.ReplyTo);
+            // 0129: pedido feito por um botão — o cartão aparece na mensagem; o pedido completo vai para a IA.
+            m.SetIntent(request.Intent is { } i ? CaseIntent.Create(i.Key, i.Icon, i.Title, i.Subtitle, i.Prompt) : null);
             return m;
         }, uploads, actor.Name, fromSpecialist: false, cancellationToken);
 
@@ -134,6 +136,7 @@ public class CaseChatApplication(
         var makoChat = MakoKey.Is(card);
         var people = PrmakeKey.Is(ChatKey.CaseOf(card)) || makoChat ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
         var spoken = request.Voice ? request.Transcript ?? request.Text : request.Text;
+        if (message.Intent is { } asked) spoken = asked.ContextText(spoken);
         // 79047: pedido de diagnóstico sobe sozinho para "investigar a fundo" (a pessoa não precisa marcar) — com o modelo
         // rápido; o de investigação só quando a pessoa marca (card 80284). 0123: no Mako o roteador escolhe o nível
         // (modelo/effort) pelo pedido e só "a fundo" explícito vira deep.
@@ -948,6 +951,8 @@ public class CaseChatApplication(
         var content = m.Kind == CaseMessageKind.Voice
             ? $"[mensagem de voz] {m.Transcript ?? "(sem transcrição — peça um resumo em texto)"}"
             : m.Text;
+        // 0129: pedido feito por um botão — a IA lê o pedido completo (o cartão da tela só mostra o título).
+        if (m.Intent is { } intent) content = intent.ContextText(content);
         var flags = (m.PeopleOnly ? " [só entre pessoas]" : string.Empty) + (m.Deep ? " [investigar a fundo]" : string.Empty);
         // 0085 r5 (1.7): áudio de quem fala fica fora (a mensagem de voz já traz a transcrição).
         var att = string.Join(", ", CaseFile.Listed(files).Select(f => $"arquivo #{f.Number} {f.Name} ({f.Kind})"));

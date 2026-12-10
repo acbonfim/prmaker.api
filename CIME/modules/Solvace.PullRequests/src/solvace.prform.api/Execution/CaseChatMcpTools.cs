@@ -61,7 +61,9 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
             m.Number,
             who = m.AuthorKind == CaseAuthorKind.Person ? m.AuthorName : m.AuthorKind == CaseAuthorKind.Specialist ? "Especialista" : "PRMake",
             m.Kind,
-            text = m.Kind == CaseMessageKind.Voice ? $"[voz] {m.Transcript ?? "(sem transcricao — peca um resumo em texto)"}" : m.Text,
+            // 0129: pedido feito por um botão — o pedido completo (o cartão da tela só mostra o título) e o que a pessoa disse.
+            text = m.Kind == CaseMessageKind.Voice ? $"[voz] {m.Transcript ?? "(sem transcricao — peca um resumo em texto)"}"
+                : m.Intent is { } intent ? intent.ContextText(m.Text) : m.Text,
             peopleOnly = m.PeopleOnly ? true : (bool?)null,
             deep = m.Deep ? true : (bool?)null,
             replyTo = m.ReplyToNumber,

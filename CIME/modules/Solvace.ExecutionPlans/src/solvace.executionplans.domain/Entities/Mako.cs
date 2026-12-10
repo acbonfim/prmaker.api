@@ -102,6 +102,8 @@ public static class MakoValues
         public const string Person = "person";
         public const string Mako = "mako";
         public const string Daily = "daily";
+        /// <summary>0129: veio da outra IA da pessoa (Importar memória).</summary>
+        public const string Import = "import";
     }
 
     public static class PermissionState

@@ -610,6 +610,10 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<long?>("InputTokens")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("IntentJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("Intent");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(20)

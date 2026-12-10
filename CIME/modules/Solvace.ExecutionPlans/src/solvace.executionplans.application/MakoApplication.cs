@@ -537,6 +537,84 @@ public class MakoApplication(
     public async Task<List<MakoMemoryResponse>> MemoriesAsync(MakoActor actor, CancellationToken ct) =>
         (await repo.GetMemoriesAsync(actor.UserId, ct)).Select(MakoMemoryResponse.From).ToList();
 
+    // ── Importar memória (0129) ──────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Botão "Importar memória": põe na conversa o pedido da pessoa (cartão + "Vamos lá!") e a resposta do Mako com o comando
+    /// para colar na outra IA — sem IA, na hora. Devolve o número da resposta (a tela rola até ela).
+    /// </summary>
+    public async Task<int> StartMemoryImportAsync(MakoActor actor, CancellationToken ct)
+    {
+        await EnsureAsync(actor, ct);
+        var key = actor.Key;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                cases.ClearTracking();
+                var now = DateTimeOffset.UtcNow;
+                var n = await cases.GetMaxMessageNumberAsync(key, ct);
+                var asked = new CaseMessage(key, n + 1, CaseAuthorKind.Person, actor.UserId, actor.Name, CaseMessageKind.Text, MakoMemoryImport.Said, false, now);
+                asked.SetIntent(MakoMemoryImport.Intent());
+                var reply = new CaseMessage(key, n + 2, CaseAuthorKind.Specialist, null, MakoValues.Name, CaseMessageKind.Text, MakoMemoryImport.Reply(), false,
+                    now.AddMilliseconds(1));
+                cases.AddMessage(asked);
+                cases.AddMessage(reply);
+                if (await cases.GetChatAsync(key, ct) is null) cases.AddChat(new CaseChat(key, now));
+                await cases.SaveChangesAsync(ct);
+                await NotifyCaseAsync(key, ct);
+                return n + 2;
+            }
+            catch (Exception e) when (e is not OperationCanceledException && e is not DomainException && attempt < 2)
+            {
+                // Outra mensagem pegou o mesmo número ao mesmo tempo — tenta com o próximo.
+            }
+        }
+    }
+
+    /// <summary>
+    /// A importação grava tudo de uma vez (o que a pessoa deixou na lista): sem repetidos, origem "import", no máximo
+    /// <see cref="MakoMemoryImport.MaxItems"/>. Abre espaço tirando as mais antigas não fixadas que o Mako gravou sozinho.
+    /// </summary>
+    public async Task<MakoMemoryImportResult> ImportMemoriesAsync(Guid userId, IEnumerable<(string? Text, string? Kind, bool Pinned)> items, CancellationToken ct)
+    {
+        var all = await repo.GetMemoriesAsync(userId, ct);
+        var list = MakoMemoryImport.Clean(items, all.Select(m => m.Text));
+        var asked = items.Count();
+        if (list.Count == 0) return new MakoMemoryImportResult(0, asked, all.Count);
+        var room = MakoMemory.MaxPerUser - all.Count;
+        if (room < list.Count)
+        {
+            var drop = all.Where(m => !m.Pinned && m.Source is MakoValues.MemorySource.Mako or MakoValues.MemorySource.Daily)
+                .OrderBy(m => m.UpdatedAt).Take(list.Count - room).ToList();
+            foreach (var d in drop) repo.RemoveMemory(d);
+            room += drop.Count;
+            if (room <= 0) throw new DomainException($"A memória do Mako está cheia ({MakoMemory.MaxPerUser}) — apague algumas em Mako → Memória.");
+            list = list.Take(room).ToList();
+        }
+        var now = DateTimeOffset.UtcNow;
+        // Fixadas: no máximo 6 da importação (o pacote de contexto leva até 12 fixadas).
+        var pins = 0;
+        foreach (var (text, kind, pinned) in list)
+        {
+            var pin = pinned && pins < 6;
+            if (pin) pins++;
+            repo.AddMemory(new MakoMemory(userId, text, kind, pin, MakoValues.MemorySource.Import, now));
+        }
+        await repo.SaveChangesAsync(ct);
+        return new MakoMemoryImportResult(list.Count, asked - list.Count, all.Count + list.Count);
+    }
+
+    /// <summary>A importação esperando a resposta da outra IA (o pedido dos últimos 2 dias, sem memória importada depois dele).</summary>
+    private async Task<DateTimeOffset?> OpenImportAsync(string key, IReadOnlyList<MakoMemory> memories, CancellationToken ct)
+    {
+        var since = DateTimeOffset.UtcNow - MakoMemoryImport.OpenFor;
+        var recent = await cases.GetMessagesAsync(key, null, 12, ct);
+        var asked = recent.Where(m => m.FromPerson && m.CreatedAt >= since && m.Intent?.Key == MakoMemoryImport.IntentKey).MaxBy(m => m.CreatedAt);
+        if (asked is null) return null;
+        return memories.Any(m => m.Source == MakoValues.MemorySource.Import && m.CreatedAt >= asked.CreatedAt) ? null : asked.CreatedAt;
+    }
+
     public async Task<MakoMemoryResponse> SaveMemoryAsync(Guid userId, Guid? id, string? text, string? kind, bool? pinned, string source, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -905,6 +983,15 @@ public class MakoApplication(
         var memories = await repo.GetMemoriesAsync(userId, ct);
         var messages = await cases.GetMessagesAsync(key, null, ContextMessages + 6, ct);
         var lastAsk = string.Join(" ", messages.Where(m => m.FromPerson).TakeLast(2).Select(m => m.Kind == CaseMessageKind.Voice ? m.Transcript : m.Text));
+        // 0129: importação de memória esperando a resposta da outra IA (ou a escolha do que guardar).
+        if (await OpenImportAsync(MakoKey.Of(userId), memories, ct) is not null)
+        {
+            sb.AppendLine().AppendLine("## Importação de memória em andamento");
+            sb.AppendLine("A pessoa pediu \"Importar memória\" e recebeu o comando para a outra IA. Se a mensagem dela é a resposta colada " +
+                          "(títulos \"## \") ou a escolha do que guardar: siga references/importar-memoria.md da skill — resuma e pergunte antes; " +
+                          "grave tudo de uma vez com prmake_mako_memory action=import.");
+        }
+
         var chosen = PickMemories(memories, lastAsk);
         sb.AppendLine().AppendLine("## O que você sabe da pessoa (memória)");
         if (chosen.Count == 0) sb.AppendLine("Nada ainda — aprenda e grave com prmake_mako_memory (uma frase cada).");
@@ -1230,3 +1317,6 @@ public interface IMakoRadar
 public sealed record MakoMachineConfig(bool Calendar, int IntervalSeconds);
 
 public sealed record MakoAgendaSyncResult(int Changes, int Reminders, bool Error);
+
+/// <summary>0129: resultado da importação (gravadas, ignoradas por repetidas/vazias, total na memória).</summary>
+public sealed record MakoMemoryImportResult(int Saved, int Skipped, int Total);

@@ -484,6 +484,8 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.Model).HasMaxLength(ExecutionModelUsage.MaxModelLength);
             // 0107: escolha clicável do especialista.
             entity.Property(e => e.ChoiceJson).HasColumnName("Choice").HasColumnType("jsonb");
+            entity.Property(e => e.IntentJson).HasColumnName("Intent").HasColumnType("jsonb");
+            entity.Ignore(e => e.Intent);
             entity.Ignore(e => e.Choice);
             entity.Ignore(e => e.IsDeleted);
             entity.Ignore(e => e.FromSpecialist);
