@@ -351,6 +351,16 @@ public class MakoApplication(
     public async Task<List<MakoTaskRunResponse>> RunsAsync(MakoActor actor, Guid? taskId, int take, CancellationToken ct) =>
         (await repo.GetRunsAsync(actor.UserId, taskId, Math.Clamp(take, 1, 200), ct)).Select(MakoTaskRunResponse.From).ToList();
 
+    /// <summary>0124: opções da tarefa (ex.: de quem receber os PRs para revisar).</summary>
+    public async Task<MakoTaskResponse> SetTaskOptionsAsync(MakoActor actor, Guid id, MakoTaskOptions options, CancellationToken ct)
+    {
+        var task = await repo.GetTaskAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Tarefa não encontrada.");
+        task.SetOptions(options, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "tasks", ct);
+        return MakoTaskResponse.From(task);
+    }
+
     // ── Sugestões (tarefas prontas) ──────────────────────────────────────────────────────────────
 
     public async Task<MakoSuggestionsResponse> SuggestionsAsync(MakoActor actor, CancellationToken ct)
@@ -422,10 +432,36 @@ public class MakoApplication(
             row = new MakoConnector(actor.UserId, def.Key, DateTimeOffset.UtcNow);
             repo.AddConnector(row);
         }
+        var turnedOn = enabled && !row.Enabled;
         row.SetEnabled(enabled, DateTimeOffset.UtcNow);
         await repo.SaveChangesAsync(ct);
         await NotifyAsync(actor.UserId, "connectors", ct);
+        if (turnedOn) await ConnectorTurnedOnAsync(actor, def, ct);
         return await ConnectorsAsync(actor, ct);
+    }
+
+    /// <summary>
+    /// 0124: ligou um conector — o Mako já usa (a pessoa não fica esperando a próxima manhã): o Calendário liga e roda agora o
+    /// "Preparar minhas reuniões" (o Mako confere a permissão da máquina na mesma vez); o feed conta o que vai acontecer.
+    /// </summary>
+    private async Task ConnectorTurnedOnAsync(MakoActor actor, MakoConnectorDef def, CancellationToken ct)
+    {
+        try
+        {
+            var calendar = def.Key == "calendar";
+            await PostFeedAsync(actor.UserId, MakoValues.FeedKind.Notice, $"{def.Name} ligado",
+                calendar ? "Vou ler a sua agenda agora e avisar antes de cada reunião — a daily com o resumo do seu dia."
+                    : "Já posso usar quando você pedir na conversa. Na primeira vez a sua máquina pode pedir permissão: é só permitir.",
+                def.Icon, null, null, null, null, null, null, $"conector:{def.Key}:{DateTimeOffset.UtcNow:yyyyMMddHHmm}", ct, MakoPriority.Normal);
+            if (!calendar) return;
+            var agenda = await ActivateTemplateAsync(actor, MakoCatalog.AgendaTemplate, ct);
+            repo.ClearTracking();
+            if (!agenda.Running) await RunNowAsync(actor, agenda.Id, null, ct);
+        }
+        catch (Exception e) when (e is DomainException or ExecutionForbiddenException or ExecutionPlanNotFoundException)
+        {
+            repo.ClearTracking();
+        }
     }
 
     private async Task<HashSet<string>> GrantedMachinePermissionsAsync(Guid userId, CancellationToken ct) =>
@@ -722,7 +758,7 @@ public class MakoApplication(
         MakoCatalog.UnassignedTemplate => ($"Card sem dono: #{f.Card} {f.Title}", "person_search"),
         MakoCatalog.WaitingTemplate when f.Signature.StartsWith("waiting-reply:", StringComparison.Ordinal) => ($"Responderam o #{f.Card}: {f.Title}", "mark_chat_unread"),
         MakoCatalog.WaitingTemplate => ($"Aguardando o cliente: #{f.Card} {f.Title}", "hourglass_top"),
-        MakoCatalog.WaitsTemplate => ($"Você está travado {f.Title} — {(EpicKey.IsEpic(f.Card) ? f.Card : "#" + f.Card)}", "pending_actions"),
+        MakoCatalog.WaitsTemplate => ($"Você está travado {f.Title} — {(EpicKey.IsEpic(f.Card) ? "épico " + f.Card : "card " + f.Card)}", "pending_actions"),
         MakoCatalog.StaleTemplate => ($"Parado: #{f.Card} {f.Title}", "hourglass_bottom"),
         MakoCatalog.MentionsTemplate => ($"Te mencionaram no #{f.Card}: {f.Title}", "alternate_email"),
         MakoCatalog.SlaTemplate => ($"SLA em risco: #{f.Card} {f.Title}", "timer"),
@@ -918,6 +954,39 @@ public class MakoApplication(
         await repo.SaveChangesAsync(ct);
         await NotifyAsync(userId, "tasks", ct);
         return MakoTaskRunResponse.From(run);
+    }
+
+    // ── Consumo (0124) ───────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Consumo do Mako: da pessoa (aba Consumo) ou de todos (Governança, por pessoa). Dia em Brasília.</summary>
+    public async Task<MakoUsageResponse> UsageAsync(Guid? userId, int days, CancellationToken ct)
+    {
+        var d = Math.Clamp(days, 1, 180);
+        var today = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, CardSituation.Brasilia).Date;
+        var since = new DateTimeOffset(today.AddDays(-(d - 1)), CardSituation.Brasilia.GetUtcOffset(today)).ToUniversalTime();
+        var rows = await repo.GetUsageAsync(userId, since, ct);
+        static MakoUsageBucket Bucket(string key, IEnumerable<MakoUsageRow> g)
+        {
+            var list = g.ToList();
+            return new MakoUsageBucket(key, list.Sum(r => r.CostUsd ?? 0), list.Count, list.Sum(r => r.InputTokens ?? 0), list.Sum(r => r.OutputTokens ?? 0));
+        }
+        return new MakoUsageResponse
+        {
+            Days = d,
+            TotalUsd = rows.Sum(r => r.CostUsd ?? 0),
+            Requests = rows.Count,
+            InputTokens = rows.Sum(r => r.InputTokens ?? 0),
+            OutputTokens = rows.Sum(r => r.OutputTokens ?? 0),
+            ByDay = rows.GroupBy(r => TimeZoneInfo.ConvertTime(r.CreatedAt, CardSituation.Brasilia).ToString("yyyy-MM-dd"))
+                .OrderBy(g => g.Key).Select(g => Bucket(g.Key, g)).ToList(),
+            ByLevel = rows.GroupBy(r => r.Route ?? MakoRouter.Standard).OrderByDescending(g => g.Sum(r => r.CostUsd ?? 0)).Select(g => Bucket(g.Key, g)).ToList(),
+            ByModel = rows.GroupBy(r => string.IsNullOrWhiteSpace(r.Model) ? "?" : r.Model!).OrderByDescending(g => g.Sum(r => r.CostUsd ?? 0))
+                .Select(g => Bucket(g.Key, g)).ToList(),
+            People = userId is not null ? [] : rows.GroupBy(r => r.OwnerUserId)
+                .Select(g => new MakoUsagePerson(g.Key, g.Last().OwnerName, g.Sum(r => r.CostUsd ?? 0), g.Count(), g.Sum(r => r.InputTokens ?? 0),
+                    g.Sum(r => r.OutputTokens ?? 0), g.Max(r => r.CreatedAt)))
+                .OrderByDescending(p => p.Usd).ToList()
+        };
     }
 
     // ── Internos ─────────────────────────────────────────────────────────────────────────────────

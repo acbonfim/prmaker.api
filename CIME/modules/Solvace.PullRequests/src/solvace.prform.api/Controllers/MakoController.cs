@@ -199,6 +199,39 @@ public class MakoController(MakoApplication mako, IServiceProvider services, sol
             });
         });
 
+    /// <summary>0124: opções da tarefa (PRs para revisar: de quem receber).</summary>
+    [HttpPut("tasks/{id:guid}/options")]
+    public Task<ActionResult<MakoTaskResponse>> TaskOptions(Guid id, [FromBody] MakoTaskOptions options, CancellationToken ct) =>
+        Run<MakoTaskResponse>(async () => Ok(await mako.SetTaskOptionsAsync(await ActorAsync(ct), id, options, ct)));
+
+    /// <summary>0124: quem abriu PRs pelo PRMake nos últimos 90 dias (para escolher de quem receber os PRs para revisar).</summary>
+    [HttpGet("prs/authors")]
+    public Task<ActionResult<List<MakoPrAuthor>>> PrAuthors([FromServices] DefaultContext db, CancellationToken ct) =>
+        Run<List<MakoPrAuthor>>(async () =>
+        {
+            var me = RequireUserId();
+            var since = DateTimeOffset.UtcNow.AddDays(-90);
+            var rows = await db.PullRequestsGithub.AsNoTracking().Where(p => p.CreatedAt >= since && p.UserId != me && p.UserId != Guid.Empty)
+                .GroupBy(p => p.UserId).Select(g => new { UserId = g.Key, Prs = g.Count(), LastAt = g.Max(p => p.CreatedAt) }).ToListAsync(ct);
+            var list = new List<MakoPrAuthor>();
+            foreach (var r in rows.OrderByDescending(r => r.LastAt))
+                list.Add(new MakoPrAuthor(r.UserId, (await _users.GetFullNameAsync(r.UserId, ct)) ?? "Pessoa sem nome", r.Prs, r.LastAt));
+            return Ok(list.OrderBy(a => a.Name).ToList());
+        });
+
+    // ── Consumo (0124) ───────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Quanto o Mako da pessoa gastou (aba Consumo da visão expandida).</summary>
+    [HttpGet("usage")]
+    public Task<ActionResult<MakoUsageResponse>> Usage([FromQuery] int days = 30, CancellationToken ct = default) =>
+        Run<MakoUsageResponse>(async () => Ok(await mako.UsageAsync(RequireUserId(), days, ct)));
+
+    /// <summary>Governança: o consumo do Mako de todo mundo, por pessoa.</summary>
+    [HttpGet("usage/all")]
+    [Authorize(Roles = "admin")]
+    public Task<ActionResult<MakoUsageResponse>> UsageAll([FromQuery] int days = 30, CancellationToken ct = default) =>
+        Run<MakoUsageResponse>(async () => Ok(await mako.UsageAsync(null, days, ct)));
+
     // ── PRs para revisar: aprovar e mesclar pelo clique da pessoa ────────────────────────────────
 
     [HttpPost("prs/{id:int}/approve")]

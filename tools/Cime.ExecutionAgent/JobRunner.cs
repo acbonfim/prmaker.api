@@ -17,6 +17,9 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
 
     private readonly Queue<string> _stderr = new();
     private readonly ActivityTracker _activity = new();
+    /// <summary>0124: o texto da resposta do especialista/Mako chegando aos pedaços (o "digitando" da tela).</summary>
+    private readonly ReplyDraft _draft = new();
+    private static readonly TimeSpan DraftEvery = TimeSpan.FromMilliseconds(700);
     /// <summary>Rótulo de cada tool_use pelo id (para "Falhou: …" quando o resultado volta com erro).</summary>
     private readonly Dictionary<string, ActivityItem> _toolUses = new();
     private IReadOnlyList<RepoMapEntry> _repos = [];
@@ -158,8 +161,12 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         else if (IsBaseAsk)
             args.AddRange(BaseAskArgs(IsBaseAskDeep, ClaudeSettings.EnsureBaseAsk()));
         else
+        {
             args.AddRange(["--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk",
                 "--settings", ClaudeSettings.Ensure(IsSpecialist), "--add-dir", Paths.ClaudeHome, "--add-dir", Paths.EnsureCardsRoot()]);
+            // 0124: especialista/Mako com o texto da resposta aos pedaços — a tela mostra ele "digitando".
+            if (IsSpecialist) args.Add("--include-partial-messages");
+        }
         string? caseMcp = null;
         if (IsSpecialist || IsBaseAsk)
         {
@@ -274,6 +281,8 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(stopping, _kill.Token);
         var exit = process.WaitForExitAsync(CancellationToken.None);
+        // 0124: especialista/Mako — o rascunho da resposta vai à tela a cada ~0,7 s enquanto o Claude escreve.
+        var drafts = IsSpecialist ? SendDraftsAsync(r.Id, exit, stop.Token) : Task.CompletedTask;
         var lastBeat = DateTimeOffset.UtcNow;
         while (!exit.IsCompleted)
         {
@@ -514,6 +523,25 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         }
     }
 
+    /// <summary>0124: manda o rascunho novo (se houver) a cada <see cref="DraftEvery"/> até o processo acabar. Falha não para nada.</summary>
+    private async Task SendDraftsAsync(Guid id, Task exit, CancellationToken ct)
+    {
+        while (!exit.IsCompleted && !ct.IsCancellationRequested)
+        {
+            try { await Task.WhenAny(exit, Task.Delay(DraftEvery, ct)); }
+            catch (OperationCanceledException) { return; }
+            if (_draft.Next() is not { } next) continue;
+            try
+            {
+                await client.DraftAsync(id, new DraftRequest { Text = next.Text, Done = next.Done }, ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // rascunho é cortesia: a resposta gravada chega do mesmo jeito
+            }
+        }
+    }
+
     private async Task ReadStdoutAsync(Process process)
     {
         try
@@ -526,7 +554,11 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
                     using var doc = JsonDocument.Parse(line);
                     var root = doc.RootElement;
                     var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
-                    if (type == "result")
+                    if (type == "stream_event")
+                    {
+                        if (IsSpecialist && root.TryGetProperty("event", out var ev)) _draft.OnStreamEvent(ev);
+                    }
+                    else if (type == "result")
                         _result = root.Clone();
                     else if (type == "assistant")
                     {

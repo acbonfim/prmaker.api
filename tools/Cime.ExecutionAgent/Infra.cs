@@ -260,6 +260,10 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
     public async Task<HeartbeatResponse> HeartbeatAsync(Guid id, HeartbeatRequest request, CancellationToken ct) =>
         (await PostAsync($"ExecutionQueue/{id}/heartbeat", request, AgentJson.Default.HeartbeatRequest, AgentJson.Default.HeartbeatResponse, ct))!;
 
+    /// <summary>0124: rascunho da resposta (só tempo real no PRMake; nada gravado).</summary>
+    public Task DraftAsync(Guid id, DraftRequest request, CancellationToken ct) =>
+        PostAsync($"ExecutionQueue/{id}/draft", request, AgentJson.Default.DraftRequest, AgentJson.Default.DictionaryStringJsonElement, ct);
+
     public Task FinishAsync(Guid id, FinishRequest request, CancellationToken ct) =>
         PostAsync($"ExecutionQueue/{id}/finish", request, AgentJson.Default.FinishRequest, AgentJson.Default.DictionaryStringJsonElement, ct);
 

@@ -49,6 +49,13 @@ public interface IMakoRepository
     /// <summary>Última resposta de texto do Mako num pedido (resumo da execução da tarefa).</summary>
     Task<string?> GetReplyTextAsync(string chatKey, Guid requestId, CancellationToken cancellationToken);
 
+    /// <summary>0124: pedidos da conversa do Mako (consumo) desde a data — de uma pessoa ou de todas.</summary>
+    Task<List<MakoUsageRow>> GetUsageAsync(Guid? userId, DateTimeOffset since, CancellationToken cancellationToken);
+
     Task SaveChangesAsync(CancellationToken cancellationToken);
     void ClearTracking();
 }
+
+/// <summary>0124: um pedido do Mako para o consumo (custo e tokens do executor).</summary>
+public sealed record MakoUsageRow(Guid OwnerUserId, string OwnerName, DateTimeOffset CreatedAt, string Status, decimal? CostUsd,
+    long? InputTokens, long? OutputTokens, string? Model, string? Route);

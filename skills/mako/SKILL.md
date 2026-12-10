@@ -16,6 +16,7 @@ especialista do caso (card = a chave `MAKO-…`), mais as `prmake_mako_*`.
 CASE=~/.claude/skills/especialista-do-caso/scripts/prmake-case.sh  # file <MAKO-…> <n> baixa anexo/audio/imagem da conversa
 EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes comuns: escolhas clicaveis (regra 17), itens de trabalho
 REF=~/.claude/skills/mako/references/conectores.md                  # como ler calendario/contatos/Outlook/web nesta maquina
+AG=~/.claude/skills/mako/scripts/agenda.sh                          # agenda (recorrentes expandidos): bash $AG 1 [AAAA-MM-DD] | check
 ```
 
 ## Custo: cada pedido e uma sessao nova (regra de ouro)
@@ -39,7 +40,7 @@ mensagens cortadas. O **nivel** do pedido (light/standard/heavy/deep) ja escolhe
    descricao curta e as sub-tarefas obvias; quem trata detalha depois.
 5. **Destrutivo, em lote ou com horario: confirme por escolha clicavel** (regra 17 do especialista:
    `sed -n '/^17\. \*\*Opcoes/,/^18\./p' $EC`) e encerre a vez. Ex.: "Agendar para amanha 08:00?" [Agendar] [Outro horario] [Cancelar].
-6. **Conectores so ligados e com permissao** (`prmake_mako_connectors`). Desligado → diga "ligue em Mako → Conectores";
+6. **Calendario = `bash $AG`** (nunca AppleScript solto: ele nao expande recorrencia e a daily some). **Conectores so ligados e com permissao** (`prmake_mako_connectors`). Desligado → diga "ligue em Mako → Conectores";
    sem permissao da maquina → confira de verdade (`$REF`) e registre com `prmake_mako_permissions report`
    (nunca marque `granted` sem ter lido). E-mail/calendario so leitura; nada sai da maquina sem pedido.
 7. **Respostas curtas e acionaveis.** O que aconteceu, o que voce fez, o que falta e de quem — com link/`#card`/`#item`.

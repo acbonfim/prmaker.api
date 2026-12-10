@@ -441,6 +441,27 @@ public partial class ExecutionQueueApplication
         }
     }
 
+    /// <summary>0124: maior rascunho repassado à tela (a resposta final vem pela mensagem gravada).</summary>
+    public const int MaxDraftLength = 20_000;
+
+    /// <summary>
+    /// 0124: rascunho da resposta do especialista/Mako enquanto o Claude escreve (o texto do <c>prmake_case_reply</c> chegando
+    /// aos pedaços no executor). Não grava nada: só repassa para a tela pelo tempo real (<c>caseChatUpdated</c> com
+    /// <c>action = draft</c>); a mensagem gravada no fim substitui o rascunho. Pedido de outro executor ou já encerrado → ignora.
+    /// </summary>
+    public async Task<bool> PublishDraftAsync(Guid requestId, Guid workerId, string? text, bool done, CancellationToken cancellationToken)
+    {
+        var r = await _queue.GetRequestAsync(requestId, cancellationToken);
+        if (r is null || r.Kind != ExecutionRequestKind.Specialist || r.WorkerId != workerId || !r.IsActive) return false;
+        var t = text ?? string.Empty;
+        if (t.Length > MaxDraftLength) t = t[..MaxDraftLength];
+        await NotifyCaseAsync(r.CardNumber, new
+        {
+            cardNumber = r.CardNumber, action = ExecutionPlanRealTimeEvents.CaseActions.Draft, requestId = r.Id, text = t, done
+        }, cancellationToken);
+        return true;
+    }
+
     private async Task NotifyCaseAsync(string card, object payload, CancellationToken cancellationToken)
     {
         try
