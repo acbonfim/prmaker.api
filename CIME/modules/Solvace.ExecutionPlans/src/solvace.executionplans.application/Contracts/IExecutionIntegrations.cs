@@ -117,6 +117,24 @@ public interface IExecutionCardEvidenceSource
 {
     Task<IReadOnlyList<CardEvidence>> ListAsync(string cardNumber, CancellationToken cancellationToken);
     Task<CardEvidenceFile> DownloadAsync(CardEvidence evidence, long maxBytes, CancellationToken cancellationToken);
+
+    /// <summary>0128: o original em streaming (sem limite e sem guardar) — para o leitor de evidências.</summary>
+    Task<CardEvidenceStream> OpenAsync(CardEvidence evidence, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Download em streaming indisponível nesta instalação.");
+}
+
+/// <summary>0128: conteúdo aberto em streaming; descartar fecha a resposta do DevOps.</summary>
+public sealed class CardEvidenceStream(Stream content, string contentType, long? size, IDisposable? owner = null) : IAsyncDisposable
+{
+    public Stream Content { get; } = content;
+    public string ContentType { get; } = contentType;
+    public long? Size { get; } = size;
+
+    public async ValueTask DisposeAsync()
+    {
+        await Content.DisposeAsync();
+        owner?.Dispose();
+    }
 }
 
 /// <summary>Escreve na Timeline do card (0024) — implementado no host sobre o módulo Timeline.</summary>

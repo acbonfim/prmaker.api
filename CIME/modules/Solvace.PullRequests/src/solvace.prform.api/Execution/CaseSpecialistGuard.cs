@@ -130,7 +130,7 @@ public partial class CaseSpecialistMiddleware(RequestDelegate next)
         "prmake_work_deliverable", "prmake_work_item_evidence",
         // 0096: mudanças do plano a pedido da pessoa.
         "prmake_step", "prmake_advance", "prmake_unblock", "prmake_plan_status", "prmake_answer", "prmake_cancel_questions",
-        "prmake_handoff", "prmake_situation_publish", "prmake_file", "prmake_link", "prmake_evidence", "prmake_log", "prmake_code_ref",
+        "prmake_handoff", "prmake_situation_publish", "prmake_file", "prmake_link", "prmake_evidence", "prmake_evidence_reading", "prmake_log", "prmake_code_ref",
         // 0115: código pelo GitHub com a integração de quem pediu (buscar, ler, fotografar o trecho citado).
         "prmake_github_search", "prmake_github_file", "prmake_github_code_ref",
         // 0099: Mesa de gestão — épico, cards do épico e PDF nos arquivos do item.

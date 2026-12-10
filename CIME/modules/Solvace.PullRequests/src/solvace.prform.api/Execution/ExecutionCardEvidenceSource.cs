@@ -19,4 +19,17 @@ public class ExecutionCardEvidenceSource(IAzureService azure) : IExecutionCardEv
         var file = await azure.DownloadAttachmentAsync(evidence.Url, maxBytes, cancellationToken);
         return new CardEvidenceFile(file.Data, file.ContentType, file.TooLarge, file.Size);
     }
+
+    public async Task<CardEvidenceStream> OpenAsync(CardEvidence evidence, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var file = await azure.OpenAttachmentAsync(evidence.Url, cancellationToken);
+            return new CardEvidenceStream(file.Content, file.ContentType, file.Size ?? evidence.Size, file);
+        }
+        catch (solvace.azure.domain.Exceptions.DevOpsActionException e)
+        {
+            throw new solvace.executionplans.domain.Entities.DomainException(e.Message);
+        }
+    }
 }

@@ -352,6 +352,30 @@ public class ExecutionPlanController : ControllerBase
     public Task<ActionResult<CardEvidenceResponse>> SkipEvidence([FromRoute] Guid id, [FromBody] SkipExecutionEvidenceRequest request, CancellationToken ct) =>
         Run<CardEvidenceResponse>(async () => Ok(await _application.SkipEvidenceAsync(id, request.Reason ?? string.Empty, await GetActorAsync(ct, executor: IsExecutorRequest()), ct)));
 
+    /// <summary>
+    /// 0128: o original da evidência <c>#n</c> em streaming — do banco (guardada) ou do DevOps (grande demais, guardada só
+    /// lá), sem limite de tamanho e sem guardar nada. É por aqui que o leitor de evidências baixa o vídeo/arquivo.
+    /// </summary>
+    [HttpGet("card/{cardNumber}/evidence/{number:int}/source")]
+    public Task<ActionResult> GetEvidenceSource([FromRoute] string cardNumber, [FromRoute] int number, CancellationToken ct) =>
+        RunPlain(async () =>
+        {
+            var (fileName, source) = await _application.OpenEvidenceSourceAsync(cardNumber, number, ct);
+            HttpContext.Response.RegisterForDisposeAsync(source);
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            if (source.Size is { } size)
+                Response.Headers["X-Source-Size"] = size.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // Sem Content-Length quando vem do DevOps: resposta em partes (chunked), sem o limite de 32 MiB do Cloud Run.
+            return new FileStreamResult(source.Content, source.ContentType) { FileDownloadName = fileName, EnableRangeProcessing = false };
+        });
+
+    /// <summary>0128: grava a leitura (texto do leitor de evidências) da evidência <c>#n</c>; reenviar substitui.</summary>
+    [HttpPost("{id:guid}/evidence/{number:int}/reading")]
+    [RequestSizeLimit(MaxUploadRequestBytes)]
+    public Task<ActionResult<CardEvidenceItem>> SaveEvidenceReading([FromRoute] Guid id, [FromRoute] int number, [FromBody] SaveEvidenceReadingRequest request, CancellationToken ct) =>
+        Run<CardEvidenceItem>(async () => Ok(await _application.SaveEvidenceReadingAsync(id, number, request.Text ?? string.Empty,
+            await GetActorAsync(ct, executor: IsExecutorRequest()), ct)));
+
     // ── 0117: tratamento do card sem depender da análise do botão ──────────────────────────────────
 
     /// <summary>Contexto do tratamento: planos, TODOS os itens de trabalho, situação e o que falta para fechar (markdown incluso).</summary>

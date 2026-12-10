@@ -30,6 +30,19 @@ public class AzureCardEvidence
 /// <summary>0076: conteúdo de um anexo baixado do DevOps.</summary>
 public record AzureAttachmentDownload(byte[] Data, string ContentType, bool TooLarge, long? Size);
 
+/// <summary>0128: anexo aberto em streaming (sem limite); descartar fecha a resposta do DevOps.</summary>
+public sealed class AzureAttachmentStream(System.IO.Stream content, string contentType, long? size, System.IDisposable owner) : System.IDisposable
+{
+    public System.IO.Stream Content { get; } = content;
+    public string ContentType { get; } = contentType;
+    public long? Size { get; } = size;
+    public void Dispose()
+    {
+        Content.Dispose();
+        owner.Dispose();
+    }
+}
+
 /// <summary>0076: lê as evidências do JSON do work item (<c>$expand=all</c>) e dos comentários.</summary>
 public static partial class AzureCardEvidenceParser
 {

@@ -1137,6 +1137,12 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ReadingOfId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("RemoteSize")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1155,6 +1161,8 @@ namespace solvace.executionplans.infra.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("NoteId");
+
+                    b.HasIndex("ReadingOfId");
 
                     b.HasIndex("PlanId", "Kind", "Name")
                         .IsUnique();

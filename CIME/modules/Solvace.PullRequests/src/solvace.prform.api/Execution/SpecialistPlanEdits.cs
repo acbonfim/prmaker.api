@@ -34,6 +34,7 @@ public static class SpecialistPlanEdits
         ["prmake_file"] = "Arquivo do plano",
         ["prmake_link"] = "Link na etapa",
         ["prmake_evidence"] = "Evidências do card no plano",
+        ["prmake_evidence_reading"] = "Leitura de evidência do card",
         ["prmake_log"] = "Registro no plano",
         ["prmake_code_ref"] = "Trecho de código citado"
     };

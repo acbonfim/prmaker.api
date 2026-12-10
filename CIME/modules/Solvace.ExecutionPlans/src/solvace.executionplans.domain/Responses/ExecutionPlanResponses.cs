@@ -331,6 +331,10 @@ public class ExecutionArtifactResponse
     /// <summary>0076: evidência do DevOps (<c>devops:&lt;id&gt;</c>) e quando a skill a abriu.</summary>
     public string? ExternalKey { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
+    /// <summary>0128: evidência guardada só no DevOps (conteúdo vazio aqui) — tamanho do original.</summary>
+    public long? RemoteSize { get; set; }
+    /// <summary>0128: este arquivo é a leitura (texto do leitor de evidências) da evidência com este id.</summary>
+    public Guid? ReadingOfId { get; set; }
 }
 
 /// <summary>
@@ -638,7 +642,9 @@ public static class ExecutionPlanMappings
         CreatedAt = artifact.CreatedAt,
         UpdatedAt = artifact.UpdatedAt,
         ExternalKey = artifact.ExternalKey,
-        ReadAt = artifact.ReadAt
+        ReadAt = artifact.ReadAt,
+        RemoteSize = artifact.RemoteSize,
+        ReadingOfId = artifact.ReadingOfId
     };
 
     public static ExecutionNoteResponse ToResponse(this ExecutionNote note, string planPhase, IEnumerable<ExecutionArtifact> attachments) => new()

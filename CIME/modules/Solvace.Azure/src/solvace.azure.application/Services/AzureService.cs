@@ -700,6 +700,30 @@ public class AzureService : IAzureService
         return new AzureAttachmentDownload(buffer.ToArray(), contentType, false, buffer.Length);
     }
 
+    public async Task<AzureAttachmentStream> OpenAttachmentAsync(string url, CancellationToken cancellationToken = default)
+    {
+        await EnsureConfigAsync(cancellationToken);
+        var organization = Config.GetConfigurationValue("Organization") ?? string.Empty;
+        if (!AzureCardEvidenceParser.IsAllowedDownload(url, organization))
+            throw new DevOpsActionException(400, "Anexo fora do DevOps da organização configurada — não baixado.");
+        var target = url.Contains("api-version=", StringComparison.OrdinalIgnoreCase) ? url : url + (url.Contains('?') ? "&" : "?") + "api-version=7.0";
+        if (!target.Contains("download=", StringComparison.OrdinalIgnoreCase)) target += "&download=true";
+
+        var client = CreateClient();
+        // Sem o timeout padrão do cliente: vídeo grande demora; quem chama cancela.
+        client.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
+        var response = await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var code = (int)response.StatusCode;
+            response.Dispose();
+            throw new DevOpsActionException(502, $"O DevOps recusou o anexo (HTTP {code}).");
+        }
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+        var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return new AzureAttachmentStream(stream, contentType, response.Content.Headers.ContentLength, response);
+    }
+
     public async Task<IReadOnlyList<AzureWikiPage>> GetWikiPagesAsync(string url, CancellationToken cancellationToken = default)
     {
         await EnsureConfigAsync(cancellationToken);

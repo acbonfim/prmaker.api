@@ -54,6 +54,10 @@ public interface IAzureService
     /// </summary>
     Task<AzureAttachmentDownload> DownloadAttachmentAsync(string url, long maxBytes, CancellationToken cancellationToken = default);
 
+    /// <summary>0128: o anexo em streaming, sem limite de tamanho (o leitor de evidências baixa por aqui).</summary>
+    Task<AzureAttachmentStream> OpenAttachmentAsync(string url, CancellationToken cancellationToken = default) =>
+        throw new System.NotSupportedException("Download em streaming indisponível.");
+
     /// <summary>
     /// 0101: lê uma página de wiki do DevOps e as subpáginas (markdown), pela URL de navegador
     /// (<c>https://dev.azure.com/{org}/{projeto}/_wiki/wikis/{wiki}/{id}/...</c>). Só da organização configurada.

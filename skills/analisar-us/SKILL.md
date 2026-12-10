@@ -125,7 +125,11 @@ use a `analisar-bug`. **Branch de User Story e `feature/<n>` (`BranchNamePattern
 
 **2. Contexto (1 comando)** — `bash $PLAN contexto <card>`: campos, **descricao** e **criterios de aceite**
 (`dados/criterios-aceite.txt`), plano `analisar-us` criado/retomado com as etapas da US, comentarios/anexos, evidencias,
-engenharia reversa e Base Solvace. Conclua `identificar-card`/`coletar-dados` num `advance`. **Implementacao numa sessao
+engenharia reversa e Base Solvace. **Evidencias `PRECISA DE LEITURA`** (video do fluxo atual, gravacao de reuniao/
+prototipo, audio, zip, arquivo grande que ficou so no DevOps): um subagente `leitor-de-evidencias` por evidencia, em
+paralelo, como na analisar-bug (`$REF` nao precisa: prompt com card, `#n`, titulo, objetivo/criterios e **o que procurar**
+— tela atual, regra mostrada, comportamento pedido); a leitura gravada entra em *Evidencias do card* da analise com os
+tempos que importam. Conclua `identificar-card`/`coletar-dados` num `advance`. **Implementacao numa sessao
 nova** (o executor pede): `bash $PLAN contexto-correcao <card>` e siga do passo 7 (ele ja lista os itens de trabalho do
 card e grava as regras em `dados/regras.md`).
 

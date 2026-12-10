@@ -1,0 +1,17 @@
+{
+  "requires": [
+    "curl",
+    "jq",
+    "python3"
+  ],
+  "optional": [
+    "ffmpeg",
+    "ffprobe",
+    "whisper-cli",
+    "pdftoppm",
+    "7z"
+  ],
+  "agents": [
+    "agents/leitor-de-evidencias.md"
+  ]
+}

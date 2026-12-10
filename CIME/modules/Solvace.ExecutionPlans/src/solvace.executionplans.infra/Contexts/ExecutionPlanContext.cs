@@ -216,6 +216,9 @@ public class ExecutionPlanContext : DbContext
             // 0076: evidência do DevOps (não baixa de novo).
             entity.Property(e => e.ExternalKey).HasMaxLength(ExecutionArtifact.MaxExternalKeyLength);
             entity.Ignore(e => e.IsEvidence);
+            // 0128: evidência só no DevOps (tamanho do original) e leitura ligada à evidência.
+            entity.Ignore(e => e.IsRemote);
+            entity.HasIndex(e => e.ReadingOfId);
         });
 
         modelBuilder.Entity<ExecutionNote>(entity =>

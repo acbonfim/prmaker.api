@@ -125,7 +125,7 @@ seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. 
 ## Comandos do plano no dia a dia — MCP primeiro
 Com as ferramentas `mcp__prmake__*` na sessao (MCP do PRMake), conduza o plano por elas: menos tokens, sem bash/jq.
 Elas chegam "adiadas": carregue as que vai usar **uma vez, no inicio**, num unico
-`ToolSearch("select:mcp__prmake__prmake_base_search,mcp__prmake__prmake_base_get,mcp__prmake__prmake_base_impact,mcp__prmake__prmake_advance,mcp__prmake__prmake_step,mcp__prmake__prmake_log,mcp__prmake__prmake_block,mcp__prmake__prmake_ask,mcp__prmake__prmake_control,mcp__prmake__prmake_plan,mcp__prmake__prmake_file,mcp__prmake__prmake_checkpoint,mcp__prmake__prmake_standards,mcp__prmake__prmake_standards_check,mcp__prmake__prmake_evidence,mcp__prmake__prmake_attachment,mcp__prmake__prmake_handling,mcp__prmake__prmake_timeline,mcp__prmake__prmake_flows,mcp__prmake__prmake_plan_flow")`
+`ToolSearch("select:mcp__prmake__prmake_base_search,mcp__prmake__prmake_base_get,mcp__prmake__prmake_base_impact,mcp__prmake__prmake_advance,mcp__prmake__prmake_step,mcp__prmake__prmake_log,mcp__prmake__prmake_block,mcp__prmake__prmake_ask,mcp__prmake__prmake_control,mcp__prmake__prmake_plan,mcp__prmake__prmake_file,mcp__prmake__prmake_checkpoint,mcp__prmake__prmake_standards,mcp__prmake__prmake_standards_check,mcp__prmake__prmake_evidence,mcp__prmake__prmake_evidence_reading,mcp__prmake__prmake_attachment,mcp__prmake__prmake_handling,mcp__prmake__prmake_timeline,mcp__prmake__prmake_flows,mcp__prmake__prmake_plan_flow")`
 (nova rodada de perguntas: `prmake_answers,prmake_cancel_questions`)
 (as outras so quando precisar). Sem as ferramentas (MCP nao registrado) use o script — mesmo efeito no PRMake.
 
@@ -141,6 +141,7 @@ Elas chegam "adiadas": carregue as que vai usar **uma vez, no inicio**, num unic
 | perguntar · resposta dada no chat · cancelar/substituir | `prmake_ask(card, questions)` (`replaces: [n]` na revisada) · `prmake_answer(card, n, text)` · `prmake_answers` · `prmake_cancel_questions(card, [n], motivo)` | `ask` · `answer` · `answers` · `cancel-questions` |
 | comentarios e anexos do usuario | `prmake_notes(card)` · `prmake_attachment(card, "imagem 2")` (ja mostra a imagem) | `notes` · `attachment` + Read |
 | **evidencias do card no DevOps** (0076: anexos, prints da descricao e da discussion) | `prmake_evidence(card)` · `prmake_attachment(card, "#n")` | `evidencias` · `attachment` + Read · `evidence-text.py` |
+| **leitura de evidencia** (0128: video, audio, zip, grande demais → texto) | subagente `leitor-de-evidencias` (grava com `prmake_evidence_reading`) | `leitor-de-evidencias/scripts/ev.sh` (`baixar`, `video`, `enviar`) |
 | **Sentry** (0118, modulo revamp com erro relatado; so leitura, token de quem pediu) | `prmake_sentry_issues(card, module, environment, from, to, query)` · `prmake_sentry_issue(card, issue)` · `prmake_sentry_events(card, issue, query?)` | — (`$REF consultas 3d`) |
 | estado do plano / retomar | `prmake_plan(card)` (etapas com checkpoint, atividade, links) | `resume-info` |
 | link/chamado na etapa · plano de correcao | `prmake_link(...)` · `prmake_correction(card, title, steps)` | `link` · `correction` |
@@ -261,9 +262,23 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   arquivos anexados, prints colados nos repro steps/descricao e na **discussion** — e mostra a lista (`#n`, origem) e o
   texto da discussion (`dados/discussion.txt`; `[imagem: ...]` marca onde havia print). **Antes da causa raiz, abra
   cada evidencia legivel**: `prmake_attachment(card, "#n")` (imagem volta como imagem) ou `bash $PLAN attachment <card>
-  "#n"` + Read (PDF); Office/e-mail: `python3 ~/.claude/skills/analisar-bug/scripts/evidence-text.py <arquivo>`. Video
-  e compactado: diga que nao abriu. Na analise, a secao *Evidencias do card* diz o que cada uma mostrou. O PRMake
-  recusa concluir `montar-analise` sem a importacao ou com evidencia legivel nao aberta. Sem acesso ao DevOps (erro na
+  "#n"` + Read (PDF); Office/e-mail: `python3 ~/.claude/skills/analisar-bug/scripts/evidence-text.py <arquivo>`.
+  **Leitor de evidencias (0128)**: video, audio, compactado e evidencia grande demais (fica **so no DevOps**, o PRMake
+  nao guarda) aparecem como `PRECISA DE LEITURA` — levante **um subagente `leitor-de-evidencias` por evidencia, todos na
+  mesma resposta (em paralelo, ate `EvidenceReaderParallel`; modelo `EvidenceReaderModel` — `bash $PLAN settings`)**:
+  `Agent(subagent_type: "leitor-de-evidencias", model: <EvidenceReaderModel>, description: "Ler evidencia #n do card <card>",
+  prompt: "Card <card> (<Bug|US>: <titulo>). Evidencia #n <nome> (<tamanho>, <origem>). Relato: <resumo dos repro
+  steps/discussion>. Modulo/ambiente/cliente: <...>. O que procurar: <hipotese ou pergunta que a evidencia decide>.")`.
+  Sem o subagente na maquina: `general-purpose` com o prompt comecando por "Voce e o leitor de evidencias do PRMake:
+  leia ~/.claude/skills/leitor-de-evidencias/agents/leitor-de-evidencias.md e siga como suas instrucoes." Cada leitor
+  baixa o original em streaming, extrai TUDO (quadros com os tempos, texto da tela, erros literais, URL/ambiente,
+  usuario, dados, audio, arquivos de dentro do zip) e grava a leitura (`prmake_evidence_reading`, arquivo
+  `<evidencia>.leitura.md`); voce recebe o resumo — leia a leitura inteira com `prmake_attachment(card, "#<leitura>")`
+  quando ela decide a causa. Mande ao leitor tambem a evidencia legivel densa (PDF longo, log enorme, print cheio de
+  texto miudo). Leitura incompleta (ex.: maquina sem ffmpeg) = diga isso na analise e, se a evidencia decide a causa,
+  `block` pedindo o que falta. Na analise, a secao *Evidencias do card* diz o que cada uma mostrou (video: com os
+  tempos `mm:ss` do que importa) e cita a leitura (`#m`). O PRMake
+  recusa concluir `montar-analise` sem a importacao, com evidencia legivel nao aberta ou sem a leitura das que precisam. Sem acesso ao DevOps (erro na
   importacao): `block` com o que fazer; so siga sem com o ok explicito do usuario (`prmake_evidence(card, skip:
   "motivo")`). Comentario novo com print no meio da analise: `prmake_evidence` de novo (importa so o que falta).
 - **Comentarios e anexos do usuario sao entrada da analise** (mesmo peso dos repro steps). Referencia a anexo

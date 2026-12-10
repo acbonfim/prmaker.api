@@ -47,6 +47,11 @@ public class WorkItemFileResponse
     /// </summary>
     public string ContentUrl { get; set; } = string.Empty;
 
+    /// <summary>0128: evidência guardada só no DevOps (conteúdo vazio aqui) — tamanho do original.</summary>
+    public long? RemoteSize { get; set; }
+    /// <summary>0128: este arquivo é a leitura (texto do leitor de evidências) da evidência com este id.</summary>
+    public Guid? ReadingOfId { get; set; }
+
     public static string ItemContentUrl(long workItemNumber, Guid fileId) => $"WorkItems/{workItemNumber}/files/{fileId}/content";
     public static string PlanContentUrl(Guid planId, Guid artifactId) => $"ExecutionPlan/{planId}/artifacts/{artifactId}/content";
     public static string CaseContentUrl(string cardNumber, Guid fileId) => $"CaseChat/{Uri.EscapeDataString(cardNumber)}/files/{fileId}/content";
@@ -103,6 +108,8 @@ public class WorkItemFileResponse
         CreatedAt = a.CreatedAt,
         UpdatedAt = a.UpdatedAt,
         ContentUrl = PlanContentUrl(a.PlanId, a.Id),
+        RemoteSize = a.RemoteSize,
+        ReadingOfId = a.ReadingOfId,
     };
 }
 
