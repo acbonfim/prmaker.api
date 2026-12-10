@@ -211,7 +211,7 @@ public class BaseAsk0102Tests
         Assert.False(await app.IsQueueReadyAsync(alex.Id, CancellationToken.None));
     }
 
-    private class FakeQueue : DispatchProxy
+    internal class FakeQueue : DispatchProxy
     {
         public List<ExecutionWorker> Workers { get; private set; } = [];
         public List<ExecutionRequest> Requests { get; } = [];
@@ -274,13 +274,13 @@ public class BaseAsk0102Tests
         }
     }
 
-    private class Fake<T> : DispatchProxy where T : class
+    internal class Fake<T> : DispatchProxy where T : class
     {
         public static T Create() => DispatchProxy.Create<T, Fake<T>>();
         protected override object? Invoke(MethodInfo? method, object?[]? args) => Fake.Default(method!.ReturnType);
     }
 
-    private static class Fake
+    internal static class Fake
     {
         public static object? Default(Type type)
         {

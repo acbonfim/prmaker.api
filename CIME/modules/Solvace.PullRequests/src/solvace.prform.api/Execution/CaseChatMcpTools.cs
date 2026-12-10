@@ -27,14 +27,20 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
 
     [McpServerTool(Name = "prmake_case_context", ReadOnly = true)]
     [Description("Contexto compacto do caso (Especialista do caso): planos e versoes (com o motivo de cancelamento), decisoes, perguntas abertas, " +
-                 "divergencia, PRs, pontos combinados, propostas, acoes e as ultimas mensagens da conversa. Comece por aqui.")]
-    public Task<string> Context(string card, CancellationToken ct = default) =>
+                 "divergencia, PRs, pontos combinados, propostas, acoes, as ultimas mensagens da conversa e, no fim, as MENSAGENS NOVAS para " +
+                 "responder (marcadas como lidas — nao precisa de prmake_case_messages em seguida). Comece por aqui.")]
+    public Task<string> Context(string card,
+        [Description("false = sem as mensagens novas no fim (nao marca como lidas)")] bool newMessages = true,
+        CancellationToken ct = default) =>
         Safe(async () =>
         {
             var markdown = await chat.ContextAsync(Card(card), ct);
             // 0099 (ajustes 2): no épico, o perfil de quem pediu (persona PO/gestor de problemas ou dev).
             if (EpicKey.IsEpic(ChatKey.CaseOf(card)) && http.HttpContext?.User is { } user)
                 markdown += await profile.MarkdownAsync(user, ct);
+            // Card 80284: contexto e mensagens novas numa chamada só (cada chamada a mais relê o contexto inteiro da sessão).
+            if (newMessages)
+                markdown += "\n\n## Mensagens novas (responda estas)\n" + await NewMessagesAsync(card, null, ct);
             return markdown;
         });
 
@@ -42,35 +48,37 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
     [Description("Mensagens novas da conversa do caso (depois da ultima que voce leu; 'after' = a partir do numero informado). Marca como lidas. " +
                  "Mensagem de voz vem com a transcricao; arquivos aparecem como 'arquivo #n' (baixe com prmake-case.sh file <card> <n>).")]
     public Task<string> Messages(string card, int? after = null, CancellationToken ct = default) =>
-        Safe(async () =>
+        Safe(() => NewMessagesAsync(card, after, ct));
+
+    private async Task<string> NewMessagesAsync(string card, int? after, CancellationToken ct)
+    {
+        var messages = await chat.MessagesForSpecialistAsync(Card(card), after, Actor(), ct);
+        if (messages.Count == 0) return "Nenhuma mensagem nova.";
+        // 0107: resposta clicada numa escolha sua — diz qual escolha e quais opções (ids e textos).
+        var answers = messages.Any(m => m.ReplyToNumber is not null) ? await chat.ChoiceAnswersAsync(Card(card), ct) : [];
+        return Serialize(messages.Select(m => new
         {
-            var messages = await chat.MessagesForSpecialistAsync(Card(card), after, Actor(), ct);
-            if (messages.Count == 0) return "Nenhuma mensagem nova.";
-            // 0107: resposta clicada numa escolha sua — diz qual escolha e quais opções (ids e textos).
-            var answers = messages.Any(m => m.ReplyToNumber is not null) ? await chat.ChoiceAnswersAsync(Card(card), ct) : [];
-            return Serialize(messages.Select(m => new
-            {
-                m.Number,
-                who = m.AuthorKind == CaseAuthorKind.Person ? m.AuthorName : m.AuthorKind == CaseAuthorKind.Specialist ? "Especialista" : "PRMake",
-                m.Kind,
-                text = m.Kind == CaseMessageKind.Voice ? $"[voz] {m.Transcript ?? "(sem transcricao — peca um resumo em texto)"}" : m.Text,
-                peopleOnly = m.PeopleOnly ? true : (bool?)null,
-                deep = m.Deep ? true : (bool?)null,
-                replyTo = m.ReplyToNumber,
-                choiceAnswer = answers.TryGetValue(m.Number, out var a)
-                    ? new
-                    {
-                        choiceMessage = a.Source,
-                        selected = a.Choice.Answer!.Selected,
-                        labels = a.Choice.Options.Where(o => a.Choice.Answer.Selected.Contains(o.Id)).Select(o => o.Label).ToList(),
-                        other = a.Choice.Answer.Other,
-                        note = "Clicou na sua escolha: isto e a decisao/autorizacao da pessoa — execute a opcao escolhida (Cancelar = nao faca nada)."
-                    }
-                    : null,
-                files = m.Files.Count == 0 ? null : m.Files.Select(f => $"arquivo #{f.Number} {f.Name} ({f.Kind}, {f.Size / 1024} KB)").ToList(),
-                at = m.CreatedAt
-            }));
-        });
+            m.Number,
+            who = m.AuthorKind == CaseAuthorKind.Person ? m.AuthorName : m.AuthorKind == CaseAuthorKind.Specialist ? "Especialista" : "PRMake",
+            m.Kind,
+            text = m.Kind == CaseMessageKind.Voice ? $"[voz] {m.Transcript ?? "(sem transcricao — peca um resumo em texto)"}" : m.Text,
+            peopleOnly = m.PeopleOnly ? true : (bool?)null,
+            deep = m.Deep ? true : (bool?)null,
+            replyTo = m.ReplyToNumber,
+            choiceAnswer = answers.TryGetValue(m.Number, out var a)
+                ? new
+                {
+                    choiceMessage = a.Source,
+                    selected = a.Choice.Answer!.Selected,
+                    labels = a.Choice.Options.Where(o => a.Choice.Answer.Selected.Contains(o.Id)).Select(o => o.Label).ToList(),
+                    other = a.Choice.Answer.Other,
+                    note = "Clicou na sua escolha: isto e a decisao/autorizacao da pessoa — execute a opcao escolhida (Cancelar = nao faca nada)."
+                }
+                : null,
+            files = m.Files.Count == 0 ? null : m.Files.Select(f => $"arquivo #{f.Number} {f.Name} ({f.Kind}, {f.Size / 1024} KB)").ToList(),
+            at = m.CreatedAt
+        }));
+    }
 
     [McpServerTool(Name = "prmake_case_reply")]
     [Description("Responde na conversa do caso (markdown: trechos de codigo com caminho:linha, links, tabelas). 'steps' = o que voce fez para " +

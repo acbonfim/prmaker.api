@@ -1756,6 +1756,9 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<bool>("Deep")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("DeepModel")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer");
 

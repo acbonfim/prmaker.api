@@ -127,10 +127,11 @@ public class CaseChatApplication(
         await ThreadActivityAsync(card, t => t.TitleFromMessage(request.Voice ? request.Transcript ?? request.Text : request.Text), cancellationToken);
         // 0112: na conversa do Especialista do PRMake toda mensagem é um pedido a ele (mesmo com vários admins na conversa).
         var people = PrmakeKey.Is(ChatKey.CaseOf(card)) ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
-        // 79047: pedido de diagnóstico sobe sozinho para "investigar a fundo" (a pessoa não precisa marcar).
+        // 79047: pedido de diagnóstico sobe sozinho para "investigar a fundo" (a pessoa não precisa marcar) — com o modelo
+        // rápido; o de investigação só quando a pessoa marca (card 80284).
         if (message.AsksSpecialist(people))
             await AskSpecialistAsync(card, actor, message.Deep || DiagnosisIntent.Matches(request.Voice ? request.Transcript ?? request.Text : request.Text),
-                cancellationToken);
+                cancellationToken, deepModel: message.Deep);
         return message.ToResponse(files);
     }
 
@@ -1093,7 +1094,7 @@ public class CaseChatApplication(
 
     // ── Internos ─────────────────────────────────────────────────────────────────────────────────
 
-    private async Task AskSpecialistAsync(string card, CaseActor actor, bool deep, CancellationToken cancellationToken)
+    private async Task AskSpecialistAsync(string card, CaseActor actor, bool deep, CancellationToken cancellationToken, bool deepModel = true)
     {
         // Máquina: SEMPRE de quem escreveu — o especialista age com o token, o gh e as integrações do dono da máquina (card
         // 78723: nunca na máquina do dono do plano). Sem executor, o pedido espera uma máquina de quem escreveu.
@@ -1102,7 +1103,7 @@ public class CaseChatApplication(
         var candidates = new List<(Guid, string)> { (me, actor.Name) };
         try
         {
-            await queue.EnqueueSpecialistAsync(card, actor.AsExecutionActor(), candidates, deep, cancellationToken);
+            await queue.EnqueueSpecialistAsync(card, actor.AsExecutionActor(), candidates, deep, cancellationToken, deepModel);
         }
         catch (DomainException e)
         {

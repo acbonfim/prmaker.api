@@ -19,7 +19,7 @@ public partial class ExecutionQueueApplication
     public static bool SupportsSpecialist(ExecutionWorker worker) => !IsOlder(worker.AgentVersion, SpecialistAgentVersion);
 
     public async Task<ExecutionRequest?> EnqueueSpecialistAsync(string cardNumber, ExecutionActor requester,
-        IReadOnlyList<(Guid UserId, string Name)> ownerCandidates, bool deep, CancellationToken cancellationToken)
+        IReadOnlyList<(Guid UserId, string Name)> ownerCandidates, bool deep, CancellationToken cancellationToken, bool deepModel = true)
     {
         var card = CaseChat.NormalizeCard(cardNumber);
         var now = DateTimeOffset.UtcNow;
@@ -29,7 +29,7 @@ public partial class ExecutionQueueApplication
             if (active.Status == ExecutionRequestStatus.Queued)
             {
                 // Ainda não começou: lê a mensagem nova junto (e passa a investigar a fundo, se pedido).
-                if (deep) active.MarkDeep(now);
+                if (deep) active.MarkDeep(now, deepModel);
                 active.RunNow(now);
                 await SaveQuietlyAsync(cancellationToken);
                 await WakeWorkersAsync(active.OwnerUserId, cancellationToken);
@@ -66,7 +66,7 @@ public partial class ExecutionQueueApplication
 
         var request = new ExecutionRequest(card, ExecutionRequestKind.Specialist, ExecutionRequestSource.Case, owner.UserId, owner.Name,
             requester.UserId, requester.Name, null, session, target, null, false, now);
-        if (deep) request.MarkDeep(now);
+        if (deep) request.MarkDeep(now, deepModel);
         var saved = await AddRequestAsync(request, cancellationToken);
         await UpdateWaitReasonsAsync(owner.UserId, now, cancellationToken);
         return saved;
@@ -112,7 +112,35 @@ public partial class ExecutionQueueApplication
             ? new SpecialistRequester(r.RequestedByUserId, r.RequestedBy, r.OwnerUserId, r.OwnerName)
             : null;
 
-    private static string SpecialistPrompt(ExecutionRequest r, bool fresh)
+    /// <summary>
+    /// Card 80284: executor que recebe a skill no prompt de sistema (<c>--append-system-prompt-file</c>) — sem as voltas de
+    /// ler o SKILL.md (o de 77 KB virava arquivo salvo pelo Claude Code e era lido de novo, inteiro e em trecho).
+    /// </summary>
+    public const string SystemSkillAgentVersion = "1.16.0";
+
+    public static bool SupportsSystemSkill(ExecutionWorker worker) => !IsOlder(worker.AgentVersion, SystemSkillAgentVersion);
+
+    /// <summary>Skill do especialista pela chave da conversa (épico → gestão; PRMAKE → Governança; card → caso).</summary>
+    public static string SpecialistSkillOf(string chatKey) =>
+        EpicKey.IsEpic(ChatKey.CaseOf(chatKey)) ? "especialista-de-gestao"
+        : PrmakeKey.Is(ChatKey.CaseOf(chatKey)) ? "especialista-do-prmake"
+        : "especialista-do-caso";
+
+    /// <summary>Como o Claude recebe as instruções da skill: já no prompt de sistema ou lendo o SKILL.md.</summary>
+    internal static string SkillInstructions(string skill, bool inSystem) => inSystem
+        ? $"As instrucoes da skill {skill} JA ESTAO no seu prompt de sistema (o executor carregou o SKILL.md): NAO leia o SKILL.md; " +
+          $"as referencias dela (~/.claude/skills/{skill}/references/) so quando a skill mandar. NAO use a ferramenta Skill."
+        : $"Leia as instrucoes com `cat ~/.claude/skills/{skill}/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill.";
+
+    /// <summary>
+    /// Card 80284: cada ToolSearch é uma volta inteira do Claude (2 a 4 por sessão) — as ferramentas da conversa num select só.
+    /// </summary>
+    internal const string CaseToolsLine =
+        " Carregue as ferramentas do PRMake num UNICO ToolSearch: `select:mcp__prmake__prmake_case_context,mcp__prmake__prmake_case_messages," +
+        "mcp__prmake__prmake_case_reply,mcp__prmake__prmake_case_point,mcp__prmake__prmake_base_search,mcp__prmake__prmake_base_get` " +
+        "(outras so quando precisar, tambem juntas num select so).";
+
+    private static string SpecialistPrompt(ExecutionRequest r, bool fresh, bool inSystem = false)
     {
         var deep = r.Deep
             ? "\n\nPediram para INVESTIGAR A FUNDO: confirme no codigo/banco/arquivos antes de responder, sem pressa."
@@ -120,17 +148,18 @@ public partial class ExecutionQueueApplication
         // 0099: chave de épico (E123) = Mesa de gestão — skill especialista-de-gestao (cards seguem com especialista-do-caso).
         // 0116: conversa a mais (E123~2, PRMAKE~3) segue a skill do caso dela.
         if (EpicKey.IsEpic(ChatKey.CaseOf(r.CardNumber)))
-            return ManagementSpecialistPrompt(r, fresh);
+            return ManagementSpecialistPrompt(r, fresh, inSystem);
         // 0112: PRMAKE = conversa da Governança — skill especialista-do-prmake.
         if (PrmakeKey.Is(ChatKey.CaseOf(r.CardNumber)))
-            return PrmakeSpecialistPrompt(r, fresh);
+            return PrmakeSpecialistPrompt(r, fresh, inSystem);
         var start = fresh
-            ? $"Voce e o Especialista do caso do card {r.CardNumber} no PRMake. Leia as instrucoes com " +
-              "`cat ~/.claude/skills/especialista-do-caso/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. " +
-              $"Comece por prmake_case_context (card {r.CardNumber}) e responda as mensagens novas (prmake_case_messages) com prmake_case_reply."
+            ? $"Voce e o Especialista do caso do card {r.CardNumber} no PRMake. {SkillInstructions("especialista-do-caso", inSystem)} " +
+              $"Comece por prmake_case_context (card {r.CardNumber}) — ele ja traz no fim as mensagens novas — e responda com prmake_case_reply." +
+              CaseToolsLine
             : $"Mensagens novas na conversa do caso {r.CardNumber} ({r.RequestedBy} escreveu). Leia com prmake_case_messages (card {r.CardNumber}) " +
-              "e responda com prmake_case_reply, conforme a skill especialista-do-caso (se nao lembrar das regras, " +
-              "`cat ~/.claude/skills/especialista-do-caso/SKILL.md`).";
+              "e responda com prmake_case_reply, conforme a skill especialista-do-caso" + (inSystem
+                  ? " (no seu prompt de sistema)."
+                  : " (se nao lembrar das regras, `cat ~/.claude/skills/especialista-do-caso/SKILL.md`).");
         return start +
                "\n\nVoce e o guardiao do card: o que a pessoa PEDE na conversa voce executa pelas ferramentas do PRMake, com a integracao " +
                "de quem pediu — Timeline, horas e acoes do card, abrir PR, itens de trabalho e AJUSTES DO PLANO ATUAL (texto de etapa com " +
@@ -175,18 +204,22 @@ public partial class ExecutionQueueApplication
     /// 0099: prompt do especialista num épico da Mesa de gestão — skill <c>especialista-de-gestao</c> (guardião do épico:
     /// cards do DevOps com a integração de quem pediu, relatórios, duplicados, entendimento, RCA, PDF, itens do épico).
     /// </summary>
-    private static string ManagementSpecialistPrompt(ExecutionRequest r, bool fresh)
+    private static string ManagementSpecialistPrompt(ExecutionRequest r, bool fresh, bool inSystem = false)
     {
         var key = ChatKey.CaseOf(r.CardNumber);
         var chat = r.CardNumber;
         var start = fresh
             ? $"Voce e o Especialista de gestao do epico {key} (Mesa de gestao do PRMake — {key} e a chave do epico, NAO um card do DevOps). " +
-              $"Primeiro garanta as skills: `{ManagementSkillsCommand}` (Bash). Depois leia as instrucoes com " +
-              "`cat ~/.claude/skills/especialista-de-gestao/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. " +
-              $"Comece por prmake_case_context (card {chat}) e responda as mensagens novas (prmake_case_messages) com prmake_case_reply."
+              (inSystem
+                  ? $"{SkillInstructions("especialista-de-gestao", true)} Sem a tarefas-de-gestao na maquina: `{ManagementSkillsCommand}` (Bash). "
+                  : $"Primeiro garanta as skills: `{ManagementSkillsCommand}` (Bash). Depois leia as instrucoes com " +
+                    "`cat ~/.claude/skills/especialista-de-gestao/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. ") +
+              $"Comece por prmake_case_context (card {chat}) — ele ja traz no fim as mensagens novas — e responda com prmake_case_reply." +
+              CaseToolsLine
             : $"Mensagens novas na conversa {chat} do epico {key} ({r.RequestedBy} escreveu). Leia com prmake_case_messages (card {chat}) " +
-              "e responda com prmake_case_reply, conforme a skill especialista-de-gestao (se nao lembrar das regras, " +
-              $"`{ManagementSkillsCommand}` e `cat ~/.claude/skills/especialista-de-gestao/SKILL.md`).";
+              "e responda com prmake_case_reply, conforme a skill especialista-de-gestao" + (inSystem
+                  ? " (no seu prompt de sistema)."
+                  : $" (se nao lembrar das regras, `{ManagementSkillsCommand}` e `cat ~/.claude/skills/especialista-de-gestao/SKILL.md`).");
         return start +
                "\n\nVoce e o guardiao do epico: o que a pessoa PEDE na conversa voce executa pelas ferramentas do PRMake, com a integracao " +
                "de quem pediu — consultar, criar, editar e mover cards do DevOps (prmake_devops_*), gerir o epico e os cards dele " +
@@ -219,17 +252,21 @@ public partial class ExecutionQueueApplication
     /// 0112: prompt do Especialista do PRMake (Governança) — conhece o PRMake, lê skills/ações/ferramentas e, a pedido de um
     /// administrador, grava ajustes sem deploy (sempre com prévia e confirmação).
     /// </summary>
-    private static string PrmakeSpecialistPrompt(ExecutionRequest r, bool fresh)
+    private static string PrmakeSpecialistPrompt(ExecutionRequest r, bool fresh, bool inSystem = false)
     {
         var key = r.CardNumber;
         var start = fresh
             ? $"Voce e o Especialista do PRMake (conversa {key} da Governanca — {key} NAO e um card do DevOps). " +
-              $"Primeiro garanta a skill: `{PrmakeSkillsCommand}` (Bash). Depois leia as instrucoes com " +
-              "`cat ~/.claude/skills/especialista-do-prmake/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. " +
-              $"Comece por prmake_case_context (card {key}) e responda as mensagens novas (prmake_case_messages) com prmake_case_reply."
+              (inSystem
+                  ? $"{SkillInstructions("especialista-do-prmake", true)} "
+                  : $"Primeiro garanta a skill: `{PrmakeSkillsCommand}` (Bash). Depois leia as instrucoes com " +
+                    "`cat ~/.claude/skills/especialista-do-prmake/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill. ") +
+              $"Comece por prmake_case_context (card {key}) — ele ja traz no fim as mensagens novas — e responda com prmake_case_reply." +
+              CaseToolsLine
             : $"Mensagens novas na conversa {key} da Governanca ({r.RequestedBy} escreveu). Leia com prmake_case_messages (card {key}) " +
-              "e responda com prmake_case_reply, conforme a skill especialista-do-prmake (se nao lembrar das regras, " +
-              $"`{PrmakeSkillsCommand}` e `cat ~/.claude/skills/especialista-do-prmake/SKILL.md`).";
+              "e responda com prmake_case_reply, conforme a skill especialista-do-prmake" + (inSystem
+                  ? " (no seu prompt de sistema)."
+                  : $" (se nao lembrar das regras, `{PrmakeSkillsCommand}` e `cat ~/.claude/skills/especialista-do-prmake/SKILL.md`).");
         return start +
                "\n\nVoce conhece o PRMake como ninguem: leia antes de responder (prmake_gov_skills, prmake_gov_skill, prmake_gov_actions, " +
                "prmake_gov_tools, prmake_gov_history, prmake_rules). O que a pessoa PEDE para mudar voce grava pelo PRMake (prmake_gov_*), " +
@@ -299,7 +336,7 @@ public partial class ExecutionQueueApplication
                     ? (requester, r.RequestedBy)
                     : (r.OwnerUserId, r.OwnerName);
                 await EnqueueSpecialistAsync(r.CardNumber, new ExecutionActor(r.RequestedByUserId, r.RequestedBy, false),
-                    [home], r.Deep, cancellationToken);
+                    [home], r.Deep, cancellationToken, r.DeepModel);
             }
         }
         catch (Exception e) when (e is ExecutionPlanConcurrencyException or CaseNumberConflictException)

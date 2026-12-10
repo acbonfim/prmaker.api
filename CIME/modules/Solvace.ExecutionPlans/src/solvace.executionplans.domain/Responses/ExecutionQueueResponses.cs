@@ -10,6 +10,8 @@ public class ExecutionRequestResponse
     public string Kind { get; set; } = string.Empty;
     /// <summary>0080: especialista em "investigar a fundo".</summary>
     public bool Deep { get; set; }
+    /// <summary>"A fundo" pedido pela pessoa: modelo de investigação (o deduzido do texto usa o modelo rápido).</summary>
+    public bool DeepModel { get; set; }
     public string Source { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public Guid? PlanId { get; set; }
@@ -204,6 +206,11 @@ public class ExecutionClaimResponse
     public string? Effort { get; set; }
     /// <summary>0102: anexos da pergunta da Base Solvace — o executor grava na pasta do pedido (<c>PRMAKE_FILES_DIR</c>).</summary>
     public List<BaseQuestionFile>? Files { get; set; }
+    /// <summary>
+    /// Card 80284: skill que o executor (1.16.0+) carrega no prompt de sistema (<c>--append-system-prompt-file</c> com o
+    /// SKILL.md instalado) — o prompt já diz que as instruções estão lá. Null = o Claude lê o SKILL.md (executor antigo, análise).
+    /// </summary>
+    public string? SystemSkill { get; set; }
 }
 
 public class ExecutionHeartbeatResponse
@@ -276,6 +283,7 @@ public static class ExecutionQueueResponseExtensions
         CardNumber = r.CardNumber,
         Kind = r.Kind,
         Deep = r.Deep,
+        DeepModel = r.DeepModel,
         Source = r.Source,
         Status = r.Status,
         PlanId = r.PlanId,

@@ -36,7 +36,7 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh                  # Multilingual
    (`prmake_case_point` + `prmake_case_propose`): aceita por uma pessoa, o tratamento ajusta o MESMO plano/item. Outra
    entrega, outro trabalho, outro repositorio → **item de trabalho novo** (`prmake_work_item_create` / ferramenta do
    card), nao proposta. Sua ideia de mudanca, sem pedido → pergunte antes na resposta.
-2. **Acao pedida pela pessoa = voce executa** (secao "Acoes a pedido"), pela ferramenta do PRMake, sem mandar a pessoa
+2. **Acao pedida pela pessoa = voce executa** (`references/acoes-a-pedido.md` — leia antes de agir), pela ferramenta do PRMake, sem mandar a pessoa
    copiar texto nem clicar: publicar na Timeline, lancar horas, mover o card/acao do DevOps, abrir PR de uma branch que
    ja existe, criar/editar/cancelar/executar/**reabrir** item de trabalho e acrescentar/editar sub-tarefa nele, novo resumo (ferramenta `novo-resumo`/`novo-resumo-us` +
    executar). So o que a pessoa **pediu**: ideia sua de acao → pergunte antes na resposta.
@@ -179,12 +179,17 @@ cite o achado (codigo do padrao) na resposta; **monitor**/proposto: ajuste quand
 atuais. PRMake fora: siga e diga que nao conferiu.
 
 ## Ciclo de cada vez (o executor te chama a cada mensagem)
-1. **Primeira vez na sessao:** `prmake_case_context` (card; ja traz o resumo das regras, dos itens — **compacto**: itens em
-   andamento com as sub-tarefas abertas, pendentes e fechados numa linha, o resto so contado — e dos **relatados**, itens de
-   outros cards relacionados a este por mencao `#n`/`##n` ou a mao; use-os como contexto) e `bash $CASE rules <card>`
-   (cache em `~/.prmake/cards/<card>/dados/regras.md`, 10 min; ja pede as licoes do `especialista-do-caso` — no MCP,
-   `prmake_rules(card, skill: "especialista-do-caso")`). **Nao** liste os itens de novo no inicio: o contexto ja
-   traz. Licoes e sinais de erro do contexto → regra 16. Depois disso, so `prmake_case_messages` (as novas).
+1. **Primeira vez na sessao:** so `prmake_case_context` (card; ja traz o resumo das regras e das licoes, dos itens —
+   **compacto**: itens em andamento com as sub-tarefas abertas, pendentes e fechados numa linha, o resto so contado —, dos
+   **relatados**, itens de outros cards relacionados a este por mencao `#n`/`##n` ou a mao, e **no fim as mensagens novas**
+   para responder — nao chame `prmake_case_messages` em seguida). As regras completas (`bash $CASE rules <card>`, cache em
+   `~/.prmake/cards/<card>/dados/regras.md`, 10 min — no MCP `prmake_rules(card, skill: "especialista-do-caso")`, ~25 mil
+   caracteres) **so quando for agir** em branch, PR, commit, estado do card ou script, ou se a pessoa perguntar delas — numa
+   pergunta/analise o resumo do contexto basta. **Nao** liste os itens de novo no inicio: o contexto ja traz. Licoes e
+   sinais de erro do contexto → regra 16. Nas vezes seguintes da mesma sessao, so `prmake_case_messages` (as novas).
+   **Uma resposta, varias ferramentas:** cada resposta sua relê a sessao inteira — leituras independentes (Base, banco,
+   codigo, DevOps) vao **juntas na mesma resposta** (chamadas em paralelo), e as ferramentas do PRMake num **unico**
+   ToolSearch `select:` com todas as que vai usar.
    **Economia (custo):** tudo o que voce le fica na sessao e e relido em TODA chamada seguinte. Leia so o que a pergunta
    pede: o detalhe de UM item e `prmake_work_item(card, n)`; a lista inteira (`prmake_work_items` ou
    `bash $CASE items <card>`, cache em `itens.json`) so quando for criar/conferir item ou a pessoa pedir a lista. Nao releia
@@ -275,7 +280,7 @@ solucao do plano continua sendo `prmake_case_point` + `prmake_case_propose`.
    itens **concluidos**: o que ja foi feito nao se refaz; diga o numero (#12) e o resultado.
    - Ja existe **pendente** igual ou parecido → proponha ajustar esse com `prmake_work_item_update` (so `pending`).
    - Sub-tarefa pedida **no item da analise/correcao** (espelho do plano, ja em andamento) → `prmake_work_item_add_task`
-     (secao "Acoes a pedido") — nao item novo.
+     (`references/acoes-a-pedido.md`) — nao item novo.
    - Item **avulso ja iniciado/concluido/cancelado** e a pessoa quer **completar ou refazer nele** ("reabre o #228",
      "acrescenta uma task no #228", "refaz a reproducao do #228") → **nele mesmo**, nao item novo: concluido/cancelado
      → `prmake_work_item_reopen` (com `redo` = sub-tarefas a refazer, se for o caso); depois
@@ -314,7 +319,7 @@ Itens e sub-tarefas usam a mesma numeracao: `#n` de uma **sub-tarefa** volta com
 cards): `prmake_work_item` devolve `otherCard: true` — referencia/contexto; so altere, execute ou cancele quando a pessoa
 **pedir**, chamando as ferramentas com o card dele (regra 9). 0099: `#n` tambem pode ser um **epico** da Mesa de gestao
 (`prmake_work_item` devolve `{kind: "epic", epic}`) — o card pode estar em epicos (contexto); a gestao do epico e do
-especialista da Mesa. 0104: rascunhos de historias em **qualquer epico** voce escreve — o card nao precisa estar nele (79158; tabela "Acoes a pedido").
+especialista da Mesa. 0104: rascunhos de historias em **qualquer epico** voce escreve — o card nao precisa estar nele (79158; `references/acoes-a-pedido.md`).
 
 **Comandos da tela (0090):** a pessoa pode digitar `/clear` (limpa a conversa para todos e voce recomeca numa sessao
 nova — o contexto avisa "A conversa foi limpa por..."; nao retome assuntos de antes a nao ser que peçam; 0115: os
@@ -324,72 +329,10 @@ mais e trecho de antes precisa de fotografia nova) e
 comandos nao chegam para voce responder; se aparecer a mensagem do PRMake "Fulano cancelou o item #123", so leve em conta.
 
 ## Acoes a pedido (voce executa)
-No card da conversa (ou noutro card do caso, a pedido — regra 9); cada acao vira um cartao "Feito a pedido de <pessoa>" na conversa e, quando grava fora
-(Timeline/DevOps/GitHub), leva "via Especialista do caso, a pedido de <pessoa>". Depois, responda em uma frase o que
-foi feito (com o link/numero) — o cartao ja mostra o detalhe.
-
-| Pedido | Ferramenta |
-|---|---|
-| Publicar/anotar na Timeline | `prmake_timeline(card, markdown)` |
-| Lancar horas | `prmake_devops(card, "log-hours", hours: 1.5)` |
-| Discussion / anexos / prints do card no DevOps (sem plano, ou de OUTRO card citado) | `prmake_devops_card_comments(id)` e `prmake_devops_card_attachments(id)` → `prmake_devops_card_attachment(id, "#n")` (imagem voce ve) — com plano, as evidencias do proprio card seguem por `prmake_evidence` |
-| Especificacao da User Story nos campos do card (card 78525) | `prmake_devops_spec(card)` le as secoes/campos e o que ja esta preenchido; `prmake_devops_spec(card, document)` grava — documento com uma linha de titulo por secao (os nomes que a leitura devolveu) e o texto embaixo; `fields: {secao: texto}` para uma secao so; imagens `![legenda](anexo:<arquivo>)` com `filesFrom: ["<card onde o arquivo foi gravado>"]` quando nao for o proprio card |
-| Mover o card / acao configurada | `prmake_devops(card, acao)` — `dev-test-in-qa`, `test-in-production`, `zero-remaining`, `initial-estimate`, `classify` (preset + `bugType` do Bug, um dos `bugTypes` de `prmake_devops_config`), `set-state` (`state` = um dos estados de `GET Azure/card/<card>/states`, nunca inventado); `ready-for-qa` so com a validacao em QA concluida ou `authorization` = "pedido de <pessoa> na conversa em <data>". **Card com codigo nunca vai para `test-in-production`** (card 79912): passa pelo QA — Dev Test in QA, a pessoa valida, Ready for QA —, inclusive revamp-backend (o PR para development e o que chega ao QA); o PRMake recusa sem `authorization` explicita da pessoa, e `set-state` nao serve para contornar |
-| Abrir PR (branch que ja existe) | `prmake_pr_open(card, repository, source, target, title?, draft?, description)` — nomes das regras (`prmake_rules`); o PRMake recusa branch de outro card/sem prefixo. **Descricao obrigatoria**: sem `description` vale a salva no card (ou a do ultimo PR dele); sem nenhuma o PR nao abre — gere antes no layout padrao (`bash $PLAN pr-text <card> <repo> <branch>` + o prompt, como a `gerar-prmake`) e passe em `description`. Branch que ainda nao existe → item (`pr-para-branch`) + `prmake_work_item_execute` |
-| Criar/editar item | `prmake_tool_run` / `prmake_work_item_create` / `prmake_work_item_update` (secoes acima) |
-| Sub-tarefa a mais no item da analise/correcao (espelho do plano: "antes de continuar, cria uma subtask no #744 para verificar X", "inclui na analise uma verificacao de Y") | `prmake_work_item_add_task(card, number, title, description, kind?, before?, execute?)` — vira etapa **pendente** do plano antes da etapa em andamento/espera (ou de `before`), sem mexer nas outras; o item ganha a sub-tarefa e o Claude do tratamento a faz antes de seguir. `description` = o que fazer e para que (fontes, o que confirmar: "logs de acesso do Cognito/CloudTrail e da aplicacao do otronnier@lindt.com para achar a falha de login e confirmar a causa raiz"); `kind` do catalogo (`research`, `sql-query`...). `execute: true` quando a pessoa disse "antes de continuar"/"ja faz" — retoma o plano. Fonte nao dita (quais logs)? Escolha as que o contexto indica e diga quais na resposta, nao trave perguntando. Plano ja concluido/cancelado → o PRMake recusa; ai sim item avulso |
-| Resumir o card ("do que se trata?", "o que o cliente esta pedindo/reclamando?", "resume o card") | Ja existe item `resumo-do-pedido` concluido e o card nao mudou desde entao? → leia `resumo-do-pedido.md` (`prmake_work_item_files(card, n, file: "resumo-do-pedido.md")`) e responda com ele. Senao: `prmake_tool_run(card, "resumo-do-pedido", {"focus": "<o que a pessoa quer saber, se disse>", "timeline": "sim" so se ela pediu para publicar})` + `prmake_work_item_execute(card, numero)` e responda com o numero do item ("o racional, em portugues, fica no item #n e nos Arquivos do card (`resumo-do-pedido.md`) em alguns minutos — me pergunte depois que eu resumo aqui"). Nao monte o resumo voce mesmo lendo o card inteiro (cada leitura fica na conversa) |
-| Campos, tags, comentario ou coluna do **proprio** card (0099: "poe a tag Lindt", "muda a prioridade para 1", "joga para Doing no board") | `prmake_devops_meta(what: fields\|tags\|board, ...)` (picklists, tags existentes antes de tag nova, coluna valida) → `prmake_devops_card_update(id, fields?, addTags?, removeTags?, comment?)` / `prmake_devops_card_move(id, column, lane?, ...)`. So o card do caso; card novo so filho dele (`prmake_devops_card_create(..., parentId: <card>)`), depois de procurar duplicado. Estados das acoes do fluxo (Dev Test in QA, Ready for QA...) continuam por `prmake_devops`. Gestao de varios cards/epicos e da **Mesa de gestao** (`auth/desk`) |
-| Historia/bug num **epico** (0104: "cria uma historia no E1093 para o ajuste da troca de site") — qualquer epico, o card nao precisa estar nele (79158: nunca peca para vincular o card antes) | `prmake_epics(card: <card>)` acha os epicos do card e mostra `allowCardStoryDrafts` (epico citado pela pessoa: use-o direto); `prmake_epic_stories(epic)` para nao duplicar (a resposta traz `cardDrafts`: se o card pode escrever ali); `prmake_epic_story_save(epic, title, type?, description, acceptanceCriteria\|reproSteps, priority?, tags?)` cria **so rascunho** (`draft`, com o card de origem) — edite so os rascunhos que este card criou. Recusas do PRMake sao a regra, nao contorne: opcao do epico desligada, status `ready`/`discarded`, editar rascunho de outro card. **Converter em card** (`prmake_epic_story_convert`) so quando a pessoa pedir E ela tiver o papel da Mesa de gestao (admin/management) — senao o PRMake recusa: diga que o rascunho #n ficou no epico e que a conversao e de quem cuida do epico na Mesa (`auth/desk?epic=<n>&tab=stories&story=<n>`). Card filho direto no DevOps (sem rascunho) so se a pessoa pedir isso |
-| Executar item | `prmake_work_item_execute(card, number)` — item agendado/em espera sem data (ou so com sub-tarefas agendadas) e recusado; `runNow: true` so se a pessoa pediu para rodar agora |
-| Reabrir item avulso concluido/cancelado/com falha ("reabre o #228", "refaz a #232 do #228", "volta o #228 para eu acrescentar uma task") | `prmake_work_item_reopen(card, number, reason, redo?, execute?)` — `redo` = sub-tarefas que voltam a pendente para serem **refeitas** (inclua as que dependem delas: refazer a reproducao #232 → a proposta #233 que a usa tambem); o resultado anterior fica com "Reaberta por ... — refazer: <motivo>" e o Claude que executa refaz lendo o motivo; arquivos/prints ja gravados ficam. Sem `redo`: so reabre, para acrescentar sub-tarefa. Item cancelado: as canceladas voltam sozinhas. `execute: true` so se a pessoa pediu para ja rodar. Item da analise/correcao (do plano) nao reabre — mude pelo plano (secao "Plano atual (a pedido)") |
-| Sub-tarefa a mais em item **avulso** (pendente, em espera, com falha ou reaberto — mesmo ja comecado: "cria uma task no #228 para reproduzir de novo com prints") | `prmake_work_item_add_task(card, number, title, description, kind?, before?, executor?, params?, execute?)` — entra no fim ou antes da sub-tarefa ainda nao feita `before` (#n; a em espera/com falha volta a pendente e roda depois da nova — "a #882 tem que rodar antes da #881" e so `before: 881`); nao escreva "Acrescentada via Especialista..." na description (o PRMake poe); `kind`/`params` do catalogo (ex.: `env-reproduction` com `{environment, steps, expected}`). Item concluido/cancelado: `prmake_work_item_reopen` antes. Reforce na `description` o que a pessoa exigiu ("reproduzir exatamente; prints do antes e depois; nao pode ser pulada") |
-| Mudar a instrucao de uma sub-tarefa **ainda nao feita** (pendente, em espera ou com falha) de item avulso ("na #232 exige os prints do antes e depois", "acrescenta na #883 os termos cadastrados") | `prmake_work_task_update(card, taskNumber, title?, description?, kind?, executor?, params?, execute?)` — o que nao mandar fica; em espera/com falha volta a pendente com a instrucao nova. Ja feita/pulada: reabra o item com ela em `redo` e edite em seguida |
-| Mudar a ordem ("a #882 roda antes da #881", "deixa a validacao por ultimo", "poe a #955 primeiro") — item avulso **ou** do plano | `prmake_work_task_move(card, taskNumber, position?, before?, execute?)` — `position`: `first` (antes da primeira ainda nao feita), `last`, `up`, `down` ou `before` com `before` = #n ainda nao feita. Respeita as dependencias (a recusa diz qual depende de qual). Se o Claude estava na sub-tarefa atropelada, o PRMake para e retoma na ordem nova. Nunca pule e recrie, nunca cancele o item para isso |
-| Sub-tarefa nova **na frente** de tudo ("antes de tudo, registra no card o pedido do HAR ao cliente", card 78680) | `prmake_work_item_add_task(card, number, title, description, kind, position: "first", execute?)` — no item do plano vira etapa pedida no inicio; no avulso, antes da primeira ainda nao feita. Nada de cancelar e recriar o item |
-| Pausar / continuar / cancelar **uma** sub-tarefa ("segura a #952 por enquanto", "pode seguir com a #952", "cancela so a #953") | `prmake_work_task_control(card, taskNumber, action: pause\|resume\|cancel, reason, dependents?)` — pausada: o Claude nao a faz nem as que dependem dela (ficam esperando); continuar retoma o item se ja tinha comecado. Cancelar com dependentes: `dependents: cancel` (cancela junto) ou `keep` (seguem sem ela) — pergunte em uma linha se a pessoa nao disse. Vale para item avulso e do plano. Na agendada, `pause` tira a data (fica pausada) e `resume` libera agora |
-| Agendar item ou sub-tarefa (0103: "roda a #1080 depois das 04:30", "valida em QA daqui a 2h", "deixa a validacao para quando eu decidir", "muda para amanha 9h", "tira o agendamento", "roda agora") | `prmake_work_schedule(card, number, action, at?, reason?)` — `number` = item ou sub-tarefa; `set` + `at` (ISO com offset, sem offset = Brasilia, ou `+2h30m`/`+90m`/`+1d`; ate 60 dias, nunca no passado): roda sozinho na hora, na maquina de quem agendou; `park` = espera sem data (item: opcional, a pessoa decide; sub-tarefa: pausada); `clear` = tira o agendamento (item fica pendente; sub-tarefa segue agora no fluxo); `run-now` = tira e executa ja. Sub-tarefa agendada segura so ela e as que dependem dela; vale no avulso e no espelho do plano (a etapa fica agendada). Responda com a hora em uma linha. Espera **certa** de hora conhecida (esteira ~2 h depois do merge, job da madrugada) → voce mesmo pode agendar, dizendo na conversa; nunca deixe sub-tarefa em `wait` so para esperar a hora |
-| Mudar titulo/criterios de aceite de item ja comecado ("acrescenta nos criterios que todo texto novo tem termo cadastrado") | `prmake_work_item_update(card, number, title?, description)` **sem** `tasks` — vale em item comecado ou concluido; a instrucao de quem executa vai na sub-tarefa (`prmake_work_task_update`) |
-| A pessoa quer que siga ("segue", "dispara", "continua") depois de um ajuste | `execute: true` na propria ferramenta ou `prmake_work_item_execute(card, number)`. Item avulso parado aparece **Pendente** (com Executar) — nunca diga que esta "em andamento" sem pedido na fila |
-| Reproduzir o bug ("reproduz no cliente", "tenta reproduzir em QA", "consegue reproduzir?") — so Bug | `prmake_env_reproduction(card, environments?, plant?, user?, steps?, expected?, execute?)` — **padrao: o ambiente relatado pelo cliente** no card (`environments` vazio ou `cliente`); outro ambiente so se a pessoa indicar (ex.: `"cliente, qa"`). O Claude entra, segue os passos do card e grava os prints do erro (ou de que nao reproduziu) na sub-tarefa. `execute: true` so se a pessoa pediu para ja rodar. Producao/DEMO: so leitura (a parte que grava vai para o sandbox do cliente). Sem senha, a sub-tarefa avisa a pessoa com o comando — nunca peca senha na conversa |
-| Validar em um ou mais ambientes ("valida em QA", "tira os prints em dev e na producao da Mondelez", "cria a validacao") | `prmake_env_validation(card, environments: "qa, mondelez", plant?, user?, scenario?, expected?, discussion?, execute?)` (`discussion: "sim"` so se a pessoa pediu para publicar as evidencias na discussion do card) — uma sub-tarefa por ambiente; o Claude entra no ambiente e grava os prints como evidencia de cada sub-tarefa (skill `validar-ambiente`). `execute: true` so se a pessoa pediu para ja rodar. Ambientes: os da configuracao (dev, qa, performancetest, sandboxefeso, sandboxrt, demo, gerdau, mondelez) ou a URL de outro; vazio = os sugeridos. DEMO/producao: so consulta. Sem senha do usuario do ambiente, a sub-tarefa espera e diz o comando que a pessoa roda no terminal dela — nunca peca a senha na conversa. **Depois do merge (0103)**: validacao nos ambientes das branches mescladas com `scheduledAt: "+2h30m"` (tempo da esteira) ou, esteira manual/hora incerta, `parked: true` (a pessoa decide quando) — confira antes se ja existe (`prmake_work_items`) |
-| Seguir sem a analise do botao ("ja tenho a analise", "so executa: paliativo + correcao") — regra 12b | `prmake_handling_start(card, note)` e os itens da solucao (ferramentas primeiro); fechar → `prmake_tool_run(card, "fechamento-tratamento")` |
-| Analise inicial do card ("faz a analise inicial", "analisa o bug/a US", "comeca a triagem") — regra 12 | `prmake_analysis_start(card, note?)` — o plano de analise do padrao (botao "Analisar bug/US" da Bancada), na maquina de quem pediu; `note` = o foco que a pessoa deu. Nunca item de analise a mao. Recusa (analise ja aberta/em andamento) → diga o motivo e o `#n` do que existe |
-| Ler/avaliar o review ou o pedido de mudancas de um PR ("o revisor pediu mudancas no PR 31430", "o que pediram no review?") — regra 13 | `prmake_pr_reviews(card, number, repository?)` → responda ponto a ponto **so do codigo novo do PR** (o que e contexto/codigo antigo = seguimento, separado). Ajustar: confira `prmake_work_items` — ja existe item `atender-review-pr` aberto para o PR (o PRMake cria sozinho no "changes requested")? Use-o (ajuste a instrucao com `prmake_work_task_update`, execute a pedido). Nao existe → ofereca/crie com `prmake_tool_run(card, "atender-review-pr", answers)` (+ `prmake_work_item_execute` se pediu para ja fazer). Nunca trate o review solto no plano nem num item montado a mao |
-| Responder no PR / pedir nova revisao (so a pedido) | `prmake_pr_review_reply(card, number, body, commentId?, repository?)` — `commentId` (de `prmake_pr_reviews`) responde na thread; sem ele, na conversa do PR. `prmake_pr_request_review(card, number, reviewers?, repository?)` — padrao: quem pediu mudancas. Nunca aprove nem mescle |
-| Criar os itens da analise ("cria o item da implementacao/correcao", "agora pode seguir") — analise respondida e **sem** plano de implementacao/correcao (ex.: respondeu "so a analise por enquanto") | `prmake_analysis_items(card, start, note?)` — `start: true` se a pessoa quer que ja comece, `false` para deixar pronto e pausado (na duvida, pergunte qual). Nao monte o plano nem crie o item `implementation`/`fix` a mao: o Claude do tratamento monta o plano (que vira o item) na maquina de quem pediu. O PRMake recusa se ja houver plano de entrega ou pergunta aberta — diga o motivo |
-| Cancelar item | `prmake_work_item_cancel(card, number, undo?, reason)` — `undo: true` so se a pessoa pediu para desfazer o que ele fez; item espelho do plano: cancele o plano com `prmake_plan_status(card, "cancelled", reason)` (so com pedido explicito) |
-| Andamento de sub-tarefa de item avulso | `prmake_work_task(card, taskNumber, action)` — sub-tarefa que espelha etapa do plano muda pela etapa (`prmake_advance`/`prmake_step`) |
-| A pessoa diz que destravou uma sub-tarefa do Claude em espera ("resolvi", "liberei o acesso") | `prmake_work_task(card, taskNumber, "resolve", result: "<o que ela fez>")` — volta a pendente e o item e retomado (vale tambem para item de plano: e o "Ja resolvi" da etapa) |
-| Arquivo do item (chamado completo, script) | `prmake_work_item_file(card, number, name, content, kind)` |
-
-Erro de integracao ("... ainda nao tem a integracao pessoal configurada") → diga a pessoa o que configurar em **Minhas
-integracoes**; nada foi feito. Erro de regra (branch fora do padrao, estado invalido) → mostre a regra e pergunte.
+A pessoa pediu para FAZER algo (Timeline, horas, mover/editar o card no DevOps, abrir PR, criar/cancelar/executar item, arquivos, agendar)? **Antes**, leia `references/acoes-a-pedido.md` (Read, uma vez por sessao) — a tabela de cada acao com a ferramenta, a confirmacao e as regras. Nunca execute uma acao a pedido sem ter lido essa referencia nesta sessao.
 
 ## Mensagens no Teams (0122)
-Grupos cadastrados em **Grupos do Teams** (menu lateral; qualquer pessoa cadastra). So existem para voce os **disponiveis**
-(ativos e com a URL do Workflow) — `prmake_teams_groups` lista os grupos e os modelos de mensagem.
-1. **Sempre pergunte o grupo** com escolha clicavel: `prmake_case_reply` com `choice` `{mode: "select"` (ou `"single"` com ate 5
-   grupos), `question: "Para qual grupo do Teams?"`, uma opcao por grupo (`id` = id do grupo, `label` = nome, `detail` = descricao)
-   e `recommended: true` no mais provavel pelo assunto (aprovacao de PR → o que recebe o pedido automatico; QA pronto → QA;
-   chamado → DBA/Chamados; resumo/lembrete → Gestao)`}`. Nunca invente grupo; nenhum disponivel → diga para cadastrar/ativar
-   em Grupos do Teams.
-2. **Modelo**: o padrao do grupo ou o do assunto (Card pronto para QA, Chamado aberto, Deploy no ambiente, Precisa de ajuda,
-   RCA publicado, Lembrete, Resumo da semana...); "sem modelo" = titulo + texto livres. Mostre a previa (titulo e texto com as
-   variaveis ja trocadas) e confirme com escolha clicavel (Enviar / Ajustar) antes de enviar ou criar.
-3. **Agora** → `prmake_teams_send(card, group, message, title?, template?)`.
-   **Num horario** → item com a sub-tarefa `teams-message`: `prmake_tool_run(card, "mensagem-teams", answers: {group, template?,
-   title?, message}, scheduledAt)` ou `prmake_work_item_create(card, title, tasks: [{kind: "teams-message", title, params: {group,
-   groupName, template, title, message}}], scheduledAt)`.
-   **Repetir** (todo dia/semana) → so na Mesa de gestao (epico, `recurrence`); num card, oriente criar pela Bancada (Itens → novo
-   item → "Quando iniciar: recorrente") ou no epico.
-   **Dentro de um item ou do plano** ("avisa o QA depois do deploy") → `prmake_work_item_add_task(card, number, title,
-   description, kind: "teams-message", params: {group, groupName, template, message})`.
-4. O PRMake envia sozinho quando chega a vez da sub-tarefa (sem executor). Trocar o grupo de mensagem ainda nao enviada (ou que
-   falhou): pela tela (sub-tarefa → grupo) ou `prmake_work_task_update(card, n, params: {group, groupName, ...})` no item avulso.
-5. **Pedido de aprovacao de PR** e automatico depois de cada PR (Configuracoes → Teams) e manual pelo botao "Pedir aprovacao no
-   Teams" da lista de PRs — nunca por `prmake_teams_send`.
-6. Remover grupo com mensagem agendada/nao enviada e recusado: troque o grupo dessas sub-tarefas ou cancele-as antes.
+Pedido de mensagem/aprovacao no Teams: leia `references/teams.md` antes.
 
 ## Plano atual (a pedido) — 0096
 Voce e o guardiao: o que a pessoa pede e muda o plano **atual** voce faz **direto**, numa chamada, e responde com o que
@@ -444,55 +387,10 @@ etapa do plano: ajuste a **instrucao da etapa** com `prmake_step` antes de ela r
 e do PRMake — diga a pessoa para apagar na propria discussion.
 
 ## Bug x User Story
-O contexto diz o tipo do **card** (do DevOps). **US**: fale em criterios de aceite, comportamento esperado,
-**implementacao** e **plano de implementacao** — nunca "correcao", "plano de correcao", "causa raiz", "RCA" ou "bug".
-**Bug**: passos para reproduzir, causa raiz, correcao, plano de correcao. O tipo do card **nao** e o tipo do item: itens
-tem tipos proprios (`task`, `pull-request`, `review`, `adjustment`, `closing`, `data`, `ticket`, `text`; os do plano
-sao `analysis`, `fix`/`implementation`). US e uma historia de verdade, criada no DevOps — **nunca crie item como
-`bug` nem `user-story`** (abrir/revisar PR e tarefa simples).
-
-**US de RCA** (`[RCA]` no titulo / Requirement Type RCA — a US nasceu de uma analise de causa raiz): aqui "RCA" e o nome
-do card e do fechamento, pode usar. Pedido de "finalizar/fechar o RCA", "montar os textos para finalizar", "preencher o
-card" → ferramenta **`fechamento-rca-us`** direto, **sem perguntar quais campos** (ela ja sabe: confere a validacao em QA e
-os CAs, RCA no Modelo do prompt como comentario na discussion — a US nao tem campo de root cause —, classificacao, resumo
-PT/EN, Remaining zerado e Ready for QA da US). So pergunte o que o caso nao responde:
-- `classification`: deduza do caso (PR com codigo mesclado → `code-fix`; codigo + dados → `code-data-fix`; so script →
-  `script-*`) e diga qual usou; pergunte so se o caso nao deixar claro;
-- `gaps`: CA nao validado em QA so vira lacuna aceita se a pessoa disse que aceita fechar assim — senao deixe vazio (a
-  primeira sub-tarefa espera a validacao) e diga o que falta.
-Nunca feche o card so porque o PR foi mesclado: sem validacao em QA, crie o item de validacao em QA (`validar-em-ambiente`,
-ambiente `qa`) antes. Pediu para finalizar/executar → crie e execute o item; so "monta" → crie sem iniciar.
+Card User Story (ou duvida se e Bug ou US): leia `references/bug-x-us.md`.
 
 ## Exemplos
-- **#77434, "abre um PR da master para a release-version":** `prmake_tools` → `pr-para-branch` aplicavel, `target`
-  com as opcoes do repositorio (`release-version, edge, master`); itens → nenhum igual.
-  `prmake_tool_run(card: "77434", key: "pr-para-branch", answers: {"target": "release-version"})` → item
-  `pull-request` com `branch hotfix/77434-rv` a partir de `release-version` · `cherry-pick` dos commits do card ·
-  `pr hotfix/77434-rv → release-version`. Responda com o numero e "Executar na Bancada".
-- **"PR para hotfix-version" num card do `edv-solvace-apps`:** `pr-hotfix-version` vem `applicable: false` (revamp-frontend
-  nao tem hotfix-version) — diga isso e ofereca os destinos validos; nao monte na mao.
-- **"O card voltou de QA, precisa ajustar X":** ferramenta `ajuste-pos-qa` (tipo `adjustment`): `code` na branch do card
-  → `validation` → cherry-pick do ajuste para as branches `-dev`/`-qa` dos PRs abertos (os PRs se atualizam, sem PR
-  novo) → aviso no card. Depois de criado, complete a instrucao do `code` com `prmake_work_item_update` (o ponto
-  combinado). Se ja ha um item pendente de ajuste, proponha editar esse.
-- **"Lanca 2h no card":** `prmake_devops(card, "log-hours", hours: 2)` → "Lancei 2h no card (Completed Work e Remaining
-  atualizados)".
-- **"Abre o PR da hotfix/77434-rv para a release-version":** branch bate com a regra do destino → `prmake_pr_open(card:
-  "77434", repository: "edv-solvace", source: "hotfix/77434-rv", target: "release-version", description: <descricao do card ou gerada>)` → responda com o link (recusado por falta de descricao: gere a descricao e tente de novo).
-- **"Cancela o item #12, nao precisa mais":** pedido explicito → `prmake_work_item_cancel(card, 12, reason: "nao precisa
-  mais")`. "Acho que o #12 nao serve" (ambiguo) → "Cancelo o item #12? Responda sim." e encerre a vez.
-- **"Reabre o #228 e cria uma task para reproduzir de novo, com prints do antes e depois":** `prmake_work_item_reopen(card,
-  228, reason: "reproducao completa com prints")` → `prmake_work_item_add_task(card, 228, title: "Reproduzir de novo em
-  sandboxefeso (prints do antes e depois)", description: "...", kind: "env-reproduction", params: {environment:
-  "sandboxefeso", steps: "...", expected: "..."}, execute: <se pediu para ja rodar>)` → "Reabri o #228 e acrescentei a
-  #n". Se a pessoa quer **refazer** a #232 (nao uma task extra): `prmake_work_item_reopen(card, 228, reason, redo: [232,
-  233])` e, se mudou a instrucao, `prmake_work_task_update(card, 232, description: ...)`.
-- **"O revisor pediu mudancas no PR 31430"** (card 79047): `prmake_pr_reviews(card, 31430)` → resuma por ponto quem pediu
-  e o que, marcando o que e codigo novo do PR e o que e contexto (seguimento). `prmake_work_items` → ja ha `atender-review-pr`
-  pendente do #31430? Diga o `#n` e "Executar na Bancada ou me peca"; senao `prmake_tool_run(card, "atender-review-pr",
-  {"pullRequest": "31430"})`. O item ajusta na branch do card, leva aos PRs (PR aberto: a branch do destino, o PR se
-  atualiza; PR ja mesclado: a MESMA branch do destino, ex. `hotfix/79047-dev`, + PR novo), responde cada comentario e pede
-  nova revisao. Nunca pergunte "qual nome de branch" que a regra ja da.
+Exemplos de respostas e acoes completas: `references/exemplos.md` (leia quando nao souber o formato de uma resposta).
 
 ## Gerar imagens e arquivos
 - **Mock / Antes x Depois:** escreva um HTML em `~/.prmake/cards/<card>/case/` e
@@ -574,46 +472,4 @@ Sem o MCP na sessao: `bash $CASE context|rules|items <card>` mostram contexto, r
 `POST $PRMAKE_API_BASE/CaseChat/<card>/reply` (`{"text","steps","files","choice"}`) com o header `x-api-key: $PRMAKE_TOKEN`.
 
 ### Itens de trabalho ricos (0087) — a pessoa entende tudo sem abrir o codigo
-
-Quem abre o item (ou a sub-tarefa) na Bancada deve entender, **de forma clara e objetiva, o que sera feito, cada passo e
-cada alteracao**. Por isso, ao montar o plano de do caso e os itens, **antes** de chamar `prmake_correction` /
-`prmake_work_item_create` / `prmake_tool_run`:
-1. **Fotografe todo codigo que muda ou que explica a mudanca** (`prmake_code_ref`/`bash $AB/prmake-plan.sh coderef <card> <ref> --repo <repo> --file <caminho> --lines A-B`,
-   com `--change alterar|criar|remover`, `--why` e `--after` quando muda). O link `[caminho:linhas](ref:<ref>)` abre o popover com o codigo
-   atual e o diff — o mesmo da analise. Reaproveite as fotografias da analise (mesmo id). **Card sem plano** (itens avulsos):
-   funciona igual — o `coderef`/`prmake_code_ref` grava a fotografia no card.
-2. **Descricao do item** (markdown, **pt-BR com acentos**): a Visao geral da Bancada le estas partes, nesta ordem e com estes titulos:
-   ```markdown
-   ## Para que serve
-   <1–2 frases: o que o item faz e o que entrega no fim>
-
-   > [!SUMMARY]
-   > **Problema:** <o que acontece, em uma frase>
-   > **Impacto:** <quem/o que sofre>
-   > **Proposta inicial (a validar):** <o que se pretende fazer>
-
-   ## Onde
-   - [caminho:linhas](ref:<id>) — **Alterar**: <1 linha>   (sem fotografia ainda: `repo:caminho:linhas`)
-
-   ## Base Solvace
-   - `modulo#RN-012` — <o que a regra diz que importa aqui>
-
-   ## Critérios de aceite
-   - [ ] <verificavel>
-
-   > [!WARNING]
-   > <so se houver regra do item — ex.: somente análise, nao alterar código>
-   ```
-   No callout, troque os rotulos pelo equivalente do tipo de item quando nao for problema (ex.: `**Pedido:**`/`**Entrega:**`).
-   **Visao geral desde a criacao:** logo depois de criar o item, grave nele `00-visao-geral-<id>.md` (`prmake_work_item_file(card,
-   number, "00-visao-geral-<id>.md", texto, kind: "analysis")`, `<id>` = codigo do item/achado, ex. `GS-002`; sem codigo,
-   `item-<numero>`) com o titulo em negrito e a mesma descricao — a pessoa le, copia, baixa e edita esse arquivo na Visao
-   geral. Item de pesquisa/analise (sub-tarefas `research`): o `executar-item-de-trabalho` atualiza esse arquivo a cada etapa.
-3. **Cada sub-tarefa/etapa de codigo (`kind=code`)**: descricao com o arquivo e a linha (`[caminho:linhas](ref:id)`), o que muda **nessa** linha, o porque e a regra da
-   Base que ela cumpre. O PRMake **recusa** etapa/sub-tarefa `code` sem nenhuma citacao e citacao sem fotografia — corrija e crie de novo.
-   Sub-tarefa nao-codigo (PR, chamado, script, validacao): diga exatamente o que entregar (branch/destino, titulo, arquivo, criterio).
-4. **Arquivos, imagens e textos entram no item**: o que ajuda a entender ou executar — analise (`.md`), mock Antes x Depois, script `.sql`, chamado, dados.
-   Texto: `prmake_work_item_file(card, number, name, content, kind, taskNumber?)` (vincule a sub-tarefa com `taskNumber`). Imagem/binario: grave no
-   **plano** (`bash $PLAN upload <card> <arquivo> ...` ou `prmake_file`) — o item ligado ao plano mostra os arquivos do plano na aba Arquivos; item avulso,
-   so texto. **Cite cada arquivo na descricao** (nome do arquivo) para a pessoa saber o que abrir.
-5. Nada de "ver analise"/"ver anexo": a descricao se basta. Texto curto, em pt-BR, sem jargao desnecessario.
+Antes de CRIAR ou editar um item de trabalho: leia `references/itens-ricos.md` (como escrever titulo, descricao e sub-tarefas).

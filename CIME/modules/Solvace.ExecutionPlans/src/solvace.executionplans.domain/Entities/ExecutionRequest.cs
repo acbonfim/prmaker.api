@@ -183,13 +183,20 @@ public class ExecutionRequest
     /// contexto inteiro, e o da análise não serve à correção (que lê só o resumo deixado no plano).
     /// </summary>
     public bool NewSession { get; private set; }
-    /// <summary>0080: especialista em "investigar a fundo" (modelo de investigação).</summary>
+    /// <summary>0080: especialista em "investigar a fundo" (instruções e esforço de investigação).</summary>
     public bool Deep { get; private set; }
+    /// <summary>
+    /// "A fundo" pedido pela pessoa (botão/marcação): só então vai o modelo de investigação (Opus). O "a fundo" que o PRMake
+    /// deduz do texto (<see cref="DiagnosisIntent"/>) investiga com o modelo rápido e esforço alto — card 80284: "é bug ou
+    /// erro de uso?" subia para o Opus só por conter "bug".
+    /// </summary>
+    public bool DeepModel { get; private set; }
 
-    public void MarkDeep(DateTimeOffset now)
+    public void MarkDeep(DateTimeOffset now, bool model = true)
     {
-        if (Deep || Status != ExecutionRequestStatus.Queued) return;
+        if (Status != ExecutionRequestStatus.Queued || (Deep && (DeepModel || !model))) return;
         Deep = true;
+        DeepModel |= model;
         UpdatedAt = now;
     }
 
