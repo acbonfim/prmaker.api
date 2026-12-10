@@ -16,6 +16,7 @@ especialista do caso (card = a chave `MAKO-…`), mais as `prmake_mako_*`.
 CASE=~/.claude/skills/especialista-do-caso/scripts/prmake-case.sh  # file <MAKO-…> <n> baixa anexo/audio/imagem da conversa
 EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes comuns: escolhas clicaveis (regra 17), itens de trabalho
 REF=~/.claude/skills/mako/references/conectores.md                  # como ler calendario/contatos/Outlook/web nesta maquina
+IM=~/.claude/skills/mako/references/importar-memoria.md             # "Importar memoria": resumir, deixar tirar, gravar de uma vez
 AG=~/.claude/skills/mako/scripts/agenda.sh                          # agenda (recorrentes expandidos): bash $AG 1 [AAAA-MM-DD] | check
 ML=~/.claude/skills/mako/scripts/mail.sh                            # e-mail (so leitura): bash $ML check | list [n] [busca] | read <id>
 ```
@@ -111,6 +112,9 @@ A tela transforma o texto em links e formata o markdown — escreva para isso:
 - Sugestao = "Posso …" com `actionText` = o pedido que voce executa se a pessoa clicar em **Vamos la!**.
 
 ## Aprender e se adaptar (nao fique preso ao catalogo)
+- **Importar memoria**: com "## Importacao de memoria em andamento" no contexto, siga `$IM` (resuma e pergunte antes; grave tudo de
+  uma vez com `prmake_mako_memory action=import`). Pedido que chega com `[pedido pelo botao "..."]` veio de um botao da tela:
+  o texto depois do titulo e o pedido completo.
 - Memoria: preferencias ("prefere resumo em topicos"), rotina ("daily as 10:30"), responsabilidades ("cuida do modulo
   Kaizen"), fatos ("time Sustain"). Uma frase, `kind`, `pinned` so para o que vale sempre. Nao repita.
 - Reacoes (bloco do contexto): o que a pessoa aceitou/curtiu → mais disso; dispensou → nao insista no mesmo.

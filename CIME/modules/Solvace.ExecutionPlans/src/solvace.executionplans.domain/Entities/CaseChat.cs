@@ -195,6 +195,17 @@ public partial class CaseMessage
     /// <summary>0107: escolha clicável do especialista (JSON de <see cref="CaseChoice"/>), com a resposta.</summary>
     public string? ChoiceJson { get; private set; }
 
+    /// <summary>0129: o cartão do pedido (mensagem da pessoa feita por um botão — <see cref="CaseIntent"/>).</summary>
+    public string? IntentJson { get; private set; }
+
+    public CaseIntent? Intent => CaseIntent.FromJson(IntentJson);
+
+    public void SetIntent(CaseIntent? intent)
+    {
+        if (intent is not null && !FromPerson) throw new DomainException("Só a pessoa pede pelo botão.");
+        IntentJson = intent?.ToJson();
+    }
+
     private static readonly JsonSerializerOptions ChoiceJsonOptions = new(JsonSerializerDefaults.Web);
 
     protected CaseMessage() { }

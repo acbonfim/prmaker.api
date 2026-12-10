@@ -25,9 +25,11 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
     };
 
     [McpServerTool(Name = "prmake_mako_memory")]
-    [Description("Memoria do Mako sobre a pessoa. action: list | save | delete. save: text (uma frase), kind (preference|routine|responsibility|fact), " +
-                 "pinned (so o que vale sempre), id (para editar). Grave so o que e duradouro e util; nao repita o que ja existe.")]
-    public Task<string> Memory(string action, string? text = null, string? kind = null, bool? pinned = null, Guid? id = null, CancellationToken ct = default) =>
+    [Description("Memoria do Mako sobre a pessoa. action: list | save | delete | import. save: text (uma frase), kind (preference|routine|responsibility|fact), " +
+                 "pinned (so o que vale sempre), id (para editar). Grave so o que e duradouro e util; nao repita o que ja existe. " +
+                 "import (Importar memoria, depois que a pessoa confirmou a lista): items = JSON [{\"text\":\"...\",\"kind\":\"preference\",\"pinned\":false}] — grava tudo de uma vez (max 80).")]
+    public Task<string> Memory(string action, string? text = null, string? kind = null, bool? pinned = null, Guid? id = null, string? items = null,
+        CancellationToken ct = default) =>
         Safe(async () =>
         {
             var owner = Owner();
@@ -41,8 +43,10 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
                 case "delete":
                     await mako.DeleteMemoryAsync(owner, id ?? throw new DomainException("Informe o id."), ct);
                     return "Apagada.";
+                case "import":
+                    return Serialize(await mako.ImportMemoriesAsync(owner, ParseImportItems(items), ct));
                 default:
-                    throw new DomainException("action: list | save | delete.");
+                    throw new DomainException("action: list | save | delete | import.");
             }
         });
 
@@ -240,5 +244,27 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JsonSerializer.Deserialize<MakoTaskOptions>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new MakoTaskOptions(); }
         catch (JsonException e) { throw new DomainException($"options inválido: {e.Message}"); }
+    }
+
+    /// <summary>0129: a lista do import (JSON de objetos {text, kind, pinned} ou de textos).</summary>
+    internal static List<(string? Text, string? Kind, bool Pinned)> ParseImportItems(string? items)
+    {
+        if (string.IsNullOrWhiteSpace(items)) throw new DomainException("Informe items (a lista que a pessoa confirmou).");
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(items);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) throw new DomainException("items deve ser uma lista JSON.");
+            var list = new List<(string?, string?, bool)>();
+            foreach (var e in doc.RootElement.EnumerateArray())
+            {
+                if (e.ValueKind == System.Text.Json.JsonValueKind.String) { list.Add((e.GetString(), null, false)); continue; }
+                if (e.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                string? Str(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+                var pin = e.TryGetProperty("pinned", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.True;
+                list.Add((Str("text"), Str("kind"), pin));
+            }
+            return list;
+        }
+        catch (System.Text.Json.JsonException) { throw new DomainException("items não é um JSON válido."); }
     }
 }

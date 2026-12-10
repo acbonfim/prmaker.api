@@ -64,6 +64,8 @@ public class CaseMessageResponse
     public List<CaseFileResponse> Files { get; set; } = [];
     /// <summary>0107: escolha clicável do especialista (com a resposta, quando já houve).</summary>
     public CaseChoice? Choice { get; set; }
+    /// <summary>0129: o cartão do pedido (a tela mostra ícone, título e subtítulo; o prompt é o pedido completo para a IA).</summary>
+    public CaseIntentResponse? Intent { get; set; }
 }
 
 public class CaseFileResponse
@@ -174,7 +176,8 @@ public static class CaseChatMappings
         CreatedAt = m.CreatedAt,
         EditedAt = m.EditedAt,
         Files = (files ?? []).Select(f => f.ToResponse()).ToList(),
-        Choice = m.Choice
+        Choice = m.Choice,
+        Intent = m.Intent is { } i ? new CaseIntentResponse(i.Key, i.Icon, i.Title, i.Subtitle, i.Prompt) : null
     };
 
     public static CaseFileResponse ToResponse(this CaseFile f) => new()
@@ -284,4 +287,11 @@ public class CaseThreadResponse
     public string? LastMessage { get; set; }
     /// <summary>O especialista está respondendo nesta conversa.</summary>
     public bool Running { get; set; }
+}
+
+/// <summary>0129: o cartão do pedido.</summary>
+public sealed record CaseIntentResponse(string? Key, string Icon, string Title, string? Subtitle, string? Prompt)
+{
+    /// <summary>Como a IA lê a mensagem (o mesmo de <see cref="CaseIntent.ContextText"/>).</summary>
+    public string ContextText(string? said) => CaseIntent.Create(Key, Icon, Title, Subtitle, Prompt)?.ContextText(said) ?? said ?? string.Empty;
 }

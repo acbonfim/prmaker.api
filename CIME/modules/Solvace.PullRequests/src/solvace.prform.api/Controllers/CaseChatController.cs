@@ -32,17 +32,18 @@ public class CaseChatController(CaseChatApplication chat, IExecutionQueueApplica
     public Task<ActionResult<CaseChatResponse>> Get([FromRoute] string card, [FromQuery] int? limit, CancellationToken ct) =>
         Run<CaseChatResponse>(async () => Ok(await chat.GetAsync(card, await ActorAsync(ct), limit, ct)));
 
-    /// <summary>Mensagem de uma pessoa (multipart: text, transcript, voice, peopleOnly, deep, replyTo, files).</summary>
+    /// <summary>Mensagem de uma pessoa (multipart: text, transcript, voice, peopleOnly, deep, replyTo, intent (JSON), files).</summary>
     [HttpPost("{card}/messages")]
     [RequestSizeLimit(MaxMessageRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxMessageRequestBytes)]
     public Task<ActionResult<CaseMessageResponse>> Post([FromRoute] string card, [FromForm] string? text, [FromForm] string? transcript,
         [FromForm] bool voice, [FromForm] bool peopleOnly, [FromForm] bool deep, [FromForm] int? replyTo, [FromForm] List<IFormFile>? files,
-        CancellationToken ct) =>
+        [FromForm] string? intent, CancellationToken ct) =>
         Run<CaseMessageResponse>(async () =>
         {
             var uploads = await ReadUploadsAsync(files, ct);
-            var request = new PostCaseMessageRequest { Text = text, Transcript = transcript, Voice = voice, PeopleOnly = peopleOnly, Deep = deep, ReplyTo = replyTo };
+            var request = new PostCaseMessageRequest { Text = text, Transcript = transcript, Voice = voice, PeopleOnly = peopleOnly, Deep = deep, ReplyTo = replyTo,
+                Intent = solvace.executionplans.domain.Entities.CaseIntent.FromJson(intent) };
             return Ok(await chat.PostAsync(card, request, uploads, await ActorAsync(ct), ct));
         });
 

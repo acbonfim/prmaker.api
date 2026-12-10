@@ -155,6 +155,11 @@ public class MakoController(MakoApplication mako, IServiceProvider services, sol
     public Task<ActionResult<List<MakoConnectorResponse>>> SetConnector(string key, [FromBody] MakoLikeRequest request, CancellationToken ct) =>
         Run<List<MakoConnectorResponse>>(async () => Ok(await mako.SetConnectorAsync(await ActorAsync(ct), key, request.Liked, ct)));
 
+    /// <summary>0129: "Importar memória" — põe o pedido e o comando para a outra IA na conversa (sem IA). Devolve o nº da resposta.</summary>
+    [HttpPost("memory/import")]
+    public Task<ActionResult<object>> ImportMemory(CancellationToken ct) =>
+        Run<object>(async () => Ok(new { number = await mako.StartMemoryImportAsync(await ActorAsync(ct), ct) }));
+
     [HttpGet("memory")]
     public Task<ActionResult<List<MakoMemoryResponse>>> Memory(CancellationToken ct) =>
         Run<List<MakoMemoryResponse>>(async () => Ok(await mako.MemoriesAsync(await ActorAsync(ct), ct)));

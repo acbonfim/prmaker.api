@@ -42,6 +42,8 @@ public static partial class MakoRouter
     {
         if (deep) return Deep;
         var t = (text ?? string.Empty).Trim();
+        // 0129: a resposta da outra IA colada (Importar memória) é longa mas simples de ler — não sobe para o nível pesado.
+        if (MakoMemoryImport.LooksLikeSnapshot(t)) return Standard;
         if (t.Length > 1200 || HeavyWords().IsMatch(t)) return Heavy;
         if (hasFiles || voice || ActionWords().IsMatch(t) || t.Length > 140) return Standard;
         return Light;

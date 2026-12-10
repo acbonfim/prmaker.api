@@ -12,6 +12,8 @@ public class PostCaseMessageRequest
     public bool PeopleOnly { get; set; }
     public bool Deep { get; set; }
     public int? ReplyTo { get; set; }
+    /// <summary>0129: pedido feito por um botão (cartão na mensagem + o pedido completo para a IA).</summary>
+    public CaseIntent? Intent { get; set; }
 }
 
 public class EditCaseMessageRequest
