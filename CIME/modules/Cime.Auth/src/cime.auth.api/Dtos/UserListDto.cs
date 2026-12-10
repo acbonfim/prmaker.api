@@ -20,6 +20,8 @@ namespace cliqx.auth.api.Dtos
         public string ImagemUrlUser { get; set; }
         /// <summary>Último login com sucesso (DataUltimoLogin; 0079). Null quando nunca entrou.</summary>
         public DateTime? LastLoginAt { get; set; }
+        /// <summary>Quantas passkeys (entrar com biometria) o usuário tem (0125).</summary>
+        public int Passkeys { get; set; }
         public List<UserRoleItemDto> UserRoles { get; set; } = new();
     }
 

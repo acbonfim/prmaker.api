@@ -141,6 +141,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "solvace.governance.infra", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "solvace.governance.tests", "CIME\modules\Solvace.Governance\tests\solvace.governance.tests\solvace.governance.tests.csproj", "{E9FB3230-53C5-4D7F-A8AE-2F5BA02C30FA}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Cime.Auth", "Cime.Auth", "{8137AFF8-D466-D724-3308-4DE9F59E7D8A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "cime.auth.tests", "CIME\modules\Cime.Auth\tests\cime.auth.tests\cime.auth.tests.csproj", "{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -679,6 +683,18 @@ Global
 		{E9FB3230-53C5-4D7F-A8AE-2F5BA02C30FA}.Release|x64.Build.0 = Release|Any CPU
 		{E9FB3230-53C5-4D7F-A8AE-2F5BA02C30FA}.Release|x86.ActiveCfg = Release|Any CPU
 		{E9FB3230-53C5-4D7F-A8AE-2F5BA02C30FA}.Release|x86.Build.0 = Release|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Debug|x64.Build.0 = Debug|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Debug|x86.Build.0 = Debug|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Release|x64.ActiveCfg = Release|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Release|x64.Build.0 = Release|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Release|x86.ActiveCfg = Release|Any CPU
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -749,5 +765,6 @@ Global
 		{333D32F6-6CCE-41E0-A064-C5051F082F93} = {F7DFAFE8-B448-654B-7F0A-1C2BC4744874}
 		{78820247-117E-482B-8CE6-7C985A2EA68E} = {F7DFAFE8-B448-654B-7F0A-1C2BC4744874}
 		{E9FB3230-53C5-4D7F-A8AE-2F5BA02C30FA} = {F7DFAFE8-B448-654B-7F0A-1C2BC4744874}
+		{411B0876-284D-4DC1-8D60-9C0F2B78D9D6} = {8137AFF8-D466-D724-3308-4DE9F59E7D8A}
 	EndGlobalSection
 EndGlobal

@@ -194,21 +194,51 @@ IPasswordService passService,
     }
 
     /// <summary>
+    /// Login por passkey (0125): a assinatura já foi conferida pelo <c>PasskeyService</c>; aqui valem as mesmas regras e
+    /// a mesma resposta do login com senha (ativo, e-mail confirmado, tokens, último login, evento de uso).
+    /// </summary>
+    public async Task<RetornoDto> LoginWithPasskey(User user, string passkeyId)
+    {
+        RetornoDto retorno;
+        try
+        {
+            retorno = CheckCanLogin(user) ?? await IssueLoginAsync(user);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Erro no login por passkey de {UserName}", user.UserName);
+            retorno = new RetornoDto
+            {
+                Message = "Erro ao tentar realizar login",
+                StatusCode = StatusCodes.Status500InternalServerError
+            };
+        }
+        await RecordLoginAsync(user.UserName, user, retorno, LoginEvent.MethodPasskey, passkeyId);
+        return retorno;
+    }
+
+    /// <summary>Passkey recusada (0125) — entra no histórico de logins como falha.</summary>
+    public Task RecordPasskeyFailure(User? user, string? passkeyId) =>
+        RecordLoginAsync(user?.UserName, user, new RetornoDto { Success = false }, LoginEvent.MethodPasskey, passkeyId,
+            LoginEvent.ReasonPasskeyFailed);
+
+    /// <summary>
     /// Grava a tentativa de login (0079) — sucesso ou motivo da falha, IP e navegador. Aguardado dentro da requisição
     /// (Cloud Run estrangula a CPU depois da resposta); falha ao gravar só vira aviso no log.
     /// </summary>
-    private async Task RecordLoginAsync(string? typedUserName, User? user, RetornoDto retorno)
+    private async Task RecordLoginAsync(string? typedUserName, User? user, RetornoDto retorno,
+        string method = LoginEvent.MethodPassword, string? passkeyId = null, string? forcedReason = null)
     {
         try
         {
             var request = _http.HttpContext?.Request;
-            var reason = retorno.Success ? LoginEvent.ReasonOk : retorno.StatusCode switch
+            var reason = forcedReason ?? (retorno.Success ? LoginEvent.ReasonOk : retorno.StatusCode switch
             {
                 StatusCodes.Status404NotFound => LoginEvent.ReasonNotFound,
                 StatusCodes.Status401Unauthorized => LoginEvent.ReasonWrongPassword,
                 StatusCodes.Status403Forbidden => user is { Active: false } ? LoginEvent.ReasonInactive : LoginEvent.ReasonUnconfirmed,
                 _ => LoginEvent.ReasonError
-            };
+            });
             context.LoginEvents.Add(new LoginEvent
             {
                 At = DateTime.Now,
@@ -218,7 +248,9 @@ IPasswordService passService,
                 Success = retorno.Success,
                 Reason = reason,
                 Ip = LoginEvent.Cut(ClientIp(_http.HttpContext), LoginEvent.MaxIpLength),
-                UserAgent = LoginEvent.Cut(request?.Headers.UserAgent.ToString(), LoginEvent.MaxUserAgentLength)
+                UserAgent = LoginEvent.Cut(request?.Headers.UserAgent.ToString(), LoginEvent.MaxUserAgentLength),
+                Method = method,
+                PasskeyId = LoginEvent.Cut(passkeyId, LoginEvent.MaxPasskeyIdLength)
             });
             await context.SaveChangesAsync();
         }
@@ -245,16 +277,65 @@ IPasswordService passService,
         return remote is null ? null : (remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote).ToString();
     }
 
+    /// <summary>Regras que barram qualquer login (senha ou passkey): desativado, e-mail não confirmado. Null = pode entrar.</summary>
+    private RetornoDto? CheckCanLogin(User userFound)
+    {
+        if (userFound.Active == false)
+        {
+            return new RetornoDto { Message = "Usuario desativado", StatusCode = StatusCodes.Status403Forbidden };
+        }
+
+        if (_userManager.Options.SignIn.RequireConfirmedEmail && !userFound.EmailConfirmed)
+        {
+            return new RetornoDto { Message = "E-mail não confirmado!", StatusCode = StatusCodes.Status403Forbidden };
+        }
+
+        return null;
+    }
+
+    /// <summary>Resposta do login com sucesso (tokens + usuário + papéis), igual para senha e passkey.</summary>
+    private async Task<RetornoDto> IssueLoginAsync(User userFound)
+    {
+        var userToReturn = _mapper.Map<UserDto>(userFound);
+        var roles = await _userManager.GetRolesAsync(userFound);
+
+        userFound.DataUltimoLogin = DateTime.Now;
+
+        await _userManager.UpdateAsync(userFound);
+
+        var claims = new List<Claim>
+        {
+            new Claim(ClaimTypes.NameIdentifier, userFound.Id.ToString()),
+            new Claim(ClaimTypes.Name, userFound.UserName),
+            new Claim("ExternalId", userFound.ExternalId.ToString())
+        };
+
+        foreach (var role in roles)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        return new RetornoDto
+        {
+            Success = true,
+            Message = "Login realizado com sucesso",
+            StatusCode = StatusCodes.Status200OK,
+            Object = new
+            {
+                accessToken = TokenService.GenerateAccessToken(claims),
+                refreshToken = TokenService.GenerateRefreshToken(claims),
+                user = userToReturn,
+                roles = roles
+            }
+        };
+    }
+
     private async Task<RetornoDto> LoginUserCore(UserLoginDto userLogin, Action<User?> found)
     {
         var retorno = new RetornoDto();
 
         try
         {
-            var passwordOptions = _userManager.Options.SignIn;
-
-
-
             var userFound = await _userManager.Users
                 .FirstOrDefaultAsync(u => u.NormalizedUserName == userLogin.UserName.ToUpper());
             found(userFound);
@@ -266,59 +347,14 @@ IPasswordService passService,
                 return retorno;
             }
 
-            if (userFound.Active == false)
-            {
-                retorno.Message = "Usuario desativado";
-                retorno.StatusCode = StatusCodes.Status403Forbidden;
-                return retorno;
-            }
-
-            if (passwordOptions.RequireConfirmedEmail)
-            {
-                if (!userFound.EmailConfirmed)
-                {
-                    retorno.Message = "E-mail não confirmado!";
-                    retorno.StatusCode = StatusCodes.Status403Forbidden;
-                    return retorno;
-                }
-            }
+            var blocked = CheckCanLogin(userFound);
+            if (blocked is not null) return blocked;
 
             var passWordOk = await _userManager.CheckPasswordAsync(userFound, userLogin.Password);
 
             if (passWordOk)
             {
-
-                var userToReturn = _mapper.Map<UserDto>(userFound);
-                var roles = await _userManager.GetRolesAsync(userFound);
-
-                userFound.DataUltimoLogin = DateTime.Now;
-
-                await _userManager.UpdateAsync(userFound);
-
-                var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, userFound.Id.ToString()),
-                new Claim(ClaimTypes.Name, userFound.UserName),
-                new Claim("ExternalId", userFound.ExternalId.ToString())
-            };
-
-                foreach (var role in roles)
-                {
-                    claims.Add(new Claim(ClaimTypes.Role, role));
-                }
-
-                var retornoToken = new
-                {
-                    accessToken = TokenService.GenerateAccessToken(claims),
-                    refreshToken = TokenService.GenerateRefreshToken(claims),
-                    user = userToReturn,
-                    roles = roles
-                };
-
-                retorno.Success = true;
-                retorno.Message = "Login realizado com sucesso";
-                retorno.StatusCode = StatusCodes.Status200OK;
-                retorno.Object = retornoToken;
+                retorno = await IssueLoginAsync(userFound);
             }
             else
             {
@@ -516,6 +552,14 @@ IPasswordService passService,
                 .Take(itemsPerPage)
                 .ToListAsync();
 
+            // 0125: quantas passkeys cada um tem (o admin remove todas quando o aparelho some).
+            var pageIds = users.Select(u => u.Id).ToList();
+            var passkeyCounts = await context.UserPasskeys
+                .Where(p => pageIds.Contains(p.UserId))
+                .GroupBy(p => p.UserId)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.Key, x => x.Count);
+
             var elements = users.Select(u => new UserListItemDto
             {
                 Id = u.Id,
@@ -529,6 +573,7 @@ IPasswordService passService,
                 ChannelOrigin = u.ChannelOrigin,
                 ImagemUrlUser = u.ImagemUrlUser,
                 LastLoginAt = u.DataUltimoLogin <= DateTime.MinValue.AddDays(1) ? null : u.DataUltimoLogin,
+                Passkeys = passkeyCounts.GetValueOrDefault(u.Id),
                 UserRoles = (u.UserRoles ?? new List<UserRole>())
                     .Where(ur => ur.Role != null)
                     .Select(ur => new UserRoleItemDto

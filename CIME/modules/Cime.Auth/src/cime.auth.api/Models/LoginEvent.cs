@@ -19,6 +19,13 @@ public class LoginEvent
     public const string ReasonUnconfirmed = "unconfirmed";
     public const string ReasonWrongPassword = "wrong_password";
     public const string ReasonError = "error";
+    /// <summary>Passkey recusada (desconhecida, desafio vencido, assinatura ou origem inválida) — 0125.</summary>
+    public const string ReasonPasskeyFailed = "passkey_failed";
+
+    public const int MaxMethodLength = 16;
+    public const int MaxPasskeyIdLength = 512;
+    public const string MethodPassword = "password";
+    public const string MethodPasskey = "passkey";
 
     public long Id { get; set; }
     /// <summary>Horário "de parede" (DateTime.Now), como as demais datas da auth.</summary>
@@ -31,6 +38,10 @@ public class LoginEvent
     public string Reason { get; set; } = ReasonOk;
     public string? Ip { get; set; }
     public string? UserAgent { get; set; }
+    /// <summary>Como entrou (0125): <c>password</c> ou <c>passkey</c>.</summary>
+    public string Method { get; set; } = MethodPassword;
+    /// <summary>Id da passkey usada (base64url), quando o método é passkey — dá o "último uso" de cada uma.</summary>
+    public string? PasskeyId { get; set; }
 
     public static string? Cut(string? value, int max)
     {
