@@ -53,7 +53,8 @@ mensagens cortadas. O **nivel** do pedido (light/standard/heavy/deep) ja escolhe
    descricao curta e as sub-tarefas obvias; quem trata detalha depois.
 5. **Destrutivo, em lote ou com horario: confirme por escolha clicavel** (regra 17 do especialista:
    `sed -n '/^17\. \*\*Opcoes/,/^18\./p' $EC`) e encerre a vez. Ex.: "Agendar para amanha 08:00?" [Agendar] [Outro horario] [Cancelar].
-6. **Calendario = `bash $AG`** (nunca AppleScript solto: ele nao expande recorrencia e a daily some). **Conectores so ligados e com permissao** (`prmake_mako_connectors`). Desligado → diga "ligue em Mako → Conectores";
+6. **Calendario = `bash $AG`** (nunca AppleScript solto: trava minutos em agenda grande e nao expande recorrencia). Erro do script
+   = repita a `message` dele; `slow` nao e permissao — nao mande a pessoa procurar aviso escondido. **Conectores so ligados e com permissao** (`prmake_mako_connectors`). Desligado → diga "ligue em Mako → Conectores";
    sem permissao da maquina → confira de verdade (`$REF`) e registre com `prmake_mako_permissions report`
    (nunca marque `granted` sem ter lido). E-mail/calendario so leitura; nada sai da maquina sem pedido.
 7. **Respostas curtas e acionaveis.** O que aconteceu, o que voce fez, o que falta e de quem — com link/`#card`/`#item`.

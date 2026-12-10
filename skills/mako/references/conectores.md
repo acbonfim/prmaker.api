@@ -8,16 +8,20 @@ diga a pessoa para clicar em "Permitir" e tentar de novo.
 ## Calendário (macOS e Windows) — use SEMPRE o script
 ```bash
 AG=~/.claude/skills/mako/scripts/agenda.sh
-bash $AG check            # granted | denied | unavailable  → prmake_mako_permissions report (calendar)
+bash $AG check            # granted | prompt | denied | unavailable  → prmake_mako_permissions report (calendar)
 bash $AG 1                # hoje
 bash $AG 1 2026-12-11     # amanhã (AAAA-MM-DD)
 bash $AG 7                # a semana a partir de hoje
 ```
-Saída: JSON `[{title, start, end, allDay, location, calendar, recurring}]` em horário local. Lê todas as contas do Calendário
-do macOS (iCloud, **Exchange/Outlook**, Google) e **expande os recorrentes** (daily, stand-ups, retros) — o AppleScript
-simples (`every event whose start date…`) NÃO expande recorrência e devolvia o dia vazio. No Windows lê o Outlook com as
-recorrências. Evento "Cancelado:" no título = cancelado (diga, não trate como reunião). `denied` → peça para liberar em
-Ajustes do Sistema → Privacidade e Segurança → Automação (Calendário) e tentar de novo.
+- Saída boa: JSON `[{title, start, end, allDay, location, calendar, recurring, status}]` em horário local (`status: cancelled` =
+  cancelado — diga, não trate como reunião).
+- macOS: lê pelo **EventKit** (o motor do Calendário): só o intervalo pedido, todas as contas (iCloud, **Exchange/Outlook**,
+  Google), recorrentes já expandidos, em segundos. `check` = `prompt` → a 1ª leitura mostra o aviso do macOS "Calendários" (até 90 s
+  esperando): diga à pessoa para clicar em **Permitir**. Se negarem, cai na reserva pelo app Calendário (lenta), com tempo-limite.
+- Saída de erro: `{"error": "permission-pending" | "permission-denied" | "slow", "message": "..."}` — repita a **message** para a
+  pessoa, do jeito que veio. **`slow` NÃO é permissão** (agenda grande respondendo devagar): nunca diga "deve ser um aviso
+  escondido" nesse caso. Nunca rode AppleScript solto no Calendário (sem tempo-limite ele trava minutos).
+- Windows: Outlook com as recorrências.
 
 ## E-mail (macOS e Windows) — use SEMPRE o script
 ```bash
