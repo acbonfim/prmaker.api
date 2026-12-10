@@ -9,6 +9,8 @@ public class ExecutionRequestResponse
     public string CardNumber { get; set; } = string.Empty;
     public string Kind { get; set; } = string.Empty;
     /// <summary>0080: especialista em "investigar a fundo".</summary>
+    /// <summary>0123: nível do roteador do Mako (modelo/effort do pedido na conversa do Mako).</summary>
+    public string? Route { get; set; }
     public bool Deep { get; set; }
     /// <summary>"A fundo" pedido pela pessoa: modelo de investigação (o deduzido do texto usa o modelo rápido).</summary>
     public bool DeepModel { get; set; }
@@ -284,6 +286,7 @@ public static class ExecutionQueueResponseExtensions
         Kind = r.Kind,
         Deep = r.Deep,
         DeepModel = r.DeepModel,
+        Route = r.Route,
         Source = r.Source,
         Status = r.Status,
         PlanId = r.PlanId,

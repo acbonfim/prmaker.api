@@ -1,0 +1,249 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using solvace.azure.application.Contract;
+using solvace.azure.domain.Models;
+using solvace.executionplans.application;
+using solvace.executionplans.domain.Entities;
+using solvace.executionplans.domain.Responses;
+using solvace.github.application.Contract;
+using solvace.prform.domain.Enums;
+using solvace.prform.Execution;
+using solvace.prform.Infra.Contexts;
+
+namespace solvace.prform.Mako;
+
+/// <summary>0123: o radar não conseguiu consultar (sem integração do DevOps, DevOps fora) — vira falha da execução, não 500.</summary>
+public sealed class MakoRadarException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// 0123: radar dos monitores do Mako — roda no servidor, SEM IA, dentro do request da própria pessoa (tela aberta → integração
+/// do DevOps e do GitHub dela). Cada achado tem assinatura (o mesmo achado não vira outro item: o feed traz de volta) e
+/// prioridade (o que vai para "Em destaque").
+/// </summary>
+public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, DefaultContext db,
+    solvace.executionplans.infra.Contexts.ExecutionPlanContext plans, IHttpContextAccessor http,
+    solvace.timeline.application.Contracts.IUserRepository users, ILogger<MakoRadar> logger) : IMakoRadar
+{
+    /// <summary>PRs para revisar: só os abertos nos últimos dias (o resto já é conversa do time).</summary>
+    public static readonly TimeSpan PrWindow = TimeSpan.FromDays(14);
+    public const int MaxPrs = 20;
+    /// <summary>SLA: cards lidos um a um (o SLA é calculado no card) — no máximo estes.</summary>
+    public const int MaxSlaCards = 15;
+
+    public async Task<IReadOnlyList<MakoFinding>> ScanAsync(MakoTask task, CancellationToken ct)
+    {
+        try
+        {
+            return task.TemplateKey switch
+            {
+                MakoCatalog.PrReviewTemplate => await PullRequestsAsync(task.UserId, ct),
+                MakoCatalog.SlaTemplate => await SlaAsync(ct),
+                MakoCatalog.WaitsTemplate => await WaitsAsync(task.UserId, ct),
+                { } key when MakoCatalog.MonitorWiql(key) is { } wiql => await QueryAsync(key, wiql, ct),
+                _ => []
+            };
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not MakoRadarException)
+        {
+            logger.LogWarning(e, "0123: radar do Mako falhou ({Template})", task.TemplateKey);
+            throw new MakoRadarException($"Não consegui consultar agora: {e.Message}", e);
+        }
+    }
+
+    private async Task<IReadOnlyList<MakoFinding>> QueryAsync(string key, string wiql, CancellationToken ct)
+    {
+        var result = await devops.QueryAsync(new DevOpsQueryRequest { Wiql = wiql, Fields = MakoCatalog.MonitorFields.ToList(), Top = 50 }, ct);
+        var management = DeskRoles.Profile(DeskRoles.Of(http.HttpContext?.User ?? new())) == DeskRoles.ProfileManagement;
+        return result.Items.Select(i =>
+        {
+            var id = i.Id.ToString(CultureInfo.InvariantCulture);
+            var title = Str(i.Fields, "System.Title") ?? $"Card {id}";
+            var state = Str(i.Fields, "System.State");
+            var changed = Date(i.Fields, "System.ChangedDate");
+            var stateSince = Date(i.Fields, "Microsoft.VSTS.Common.StateChangeDate");
+            var by = Person(i.Fields, "System.ChangedBy");
+            return key switch
+            {
+                MakoCatalog.UnassignedTemplate => new MakoFinding($"unassigned:{id}", id, title,
+                    $"{Str(i.Fields, "System.WorkItemType")} · {state} · aberto {Ago(Date(i.Fields, "System.CreatedDate"))}",
+                    management ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state), Action: $"Me ajude com o card #{id} que chegou sem dono: quem deveria assumir?"),
+                MakoCatalog.WaitingTemplate when Replied(i.Fields, changed, stateSince) => new MakoFinding($"waiting-reply:{id}:{changed?.ToUnixTimeSeconds()}", id, title,
+                    $"{by ?? "Alguém"} mexeu {Ago(changed)} · {state}", MakoPriority.High, CardWidget(i, state),
+                    Action: $"O card #{id} estava esperando informação e {by ?? "alguém"} respondeu — resuma o que chegou e o que eu faço agora."),
+                MakoCatalog.WaitingTemplate => new MakoFinding($"waiting:{id}:{stateSince?.ToUnixTimeSeconds()}", id, title,
+                    $"Segue aguardando retorno do cliente desde {Local(stateSince)} ({Days(stateSince)} dias)",
+                    Days(stateSince) >= 3 ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state),
+                    Action: $"O card #{id} segue aguardando retorno do cliente desde {Local(stateSince)}. Vale cobrar? Me sugira a mensagem."),
+                MakoCatalog.StaleTemplate => new MakoFinding($"stale:{id}:{stateSince?.ToUnixTimeSeconds()}", id, title,
+                    $"Em {state} desde {stateSince?.ToString("dd/MM", CultureInfo.InvariantCulture) ?? "?"} ({Days(stateSince)} dias)",
+                    Days(stateSince) >= 2 * MakoCatalog.StaleDays ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state),
+                    Action: $"O card #{id} está parado em {state} há {Days(stateSince)} dias. O que falta para andar?"),
+                MakoCatalog.MentionsTemplate => new MakoFinding($"mention:{id}", id, title, $"Última mexida {Ago(changed)} por {by ?? "?"}",
+                    MakoPriority.Normal, CardWidget(i, state), Action: $"Me mencionaram no card #{id}. O que pediram e o que eu respondo?"),
+                _ => new MakoFinding($"{key}:{id}", id, title, state, MakoPriority.Normal, CardWidget(i, state))
+            };
+        }).ToList();
+    }
+
+    private async Task<IReadOnlyList<MakoFinding>> SlaAsync(CancellationToken ct)
+    {
+        var result = await devops.QueryAsync(new DevOpsQueryRequest
+        {
+            Wiql = MakoCatalog.MonitorWiql(MakoCatalog.SlaTemplate), Fields = MakoCatalog.MonitorFields.ToList(), Top = MaxSlaCards
+        }, ct);
+        var findings = new List<MakoFinding>();
+        foreach (var item in result.Items.Take(MaxSlaCards))
+        {
+            DevOpsCardDetail card;
+            try { card = await devops.GetCardAsync(item.Id, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { continue; }
+            if (card.Sla is not { Stopped: false } sla || sla.Level is not ("grave" or "attention")) continue;
+            var id = card.Id.ToString(CultureInfo.InvariantCulture);
+            findings.Add(new MakoFinding($"sla:{id}", id, card.Title, $"SLA {(sla.Level == "grave" ? "grave" : "em atenção")}: {sla.Text} · {card.State}",
+                sla.Level == "grave" ? MakoPriority.Urgent : MakoPriority.High,
+                new { type = "card", card = id, state = card.State, sla = new { sla.Level, sla.Text, sla.Deadline } },
+                Action: $"O SLA do card #{id} está {(sla.Level == "grave" ? "grave" : "em atenção")} ({sla.Text}). O que eu faço primeiro?"));
+        }
+        return findings;
+    }
+
+    /// <summary>
+    /// PRs abertos pelo PRMake por outra pessoa, nos últimos dias, que seguem abertos e fora de rascunho no GitHub (status ao
+    /// vivo, com cache). Aberto há mais de 24 h sobe para urgente.
+    /// </summary>
+    private async Task<IReadOnlyList<MakoFinding>> PullRequestsAsync(Guid me, CancellationToken ct)
+    {
+        var since = DateTimeOffset.UtcNow - PrWindow;
+        var prs = await db.PullRequestsGithub.AsNoTracking()
+            .Where(p => p.Status == PullRequestGithubStatus.Open && !p.IsDraft && p.GithubPrNumber != null && p.UserId != me && p.CreatedAt >= since)
+            .OrderByDescending(p => p.CreatedAt).Take(MaxPrs)
+            .Select(p => new { p.Id, p.CardNumber, p.RepositoryId, p.GithubPrNumber, p.Url, p.Title, p.BranchName, p.TargetBranch, p.CreatedAt, p.UserId })
+            .ToListAsync(ct);
+        if (prs.Count == 0) return [];
+        var live = new Dictionary<(string, int), (string Status, bool Draft)>();
+        try
+        {
+            foreach (var s in await github.GetPullRequestsStatusAsync(prs.Select(p => (p.RepositoryId, p.GithubPrNumber!.Value)), ct))
+                if (string.IsNullOrEmpty(s.Error)) live[(s.Repository, s.Number)] = (s.Status, s.IsDraft);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogInformation(e, "0123: status dos PRs indisponível — vale o do banco");
+        }
+        // Quem abriu: o nome da pessoa (o registro guarda o id).
+        var names = new Dictionary<Guid, string?>();
+        foreach (var id in prs.Select(p => p.UserId).Distinct())
+        {
+            try { names[id] = await users.GetFullNameAsync(id, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { names[id] = null; }
+        }
+        var now = DateTimeOffset.UtcNow;
+        return prs.Where(p => !live.TryGetValue((p.RepositoryId, p.GithubPrNumber!.Value), out var s)
+                              || (s.Status == PullRequestGithubStatus.Open && !s.Draft))
+            .Select(p =>
+            {
+                var author = names.GetValueOrDefault(p.UserId);
+                var age = now - p.CreatedAt;
+                var repo = p.RepositoryId.Contains('/') ? p.RepositoryId[(p.RepositoryId.LastIndexOf('/') + 1)..] : p.RepositoryId;
+                return new MakoFinding($"pr:{p.Id}", p.CardNumber, $"{repo} #{p.GithubPrNumber} — {p.Title}",
+                    $"{p.BranchName} → {p.TargetBranch} · aberto {Ago(p.CreatedAt)}{(string.IsNullOrWhiteSpace(author) ? string.Empty : " por " + author)}",
+                    age >= MakoCatalog.PrReviewUrgentAfter ? MakoPriority.Urgent : MakoPriority.High,
+                    new
+                    {
+                        type = "pr", prId = p.Id, repository = p.RepositoryId, number = p.GithubPrNumber, url = p.Url, title = p.Title,
+                        source = p.BranchName, target = p.TargetBranch, card = p.CardNumber, author, createdAt = p.CreatedAt
+                    },
+                    p.Url,
+                    $"Revise o PR {p.Url} (card #{p.CardNumber}, {p.BranchName} → {p.TargetBranch}): leia o diff, confira com a Base Solvace/engenharia " +
+                    "reversa as regras que ele toca e me diga os riscos, o que está bom e o que pedir de ajuste. Não aprove nem mescle — eu decido.");
+            }).ToList();
+    }
+
+    /// <summary>
+    /// Sub-tarefas dos itens da pessoa (criados por ela ou de planos dela) aguardando algo — "você está travado aguardando o chamado
+    /// do card X desde …". Uma consulta só, no schema execution.
+    /// </summary>
+    private async Task<IReadOnlyList<MakoFinding>> WaitsAsync(Guid me, CancellationToken ct)
+    {
+        var myPlans = plans.Plans.AsNoTracking().Where(p => p.CreatedByUserId == me).Select(p => (Guid?)p.Id);
+        var rows = await (from t in plans.WorkItemTasks.AsNoTracking()
+                          join w in plans.WorkItems.AsNoTracking() on t.WorkItemId equals w.Id
+                          where t.Status == solvace.executionplans.domain.Entities.WorkTaskStatus.Waiting
+                                && (w.CreatedBy == me || myPlans.Contains(w.PlanId))
+                          orderby t.UpdatedAt
+                          select new { t.Id, t.Number, t.Title, t.Kind, t.StartedAt, t.UpdatedAt, w.CardNumber, ItemNumber = w.Number, ItemTitle = w.Title })
+            .Take(30).ToListAsync(ct);
+        return rows.Where(r => OwnerKey.IsCard(r.CardNumber) || EpicKey.IsEpic(r.CardNumber)).Select(r =>
+        {
+            var since = r.StartedAt ?? r.UpdatedAt;
+            var what = WaitLabel(r.Kind, r.Title);
+            return new MakoFinding($"wait:{r.Id}", r.CardNumber, $"aguardando {what}",
+                $"Você está aguardando {what} no {(EpicKey.IsEpic(r.CardNumber) ? "épico " + r.CardNumber : "card #" + r.CardNumber)} desde {Local(since)} " +
+                $"(item #{r.ItemNumber} {r.ItemTitle}, sub-tarefa #{r.Number}).",
+                Days(since) >= 2 ? MakoPriority.High : MakoPriority.Normal,
+                new { type = "wait", card = r.CardNumber, item = r.ItemNumber, task = r.Number, since },
+                Action: $"Estou aguardando {what} no card {r.CardNumber} (sub-tarefa #{r.Number}) desde {Local(since)}. Tem algo que eu possa fazer para destravar?");
+        }).ToList();
+    }
+
+    public static string WaitLabel(string kind, string title)
+    {
+        var k = kind.ToLowerInvariant();
+        return k.Contains("ticket") || k.Contains("chamado") ? "o chamado"
+            : k.StartsWith("pr") || k.Contains("merge") ? "o merge do PR"
+            : k.Contains("qa") ? "a validação em QA"
+            : k.Contains("deploy") || k.Contains("aws") ? "o deploy"
+            : k.Contains("teams") || k.Contains("aprovacao") ? "a aprovação"
+            : $"\"{(title.Length <= 60 ? title : title[..60] + "…")}\"";
+    }
+
+    /// <summary>Alguém mexeu no card depois que ele entrou em Waiting (e não foi a própria pessoa — o responsável).</summary>
+    private static bool Replied(IReadOnlyDictionary<string, JsonElement> f, DateTimeOffset? changed, DateTimeOffset? stateSince)
+    {
+        if (changed is not { } c || stateSince is not { } s || c - s < TimeSpan.FromMinutes(5)) return false;
+        var by = Unique(f, "System.ChangedBy");
+        var owner = Unique(f, "System.AssignedTo");
+        return by is not null && !string.Equals(by, owner, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? Unique(IReadOnlyDictionary<string, JsonElement> f, string key) =>
+        f.TryGetValue(key, out var v)
+            ? v.ValueKind == JsonValueKind.Object && v.TryGetProperty("uniqueName", out var u) ? u.GetString()
+            : v.ValueKind == JsonValueKind.String ? v.GetString() : null
+            : null;
+
+    private static string Local(DateTimeOffset? at) =>
+        at is { } a ? TimeZoneInfo.ConvertTime(a, CardSituation.Brasilia).ToString("dd/MM HH:mm", CultureInfo.InvariantCulture) : "?";
+
+    private static object CardWidget(DevOpsQueryItem i, string? state) => new
+    {
+        type = "card",
+        card = i.Id.ToString(CultureInfo.InvariantCulture),
+        workItemType = Str(i.Fields, "System.WorkItemType"),
+        state
+    };
+
+    private static string? Str(IReadOnlyDictionary<string, JsonElement> f, string key) =>
+        f.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static DateTimeOffset? Date(IReadOnlyDictionary<string, JsonElement> f, string key) =>
+        Str(f, key) is { } s && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+
+    private static string? Person(IReadOnlyDictionary<string, JsonElement> f, string key) =>
+        f.TryGetValue(key, out var v)
+            ? v.ValueKind == JsonValueKind.Object && v.TryGetProperty("displayName", out var n) ? n.GetString()
+            : v.ValueKind == JsonValueKind.String ? v.GetString()?.Split('<')[0].Trim() : null
+            : null;
+
+    private static int Days(DateTimeOffset? since) => since is { } s ? Math.Max(0, (int)(DateTimeOffset.UtcNow - s).TotalDays) : 0;
+
+    private static string Ago(DateTimeOffset? at)
+    {
+        if (at is not { } a) return "há pouco";
+        var d = DateTimeOffset.UtcNow - a;
+        return d.TotalMinutes < 60 ? $"há {Math.Max(1, (int)d.TotalMinutes)} min"
+            : d.TotalHours < 24 ? $"há {(int)d.TotalHours} h"
+            : $"há {(int)d.TotalDays} d";
+    }
+}

@@ -75,9 +75,10 @@ public class GitHubController : ControllerBase
     }
 
     [HttpGet("compare")]
-    public async Task<IActionResult> CompareRefs(string @base, string head, CancellationToken cancellationToken)
+    public async Task<IActionResult> CompareRefs(string @base, string head, CancellationToken cancellationToken, [FromQuery] string? repository = null)
     {
-        var result = await _githubService.CompareRefsDiffAsync(@base, head, cancellationToken);
+        // 0123: "Ver diff" do PR no feed do Mako — o repositório do PR (sem ele, o padrão do plugin).
+        var result = await _githubService.CompareRefsDiffAsync(@base, head, cancellationToken, repository);
         if (result.Error != null)
             return BadRequest(new { error = result.Error });
         return Ok(result);

@@ -369,7 +369,12 @@ public partial class DevOpsMcpTools(IDevOpsDeskService devops, DevOpsDeskRunner 
         if (error is not null) throw new McpException(error);
     }
 
-    private string? OwnCard() => CaseClaims.CardOf(User)?.Trim().TrimStart('#');
+    /// <summary>Card do token do especialista (escopo); 0123: o Mako age como a pessoa — sem escopo.</summary>
+    private string? OwnCard()
+    {
+        var own = CaseClaims.CardOf(User)?.Trim().TrimStart('#');
+        return own is not null && solvace.executionplans.domain.Entities.MakoKey.Is(own) ? null : own;
+    }
 
     private ClaimsPrincipal User => http.HttpContext?.User ?? new ClaimsPrincipal();
 

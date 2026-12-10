@@ -142,6 +142,13 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
             {
                 // 0080: o especialista roda com o token do caso (só lê e conversa) e o modelo dele.
                 claim.CaseToken = caseTokens.Issue(User, claim.Request.Id, claim.Request.CardNumber);
+                if (MakoKey.Is(claim.Request.CardNumber))
+                {
+                    // 0123: Mako — modelo e effort pelo nível do roteador (pedido simples no modelo barato), sessão sempre nova.
+                    (claim.Model, claim.Effort) = await MakoModelAsync(claim.Request.Route, settings, logger, ct);
+                    await AppendInstructionsAsync(claim, solvace.prform.Skills.SkillsConfigurationKeys.MakoInstructions, settings, logger, ct);
+                    return Ok(claim);
+                }
                 // Card 80284: modelo de investigação só no "a fundo" pedido pela pessoa; o deduzido do texto investiga com o
                 // modelo rápido (o esforço sobe igual).
                 claim.Model = await ModelForAsync(claim.Request is { Deep: true, DeepModel: true } ? DeepSpecialistPhase : ExecutionQueueApplication.SpecialistPhase,
@@ -174,6 +181,19 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
             claim.Effort = await EffortForAsync(effortKey, effortDefault, settings, logger, ct);
             return Ok(claim);
         });
+
+    /// <summary>
+    /// 0123: modelo e effort do nível do Mako ("Skills Configurations": MakoModelLight/Standard/Heavy/Deep e MakoEffort*; padrões
+    /// haiku/low, sonnet/low, sonnet/medium, opus/high).
+    /// </summary>
+    public static Task<(string? Model, string? Effort)> MakoModelAsync(string? route,
+        solvace.prform.application.UserIntegrations.IPluginConfigurationResolver settings, ILogger logger, CancellationToken ct)
+    {
+        var level = MakoRouter.NormalizeLevel(route);
+        var (model, effort) = MakoRouter.Defaults(level);
+        var suffix = char.ToUpperInvariant(level[0]) + level[1..];
+        return ExecutorModelAsync("MakoModel" + suffix, "MakoEffort" + suffix, model, effort, settings, logger, ct);
+    }
 
     /// <summary>0112: chave das orientações a mais do especialista pela conversa (card, épico ou PRMAKE).</summary>
     public static string SpecialistInstructionsKey(string card) =>
@@ -297,10 +317,10 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
     /// <summary>Com o relay fora: o executor pergunta aqui (1 SQL) a cada poucos segundos e só chama o next quando há pedido.</summary>
     [HttpGet("ready")]
     public Task<ActionResult<ExecutionQueueReadyResponse>> Ready([FromServices] IWorkItemApplication workItems,
-        [FromServices] ILogger<ExecutionQueueController> logger, CancellationToken ct) =>
+        [FromServices] ILogger<ExecutionQueueController> logger, [FromServices] MakoApplication mako, CancellationToken ct) =>
         Run<ExecutionQueueReadyResponse>(async () =>
         {
-            await ReleaseSchedulesAsync(workItems, logger, ct);
+            await ReleaseSchedulesAsync(workItems, logger, ct, mako);
             return Ok(new ExecutionQueueReadyResponse { Ready = await queue.IsQueueReadyAsync(RequireWorkerId(), ct) });
         });
 
@@ -308,7 +328,7 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
     /// 0103: tique do agendamento nos sinais de vida dos executores (no máximo a cada 20 s por instância) — itens e
     /// sub-tarefas cujo horário chegou começam antes de o executor perguntar se há pedido. Nunca derruba o sinal de vida.
     /// </summary>
-    internal static async Task ReleaseSchedulesAsync(IWorkItemApplication workItems, ILogger logger, CancellationToken ct)
+    internal static async Task ReleaseSchedulesAsync(IWorkItemApplication workItems, ILogger logger, CancellationToken ct, MakoApplication? mako = null)
     {
         try
         {
@@ -319,6 +339,18 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogWarning(e, "0103: tique do agendamento falhou");
+        }
+        // 0123: o mesmo tique libera as tarefas do Mako (agendadas/recorrentes) que venceram — no máximo a cada 20 s por instância.
+        if (mako is null || !MakoTick.TryEnter(DateTimeOffset.UtcNow)) return;
+        try
+        {
+            var released = await mako.ReleaseDueAsync(ct);
+            if (released > 0)
+                logger.LogInformation("0123: {Count} tarefa(s) do Mako liberada(s)", released);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "0123: tique do Mako falhou");
         }
     }
 
@@ -395,7 +427,7 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
         Run<ExecutionWorkerStateResponse>(async () =>
         {
             await ExecutionQueueController.ReleaseSchedulesAsync(services.GetRequiredService<IWorkItemApplication>(),
-                services.GetRequiredService<ILogger<ExecutionQueueController>>(), ct);
+                services.GetRequiredService<ILogger<ExecutionQueueController>>(), ct, services.GetService<MakoApplication>());
             var state = await queue.ReportWorkerAsync(RequireWorkerId(), request, ct);
             // Relay falhando: o executor não recebe o executionQueueReady e só acharia o pedido no próximo sinal de vida
             // (60 s; promoção, só na reserva de 10 min — a coleta da AWS já entra no queueReady). Volta mais cedo e o
@@ -648,4 +680,17 @@ public sealed class ExecutorGitHubTokenRequest
 {
     public string? Token { get; set; }
     public string? LocalToken { get; set; }
+}
+
+/// <summary>0123: o tique do Mako nos sinais de vida roda no máximo a cada 20 s por instância (cada executor manda sinal a cada poucos segundos).</summary>
+internal static class MakoTick
+{
+    private static long _last;
+
+    public static bool TryEnter(DateTimeOffset now)
+    {
+        var last = Interlocked.Read(ref _last);
+        if (now.ToUnixTimeSeconds() - last < 20) return false;
+        return Interlocked.CompareExchange(ref _last, now.ToUnixTimeSeconds(), last) == last;
+    }
 }

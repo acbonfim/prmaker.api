@@ -150,6 +150,7 @@ builder.Services.AddMcpServer(o =>
     .WithTools<solvace.prform.Execution.GovernanceConfigMcpTools>()  // 0112: skills/ações/ferramentas sem deploy (Especialista do PRMake)
     .WithTools<solvace.prform.Execution.SentryMcpTools>()  // 0118: Sentry (só leitura) com o token de quem pediu
     .WithTools<solvace.prform.Execution.TeamsMcpTools>()  // 0122: grupos do Teams e envio a pedido de quem pediu
+    .WithTools<solvace.prform.Execution.MakoMcpTools>()  // 0123: Mako — memória, feed, tarefas, permissões (só a dona)
     // 0096: mudanças do plano pelo Especialista do caso (pausa/retoma o tratamento, ator "a pedido de", cartão da ação).
     .WithRequestFilters(f =>
     {
@@ -204,6 +205,10 @@ if (builder.Environment.IsDevelopment() && Uri.TryCreate(builder.Configuration["
     teamsWebhook.AddHttpMessageHandler(() => new solvace.prform.Teams.TeamsWebhookRedirectHandler(fakeTeams));
 // 0122: grupos do Teams, modelos e o envio da sub-tarefa teams-message pelo servidor.
 builder.Services.AddScoped<solvace.prform.Teams.TeamsGroupService>();
+// 0123: Mako — radar dos monitores (DevOps/GitHub da pessoa, sem IA) e o que o pacote de contexto lê do host (papéis, uso).
+builder.Services.AddScoped<solvace.prform.Mako.MakoHostContext>();
+builder.Services.AddScoped<solvace.executionplans.application.Contracts.IMakoHostContext>(sp => sp.GetRequiredService<solvace.prform.Mako.MakoHostContext>());
+builder.Services.AddScoped<solvace.executionplans.application.IMakoRadar, solvace.prform.Mako.MakoRadar>();
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.ITeamsTaskSender>(sp => sp.GetRequiredService<solvace.prform.Teams.TeamsGroupService>());
 // 0098: governança — completa o lote da trilha (card/fase pelo plano ou item) e roda os gatilhos do servidor.
 builder.Services.AddScoped<solvace.governance.application.Contracts.IGovernanceEventEnricher, solvace.prform.Governance.GovernanceEventEnricher>();

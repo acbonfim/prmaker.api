@@ -61,6 +61,15 @@ public class ExecutionPlanContext : DbContext
     public DbSet<BaseQuestion> BaseQuestions { get; set; }
     public DbSet<AiGeneration> AiGenerations { get; set; }
 
+    // 0123: Mako, o assistente pessoal (a conversa é a do especialista, chave MAKO-<id>).
+    public DbSet<MakoProfile> MakoProfiles { get; set; }
+    public DbSet<MakoMemory> MakoMemories { get; set; }
+    public DbSet<MakoFeedItem> MakoFeedItems { get; set; }
+    public DbSet<MakoTask> MakoTasks { get; set; }
+    public DbSet<MakoTaskRun> MakoTaskRuns { get; set; }
+    public DbSet<MakoConnector> MakoConnectors { get; set; }
+    public DbSet<MakoDevicePermission> MakoDevicePermissions { get; set; }
+
     /// <summary>0085: sequência global dos números de item e sub-tarefa (<c>#0000000</c>).</summary>
     public const string WorkItemNumberSequence = "work_item_number_seq";
 
@@ -351,6 +360,7 @@ public class ExecutionPlanContext : DbContext
         modelBuilder.Entity<ExecutionRequest>(entity =>
         {
             entity.ToTable("ExecutionRequests");
+            entity.Property(e => e.Route).HasMaxLength(20);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).ValueGeneratedNever();
             entity.Property(e => e.CardNumber).IsRequired().HasMaxLength(100);
@@ -925,6 +935,104 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.DailyBudgetUsd).HasPrecision(12, 4);
             entity.Property(e => e.AutoAssignedTo).HasMaxLength(200);
             entity.Property(e => e.AutoLastError).HasMaxLength(1000);
+        });
+
+        // 0123: Mako — perfil, memória, feed, tarefas (+ execuções), conectores e permissões por dispositivo; tudo por pessoa.
+        modelBuilder.Entity<MakoProfile>(entity =>
+        {
+            entity.ToTable("MakoProfiles");
+            entity.HasKey(e => e.UserId);
+            entity.Property(e => e.UserId).ValueGeneratedNever();
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<MakoMemory>(entity =>
+        {
+            entity.ToTable("MakoMemories");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Text).IsRequired().HasMaxLength(MakoMemory.MaxTextLength);
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Source).IsRequired().HasMaxLength(20);
+            entity.HasIndex(e => new { e.UserId, e.UpdatedAt });
+        });
+
+        modelBuilder.Entity<MakoFeedItem>(entity =>
+        {
+            entity.ToTable("MakoFeedItems");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Icon).HasMaxLength(40);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(MakoFeedItem.MaxTitleLength);
+            entity.Property(e => e.Body).HasMaxLength(MakoFeedItem.MaxBodyLength);
+            entity.Property(e => e.Card).HasMaxLength(100);
+            entity.Property(e => e.Link).HasMaxLength(500);
+            entity.Property(e => e.WidgetJson).HasColumnName("Widget").HasColumnType("jsonb");
+            entity.Property(e => e.Status).HasMaxLength(20);
+            entity.Property(e => e.Action).HasMaxLength(2000);
+            entity.Property(e => e.Signature).HasMaxLength(200);
+            entity.HasIndex(e => new { e.UserId, e.BumpedAt });
+            entity.HasIndex(e => new { e.UserId, e.Signature });
+            entity.HasIndex(e => e.TaskId);
+        });
+
+        modelBuilder.Entity<MakoTask>(entity =>
+        {
+            entity.ToTable("MakoTasks");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.UserName).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(MakoTask.MaxTitleLength);
+            entity.Property(e => e.Instruction).IsRequired().HasColumnType("text");
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Every).HasMaxLength(20);
+            entity.Property(e => e.Time).HasMaxLength(5);
+            entity.Property(e => e.Weekdays).HasMaxLength(20);
+            entity.Property(e => e.Level).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.LastStatus).HasMaxLength(20);
+            entity.Property(e => e.TemplateKey).HasMaxLength(60);
+            entity.Property(e => e.SeenJson).HasColumnName("Seen").HasColumnType("text");
+            entity.Ignore(e => e.IsRecurring);
+            entity.Ignore(e => e.Schedule);
+            entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => new { e.Enabled, e.NextRunAt });
+        });
+
+        modelBuilder.Entity<MakoTaskRun>(entity =>
+        {
+            entity.ToTable("MakoTaskRuns");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).UseIdentityByDefaultColumn();
+            entity.Property(e => e.TaskTitle).IsRequired().HasMaxLength(MakoTask.MaxTitleLength);
+            entity.Property(e => e.Trigger).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Summary).HasMaxLength(MakoTaskRun.MaxSummaryLength);
+            entity.Property(e => e.Model).HasMaxLength(100);
+            entity.Property(e => e.CostUsd).HasPrecision(12, 6);
+            entity.Ignore(e => e.IsOpen);
+            entity.HasIndex(e => new { e.UserId, e.Id });
+            entity.HasIndex(e => e.TaskId);
+            entity.HasIndex(e => e.RequestId);
+        });
+
+        modelBuilder.Entity<MakoConnector>(entity =>
+        {
+            entity.ToTable("MakoConnectors");
+            entity.HasKey(e => new { e.UserId, e.Key });
+            entity.Property(e => e.Key).HasMaxLength(40);
+        });
+
+        modelBuilder.Entity<MakoDevicePermission>(entity =>
+        {
+            entity.ToTable("MakoDevicePermissions");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Device).IsRequired().HasMaxLength(MakoDevicePermission.MaxDeviceLength);
+            entity.Property(e => e.Scope).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Label).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.PermissionsJson).HasColumnName("Permissions").IsRequired().HasColumnType("jsonb");
+            entity.HasIndex(e => new { e.UserId, e.Device }).IsUnique();
         });
     }
 }

@@ -42,4 +42,13 @@ public class DeskPathTests
             if (Directory.Exists(home)) Directory.Delete(home, true);
         }
     }
+
+    /// <summary>0123: a conversa do Mako (MAKO-&lt;32 hex&gt;) roda na pasta neutra dele, sem repositórios.</summary>
+    [Theory]
+    [InlineData("MAKO-0f8fad5bd9cb469fa16570867728950e", true)]
+    [InlineData("#mako-0F8FAD5BD9CB469FA16570867728950E", true)]
+    [InlineData("MAKO-123", false)]
+    [InlineData("E123", false)]
+    [InlineData("78123", false)]
+    public void Mako_key(string card, bool expected) => Assert.Equal(expected, Paths.IsMakoKey(card));
 }

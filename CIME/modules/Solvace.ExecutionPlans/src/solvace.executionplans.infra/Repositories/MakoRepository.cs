@@ -1,0 +1,134 @@
+using Microsoft.EntityFrameworkCore;
+using solvace.executionplans.application.Contracts;
+using solvace.executionplans.domain.Entities;
+using solvace.executionplans.infra.Contexts;
+
+namespace solvace.executionplans.infra.Repositories;
+
+/// <summary>0123: dados do Mako (schema <c>execution</c>, tabelas <c>Mako*</c>).</summary>
+public class MakoRepository(ExecutionPlanContext context) : IMakoRepository
+{
+    public Task<MakoProfile?> GetProfileAsync(Guid userId, CancellationToken ct) =>
+        context.MakoProfiles.FirstOrDefaultAsync(p => p.UserId == userId, ct);
+
+    public void AddProfile(MakoProfile profile) => context.MakoProfiles.Add(profile);
+
+    public Task<List<MakoMemory>> GetMemoriesAsync(Guid userId, CancellationToken ct) =>
+        context.MakoMemories.Where(m => m.UserId == userId).OrderByDescending(m => m.Pinned).ThenByDescending(m => m.UpdatedAt).ToListAsync(ct);
+
+    public Task<MakoMemory?> GetMemoryAsync(Guid userId, Guid id, CancellationToken ct) =>
+        context.MakoMemories.FirstOrDefaultAsync(m => m.UserId == userId && m.Id == id, ct);
+
+    public void AddMemory(MakoMemory memory) => context.MakoMemories.Add(memory);
+    public void RemoveMemory(MakoMemory memory) => context.MakoMemories.Remove(memory);
+
+    public Task<List<MakoFeedItem>> GetFeedAsync(Guid userId, int take, DateTimeOffset? before, CancellationToken ct)
+    {
+        var q = context.MakoFeedItems.AsNoTracking().Where(f => f.UserId == userId && f.DismissedAt == null);
+        if (before is { } b) q = q.Where(f => f.BumpedAt < b);
+        return q.OrderByDescending(f => f.BumpedAt).Take(take).ToListAsync(ct);
+    }
+
+    public Task<List<MakoFeedItem>> GetOpenSuggestionsAsync(Guid userId, CancellationToken ct) =>
+        context.MakoFeedItems.AsNoTracking()
+            .Where(f => f.UserId == userId && f.Kind == MakoValues.FeedKind.Suggestion && f.Status == MakoValues.SuggestionStatus.Open)
+            .OrderByDescending(f => f.CreatedAt).Take(50).ToListAsync(ct);
+
+    public Task<MakoFeedItem?> GetFeedItemAsync(Guid userId, Guid id, CancellationToken ct) =>
+        context.MakoFeedItems.FirstOrDefaultAsync(f => f.UserId == userId && f.Id == id, ct);
+
+    public Task<int> CountFeedAfterAsync(Guid userId, DateTimeOffset? after, CancellationToken ct)
+    {
+        var q = context.MakoFeedItems.Where(f => f.UserId == userId && f.ReadAt == null && f.ResolvedAt == null);
+        if (after is { } a) q = q.Where(f => f.BumpedAt > a);
+        return q.CountAsync(ct);
+    }
+
+    public Task<int> MarkFeedReadAsync(Guid userId, IReadOnlyCollection<Guid>? ids, DateTimeOffset now, CancellationToken ct)
+    {
+        var q = context.MakoFeedItems.Where(f => f.UserId == userId && f.ReadAt == null);
+        if (ids is { Count: > 0 }) q = q.Where(f => ids.Contains(f.Id));
+        return q.ExecuteUpdateAsync(s => s.SetProperty(f => f.ReadAt, now), ct);
+    }
+
+    public Task<MakoFeedItem?> GetFeedBySignatureAsync(Guid userId, string signature, CancellationToken ct) =>
+        context.MakoFeedItems.FirstOrDefaultAsync(f => f.UserId == userId && f.Signature == signature, ct);
+
+    public Task<List<MakoFeedItem>> GetFeedOfTaskAsync(Guid userId, Guid taskId, CancellationToken ct) =>
+        context.MakoFeedItems.Where(f => f.UserId == userId && f.TaskId == taskId && f.Signature != null).ToListAsync(ct);
+
+    public Task<List<MakoFeedItem>> GetHighlightCandidatesAsync(Guid userId, CancellationToken ct) =>
+        context.MakoFeedItems.AsNoTracking()
+            .Where(f => f.UserId == userId && f.ResolvedAt == null && f.Priority >= MakoPriority.High)
+            .OrderByDescending(f => f.Priority).ThenByDescending(f => f.BumpedAt).Take(30).ToListAsync(ct);
+
+    public Task<List<MakoFeedItem>> GetRecentReactionsAsync(Guid userId, int take, CancellationToken ct) =>
+        context.MakoFeedItems.AsNoTracking()
+            .Where(f => f.UserId == userId && (f.Liked || (f.Kind == MakoValues.FeedKind.Suggestion && f.Status != MakoValues.SuggestionStatus.Open)))
+            .OrderByDescending(f => f.ReadAt ?? f.BumpedAt).Take(take).ToListAsync(ct);
+
+    public void AddFeedItem(MakoFeedItem item) => context.MakoFeedItems.Add(item);
+    public void RemoveFeedItem(MakoFeedItem item) => context.MakoFeedItems.Remove(item);
+
+    public Task<List<MakoTask>> GetTasksAsync(Guid userId, CancellationToken ct) =>
+        context.MakoTasks.Where(t => t.UserId == userId).OrderBy(t => t.CreatedAt).ToListAsync(ct);
+
+    public Task<MakoTask?> GetTaskAsync(Guid userId, Guid id, CancellationToken ct) =>
+        context.MakoTasks.FirstOrDefaultAsync(t => t.UserId == userId && t.Id == id, ct);
+
+    public Task<List<MakoTask>> GetDueTasksAsync(DateTimeOffset now, int take, Guid? userId, bool? serverMonitors, CancellationToken ct)
+    {
+        var q = context.MakoTasks.Where(t => t.Enabled && t.ActiveRequestId == null && t.NextRunAt != null && t.NextRunAt <= now);
+        if (userId is { } u) q = q.Where(t => t.UserId == u);
+        if (serverMonitors is { } server)
+            q = server ? q.Where(t => t.Kind == MakoValues.TaskKind.Monitor) : q.Where(t => t.Kind != MakoValues.TaskKind.Monitor);
+        return q.OrderBy(t => t.NextRunAt).Take(take).ToListAsync(ct);
+    }
+
+    public void AddTask(MakoTask task) => context.MakoTasks.Add(task);
+    public void RemoveTask(MakoTask task) => context.MakoTasks.Remove(task);
+
+    public Task<List<MakoTaskRun>> GetRunsAsync(Guid userId, Guid? taskId, int take, CancellationToken ct)
+    {
+        var q = context.MakoTaskRuns.AsNoTracking().Where(r => r.UserId == userId);
+        if (taskId is { } t) q = q.Where(r => r.TaskId == t);
+        return q.OrderByDescending(r => r.Id).Take(take).ToListAsync(ct);
+    }
+
+    public Task<List<MakoTaskRun>> GetOpenRunsByRequestAsync(Guid requestId, CancellationToken ct) =>
+        context.MakoTaskRuns.Where(r => r.RequestId == requestId && r.FinishedAt == null).ToListAsync(ct);
+
+    public Task<List<MakoTaskRun>> GetOpenRunsAsync(Guid userId, CancellationToken ct) =>
+        context.MakoTaskRuns.Where(r => r.UserId == userId && r.FinishedAt == null).OrderBy(r => r.Id).ToListAsync(ct);
+
+    public void AddRun(MakoTaskRun run) => context.MakoTaskRuns.Add(run);
+
+    public Task<List<MakoConnector>> GetConnectorsAsync(Guid userId, CancellationToken ct) =>
+        context.MakoConnectors.Where(c => c.UserId == userId).ToListAsync(ct);
+
+    public void AddConnector(MakoConnector connector) => context.MakoConnectors.Add(connector);
+
+    public Task<List<MakoDevicePermission>> GetDevicesAsync(Guid userId, CancellationToken ct) =>
+        context.MakoDevicePermissions.Where(d => d.UserId == userId).OrderByDescending(d => d.SeenAt).ToListAsync(ct);
+
+    public void AddDevice(MakoDevicePermission device) => context.MakoDevicePermissions.Add(device);
+
+    public async Task<string?> GetReplyTextAsync(string chatKey, Guid requestId, CancellationToken ct) =>
+        await context.CaseMessages.AsNoTracking()
+            .Where(m => m.CardNumber == chatKey && m.RequestId == requestId && m.DeletedAt == null && m.Kind == CaseMessageKind.Text)
+            .OrderByDescending(m => m.Number).Select(m => m.Text).FirstOrDefaultAsync(ct);
+
+    public async Task SaveChangesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException e)
+        {
+            throw new ExecutionPlanConcurrencyException(e);
+        }
+    }
+
+    public void ClearTracking() => context.ChangeTracker.Clear();
+}

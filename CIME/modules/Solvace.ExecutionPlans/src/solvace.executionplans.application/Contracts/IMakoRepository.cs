@@ -1,0 +1,54 @@
+using solvace.executionplans.domain.Entities;
+
+namespace solvace.executionplans.application.Contracts;
+
+/// <summary>0123: dados do Mako (tudo por pessoa).</summary>
+public interface IMakoRepository
+{
+    Task<MakoProfile?> GetProfileAsync(Guid userId, CancellationToken cancellationToken);
+    void AddProfile(MakoProfile profile);
+
+    Task<List<MakoMemory>> GetMemoriesAsync(Guid userId, CancellationToken cancellationToken);
+    Task<MakoMemory?> GetMemoryAsync(Guid userId, Guid id, CancellationToken cancellationToken);
+    void AddMemory(MakoMemory memory);
+    void RemoveMemory(MakoMemory memory);
+
+    Task<List<MakoFeedItem>> GetFeedAsync(Guid userId, int take, DateTimeOffset? before, CancellationToken cancellationToken);
+    Task<List<MakoFeedItem>> GetOpenSuggestionsAsync(Guid userId, CancellationToken cancellationToken);
+    Task<MakoFeedItem?> GetFeedItemAsync(Guid userId, Guid id, CancellationToken cancellationToken);
+    Task<int> CountFeedAfterAsync(Guid userId, DateTimeOffset? after, CancellationToken cancellationToken);
+    Task<int> MarkFeedReadAsync(Guid userId, IReadOnlyCollection<Guid>? ids, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<MakoFeedItem?> GetFeedBySignatureAsync(Guid userId, string signature, CancellationToken cancellationToken);
+    /// <summary>Itens com assinatura que um monitor gerou (para voltar para a frente ou resolver).</summary>
+    Task<List<MakoFeedItem>> GetFeedOfTaskAsync(Guid userId, Guid taskId, CancellationToken cancellationToken);
+    /// <summary>Alta/urgente sem resolver (candidatos a "Em destaque").</summary>
+    Task<List<MakoFeedItem>> GetHighlightCandidatesAsync(Guid userId, CancellationToken cancellationToken);
+    /// <summary>Reações recentes: sugestões decididas e itens curtidos (o Mako aprende com elas).</summary>
+    Task<List<MakoFeedItem>> GetRecentReactionsAsync(Guid userId, int take, CancellationToken cancellationToken);
+    void AddFeedItem(MakoFeedItem item);
+    void RemoveFeedItem(MakoFeedItem item);
+
+    Task<List<MakoTask>> GetTasksAsync(Guid userId, CancellationToken cancellationToken);
+    Task<MakoTask?> GetTaskAsync(Guid userId, Guid id, CancellationToken cancellationToken);
+    /// <summary>Tarefas devidas (ligadas, horário chegou, sem execução em andamento), as mais atrasadas primeiro.</summary>
+    Task<List<MakoTask>> GetDueTasksAsync(DateTimeOffset now, int take, Guid? userId, bool? serverMonitors, CancellationToken cancellationToken);
+    void AddTask(MakoTask task);
+    void RemoveTask(MakoTask task);
+
+    Task<List<MakoTaskRun>> GetRunsAsync(Guid userId, Guid? taskId, int take, CancellationToken cancellationToken);
+    Task<List<MakoTaskRun>> GetOpenRunsByRequestAsync(Guid requestId, CancellationToken cancellationToken);
+    Task<List<MakoTaskRun>> GetOpenRunsAsync(Guid userId, CancellationToken cancellationToken);
+    void AddRun(MakoTaskRun run);
+
+    Task<List<MakoConnector>> GetConnectorsAsync(Guid userId, CancellationToken cancellationToken);
+    void AddConnector(MakoConnector connector);
+
+    Task<List<MakoDevicePermission>> GetDevicesAsync(Guid userId, CancellationToken cancellationToken);
+    void AddDevice(MakoDevicePermission device);
+
+    /// <summary>Última resposta de texto do Mako num pedido (resumo da execução da tarefa).</summary>
+    Task<string?> GetReplyTextAsync(string chatKey, Guid requestId, CancellationToken cancellationToken);
+
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+    void ClearTracking();
+}

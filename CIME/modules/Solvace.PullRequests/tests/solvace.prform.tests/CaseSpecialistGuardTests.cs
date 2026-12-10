@@ -98,7 +98,9 @@ public class CaseSpecialistGuardTests
         string[] own = ["prmake_case_action", "prmake_case_action_done", "prmake_case_file", "prmake_case_point", "prmake_case_propose",
             "prmake_case_reply", "prmake_situation", "prmake_work_item_file",
             // 0106: a lição é do próprio especialista (aprendeu com o erro), não ação a pedido de alguém.
-            "prmake_lesson_record", "prmake_lesson_signal_dismiss"];
+            "prmake_lesson_record", "prmake_lesson_signal_dismiss",
+            // 0123: os dados do próprio Mako (memória, feed, tarefas, permissões) — só da dona da conversa, não ação em outro lugar.
+            "prmake_mako_memory", "prmake_mako_feed", "prmake_mako_tasks", "prmake_mako_task_result", "prmake_mako_permissions"];
         var writes = typeof(PrmakeMcpTools).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() is not null)
             .SelectMany(t => t.GetMethods())

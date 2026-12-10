@@ -469,12 +469,19 @@ public static class PrmakeKey
         string.Equals((key ?? string.Empty).Trim().TrimStart('#').Trim(), Value, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>0112: dono de conversa/itens que não é card do DevOps — épico (<c>E123</c>) ou o PRMake (<c>PRMAKE</c>).</summary>
+/// <summary>
+/// 0112: dono de conversa/itens que não é card do DevOps — épico (<c>E123</c>), o PRMake (<c>PRMAKE</c>) ou, na 0123, a
+/// conversa do Mako (<c>MAKO-…</c>).
+/// </summary>
 public static class OwnerKey
 {
-    /// <summary>É card do DevOps? (nem épico nem PRMAKE)</summary>
-    public static bool IsCard(string? key) => !EpicKey.IsEpic(ChatKey.CaseOf(key)) && !PrmakeKey.Is(ChatKey.CaseOf(key));
+    /// <summary>É card do DevOps? (nem épico, nem PRMAKE, nem Mako)</summary>
+    public static bool IsCard(string? key)
+    {
+        var k = ChatKey.CaseOf(key);
+        return !EpicKey.IsEpic(k) && !PrmakeKey.Is(k) && !MakoKey.Is(k);
+    }
 
-    /// <summary>Chave normalizada do dono: épico (<c>E12</c>), <c>PRMAKE</c> ou o próprio texto.</summary>
-    public static string Normalize(string key) => PrmakeKey.Is(key) ? PrmakeKey.Value : EpicKey.Normalize(key) ?? key;
+    /// <summary>Chave normalizada do dono: épico (<c>E12</c>), <c>PRMAKE</c>, <c>MAKO-…</c> ou o próprio texto.</summary>
+    public static string Normalize(string key) => PrmakeKey.Is(key) ? PrmakeKey.Value : MakoKey.Normalize(key) ?? EpicKey.Normalize(key) ?? key;
 }

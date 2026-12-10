@@ -90,6 +90,8 @@ public static class SkillsConfigurationKeys
     public const string SpecialistDeepModel = "SpecialistDeepModel";
     /// <summary>79047: esforço (<c>--effort</c>) do especialista ao investigar a fundo — inclusive diagnóstico detectado (padrão high).</summary>
     public const string SpecialistDeepEffort = "SpecialistDeepEffort";
+    /// <summary>0123: orientações a mais do Mako (vão no fim do pedido, como as dos especialistas).</summary>
+    public const string MakoInstructions = "MakoInstructions";
     /// <summary>79047: esforço da análise pelo executor (padrão high).</summary>
     public const string ExecutorAnalysisEffort = "ExecutorAnalysisEffort";
     /// <summary>79047: esforço da correção (plano de correção) pelo executor (padrão medium).</summary>

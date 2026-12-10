@@ -139,7 +139,7 @@ public class WorkItemFileMcpTools(
     {
         var c = SkillsRulesService.NormalizeCard(card);
         if (c.Length == 0) throw new McpException("Informe o card.");
-        if (CaseClaims.SpecialistOf(User) is not null && CaseClaims.CardOf(User) is { } own && !string.Equals(own.TrimStart('#'), c, StringComparison.Ordinal))
+        if (CaseClaims.SpecialistOf(User) is not null && CaseClaims.CardOf(User) is { } own && !MakoKey.Is(own) && !string.Equals(own.TrimStart('#'), c, StringComparison.Ordinal))
             throw new McpException("O Especialista do caso so mexe nos itens do card dele.");
         var itemCard = await files.CardOfAsync(number, ct);
         if (!string.Equals(itemCard, c, StringComparison.Ordinal))

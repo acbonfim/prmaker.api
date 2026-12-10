@@ -45,4 +45,8 @@ public interface IGitHubService
     Task<string?> ReplyToReviewCommentAsync(string repository, int number, long commentId, string body, CancellationToken cancellationToken = default);
     Task<string?> CommentOnPullRequestAsync(string repository, int number, string body, CancellationToken cancellationToken = default);
     Task RequestReviewAsync(string repository, int number, IReadOnlyCollection<string> reviewers, CancellationToken cancellationToken = default);
+    /// <summary>0123: aprova o PR (review APPROVE) pela integração de quem clicou.</summary>
+    Task<string?> ApprovePullRequestAsync(string repository, int number, string? body, CancellationToken cancellationToken = default);
+    /// <summary>0123: mescla o PR pela integração de quem clicou (o GitHub aplica a proteção da branch).</summary>
+    Task<string?> MergePullRequestAsync(string repository, int number, string? method, CancellationToken cancellationToken = default);
 }
