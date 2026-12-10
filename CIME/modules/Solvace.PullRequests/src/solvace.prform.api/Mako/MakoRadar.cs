@@ -38,9 +38,9 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
             return task.TemplateKey switch
             {
                 MakoCatalog.PrReviewTemplate => await PullRequestsAsync(task.UserId, task.Options().PrAuthors, ct),
-                MakoCatalog.SlaTemplate => await SlaAsync(ct),
+                MakoCatalog.SlaTemplate => await SlaAsync(task.Options(), ct),
                 MakoCatalog.WaitsTemplate => await WaitsAsync(task.UserId, ct),
-                { } key when MakoCatalog.MonitorWiql(key) is { } wiql => await QueryAsync(key, wiql, ct),
+                { } key when MakoCatalog.MonitorWiql(key, task.Options()) is { } wiql => await QueryAsync(key, wiql, ct),
                 _ => []
             };
         }
@@ -79,18 +79,20 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
                     $"Em {state} desde {stateSince?.ToString("dd/MM", CultureInfo.InvariantCulture) ?? "?"} ({Days(stateSince)} dias)",
                     Days(stateSince) >= 2 * MakoCatalog.StaleDays ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state),
                     Action: $"O card #{id} está parado em {state} há {Days(stateSince)} dias. O que falta para andar?"),
+                // Menção é para chamar atenção: prioridade alta, e cada mexida nova no card (Revision) traz o item de volta, não lido.
                 MakoCatalog.MentionsTemplate => new MakoFinding($"mention:{id}", id, title, $"Última mexida {Ago(changed)} por {by ?? "?"}",
-                    MakoPriority.Normal, CardWidget(i, state), Action: $"Me mencionaram no card #{id}. O que pediram e o que eu respondo?"),
+                    MakoPriority.High, CardWidget(i, state), Action: $"Me mencionaram no card #{id}. O que pediram e o que eu respondo?",
+                    Revision: changed?.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
                 _ => new MakoFinding($"{key}:{id}", id, title, state, MakoPriority.Normal, CardWidget(i, state))
             };
         }).ToList();
     }
 
-    private async Task<IReadOnlyList<MakoFinding>> SlaAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<MakoFinding>> SlaAsync(MakoTaskOptions options, CancellationToken ct)
     {
         var result = await devops.QueryAsync(new DevOpsQueryRequest
         {
-            Wiql = MakoCatalog.MonitorWiql(MakoCatalog.SlaTemplate), Fields = MakoCatalog.MonitorFields.ToList(), Top = MaxSlaCards
+            Wiql = MakoCatalog.MonitorWiql(MakoCatalog.SlaTemplate, options), Fields = MakoCatalog.MonitorFields.ToList(), Top = MaxSlaCards
         }, ct);
         var findings = new List<MakoFinding>();
         foreach (var item in result.Items.Take(MaxSlaCards))

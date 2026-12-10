@@ -228,8 +228,6 @@ public static class MakoPriority
         _ => null
     };
 
-    /// <summary>Por quanto tempo depois de entrar/voltar o item fica em "Em destaque" (alta e urgente, sem resolver).</summary>
-    public static readonly TimeSpan HighlightFor = TimeSpan.FromHours(24);
 }
 
 /// <summary>
@@ -335,10 +333,13 @@ public class MakoFeedItem
         ReadAt ??= now;
     }
 
-    /// <summary>Em destaque: alta/urgente, sem resolver e entrou ou voltou há pouco (ou ainda não foi lido).</summary>
+    /// <summary>
+    /// Em destaque: o que é <b>novo e importa</b> — não lido, sem resolver, de prioridade normal para cima (sugestão só se for alta).
+    /// Lido sai do destaque e segue no feed; o que volta para a frente (<see cref="Bump"/>) fica não lido e volta ao destaque.
+    /// </summary>
     public bool IsHighlight(DateTimeOffset now) =>
-        ResolvedAt is null && Priority >= MakoPriority.High
-        && (ReadAt is null || now - BumpedAt <= MakoPriority.HighlightFor)
+        ResolvedAt is null && ReadAt is null
+        && Priority >= (Kind == MakoValues.FeedKind.Suggestion ? MakoPriority.High : MakoPriority.Normal)
         && (Kind != MakoValues.FeedKind.Suggestion || Status == MakoValues.SuggestionStatus.Open);
 
     public void Decide(bool accept, DateTimeOffset now)
@@ -406,8 +407,8 @@ public class MakoTask
 
     public void SetOptions(MakoTaskOptions options, DateTimeOffset now)
     {
-        var authors = (options.PrAuthors ?? []).Where(a => a != Guid.Empty).Distinct().Take(200).ToList();
-        OptionsJson = authors.Count == 0 ? null : JsonSerializer.Serialize(new MakoTaskOptions { PrAuthors = authors }, OptionsSerializer);
+        var clean = options.Normalized();
+        OptionsJson = clean.IsEmpty ? null : JsonSerializer.Serialize(clean, OptionsSerializer);
         UpdatedAt = now;
     }
 
@@ -602,10 +603,52 @@ public class MakoTask
     }
 }
 
-/// <summary>0124: opções de uma tarefa do Mako. <c>PrAuthors</c> vazio = PRs de todo mundo.</summary>
+/// <summary>
+/// 0124: opções de uma tarefa do Mako. <c>PrAuthors</c> vazio = PRs de todo mundo. Monitores de card (sem dono, aguardando,
+/// parados, menções, SLA) aceitam filtros do DevOps: área (<c>AreaPath</c>, com as de baixo), lane e coluna do board e tags —
+/// é assim que se estreita um monitor ("só a lane squad sustain") sem desligá-lo.
+/// </summary>
 public class MakoTaskOptions
 {
     public List<Guid>? PrAuthors { get; set; }
+    public string? AreaPath { get; set; }
+    public string? BoardLane { get; set; }
+    public string? BoardColumn { get; set; }
+    public List<string>? Tags { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsEmpty => (PrAuthors is null || PrAuthors.Count == 0) && AreaPath is null && BoardLane is null && BoardColumn is null
+                           && (Tags is null || Tags.Count == 0);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCardFilters => AreaPath is not null || BoardLane is not null || BoardColumn is not null || Tags is { Count: > 0 };
+
+    public MakoTaskOptions Normalized()
+    {
+        static string? Text(string? v, int max) => string.IsNullOrWhiteSpace(v) ? null : v.Trim().Length <= max ? v.Trim() : v.Trim()[..max];
+        var tags = (Tags ?? []).Select(t => Text(t, 100)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
+        var authors = (PrAuthors ?? []).Where(a => a != Guid.Empty).Distinct().Take(200).ToList();
+        return new MakoTaskOptions
+        {
+            PrAuthors = authors.Count == 0 ? null : authors,
+            AreaPath = Text(AreaPath, 400),
+            BoardLane = Text(BoardLane, 200),
+            BoardColumn = Text(BoardColumn, 200),
+            Tags = tags.Count == 0 ? null : tags
+        };
+    }
+
+    /// <summary>Os filtros em uma linha ("área X · lane squad sustain · tags a, b"), para a tela e o contexto do Mako.</summary>
+    public string? Describe()
+    {
+        var parts = new List<string>();
+        if (AreaPath is not null) parts.Add($"área {AreaPath}");
+        if (BoardLane is not null) parts.Add($"lane {BoardLane}");
+        if (BoardColumn is not null) parts.Add($"coluna {BoardColumn}");
+        if (Tags is { Count: > 0 }) parts.Add($"tags {string.Join(", ", Tags)}");
+        if (PrAuthors is { Count: > 0 }) parts.Add($"{PrAuthors.Count} autor(es) de PR");
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
 }
 
 /// <summary>0123: agenda de uma tarefa do Mako (entrada da API e leitura).</summary>
