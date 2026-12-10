@@ -14,6 +14,8 @@ Ondas: B1 ∥ B2 → F1 ∥ F2 → Q1.
 
 ### Cime.Auth — base `api/v2/passkeys`
 
+Respostas no `RetornoDto` de sempre (`{ message, success, statusCode, object }`); abaixo, o `object`.
+
 - `POST passkeys/register/options` (Bearer) `{ }` → `{ challengeId, options }` (`PublicKeyCredentialCreationOptionsJSON`, `authenticatorSelection: { residentKey: "required", userVerification: "required", authenticatorAttachment: "platform" }`, `excludeCredentials` com as do usuário)
 - `POST passkeys/register` (Bearer) `{ challengeId, credential, name }` → `Passkey` (400 `{ message }`: desafio vencido/usado, origem, verificação)
 - `POST passkeys/login/options` (anônimo) `{ credentialId? }` → `{ challengeId, options }` (`PublicKeyCredentialRequestOptionsJSON`; `allowCredentials` = a da marca local, se vier; senão vazio = passkey descoberta)
