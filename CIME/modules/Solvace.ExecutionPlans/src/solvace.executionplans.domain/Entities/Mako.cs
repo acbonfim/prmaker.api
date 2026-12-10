@@ -685,6 +685,17 @@ public class MakoConnector
 
     public void SetEnabled(bool enabled, DateTimeOffset now) { Enabled = enabled; UpdatedAt = now; }
     public void Used(DateTimeOffset now) => LastUsedAt = now;
+
+    /// <summary>0126: estado do conector (Calendário: a última foto da agenda e os avisos dados — <see cref="MakoAgendaState"/>).</summary>
+    public string? StateJson { get; private set; }
+
+    public MakoAgendaState Agenda() => MakoAgenda.Read(StateJson);
+
+    public void SetAgenda(MakoAgendaState state, DateTimeOffset now)
+    {
+        StateJson = MakoAgenda.Write(state);
+        LastUsedAt = now;
+    }
 }
 
 /// <summary>

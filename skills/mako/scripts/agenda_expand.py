@@ -150,17 +150,18 @@ def expand(events, frm, to):
         dur = end - start
         base = {k: ev.get(k) for k in ("title", "allDay", "location", "calendar")}
         base["status"] = ev.get("status") or "ok"
+        key = ev.get("id") or ev.get("title") or ""
         if not ev.get("rrule"):
             # EventKit já manda as ocorrências expandidas (com "recurring"); o dump do Calendar.app manda a regra.
             if end > frm and start < to:
-                out.append(dict(base, start=start, end=end, recurring=bool(ev.get("recurring", False))))
+                out.append(dict(base, id=ev.get("id") or f"{key}@{start.isoformat()}", start=start, end=end, recurring=bool(ev.get("recurring", False))))
             continue
         excluded = {parse(x).astimezone(timezone.utc).replace(second=0, microsecond=0) for x in ev.get("excluded") or []}
         for d in occurrences(start, parse_rule(ev["rrule"]), to):
             if d.astimezone(timezone.utc).replace(second=0, microsecond=0) in excluded:
                 continue
             if d + dur > frm and d < to:
-                out.append(dict(base, start=d, end=d + dur, recurring=True))
+                out.append(dict(base, id=f"{key}@{d.astimezone(timezone.utc).isoformat()}", start=d, end=d + dur, recurring=True))
     out.sort(key=lambda e: e["start"])
     for e in out:
         e["start"] = e["start"].astimezone().isoformat(timespec="minutes")

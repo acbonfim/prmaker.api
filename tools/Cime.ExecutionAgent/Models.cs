@@ -160,6 +160,22 @@ public sealed class StartRequest
     public string? SessionId { get; set; }
 }
 
+/// <summary>0126: o que o executor faz pelo Mako nesta máquina.</summary>
+public sealed class MakoMachineConfig
+{
+    public bool Calendar { get; set; }
+    public int IntervalSeconds { get; set; }
+}
+
+/// <summary>0126: a agenda da máquina (próximos 7 dias) ou o erro da leitura.</summary>
+public sealed class MakoAgendaSync
+{
+    public string? Host { get; set; }
+    public List<JsonElement>? Events { get; set; }
+    public string? Error { get; set; }
+    public string? Message { get; set; }
+}
+
 /// <summary>0124: rascunho da resposta do especialista/Mako (o texto até agora; <c>Done</c> = terminou de escrever).</summary>
 public sealed class DraftRequest
 {
@@ -320,6 +336,8 @@ public sealed class LocalTokenResponse
 [JsonSerializable(typeof(HeartbeatRequest))]
 [JsonSerializable(typeof(HeartbeatResponse))]
 [JsonSerializable(typeof(DraftRequest))]
+[JsonSerializable(typeof(MakoMachineConfig))]
+[JsonSerializable(typeof(MakoAgendaSync))]
 [JsonSerializable(typeof(FinishRequest))]
 [JsonSerializable(typeof(PlanPending))]
 [JsonSerializable(typeof(AgentDescriptor))]

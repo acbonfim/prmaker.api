@@ -22,6 +22,9 @@ bash $AG 7                # a semana a partir de hoje
   pessoa, do jeito que veio. **`slow` NÃO é permissão** (agenda grande respondendo devagar): nunca diga "deve ser um aviso
   escondido" nesse caso. Nunca rode AppleScript solto no Calendário (sem tempo-limite ele trava minutos).
 - Windows: Outlook com as recorrências.
+- **Agenda ao vivo**: com o Calendário ligado, o executor da máquina confere a agenda a cada 5 min (sem você) e o PRMake avisa no
+  feed: reunião nova, cancelada, saiu da agenda, mudou de horário, renomeada — e 1 h antes de cada reunião. "O que mudou na minha
+  agenda?" = leia o feed (`prmake_mako_feed`), não releia a agenda inteira. Não crie tarefa recorrente só para vigiar a agenda.
 
 ## E-mail (macOS e Windows) — use SEMPRE o script
 ```bash

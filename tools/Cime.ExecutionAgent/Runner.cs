@@ -73,6 +73,8 @@ public sealed class Runner(AgentConfig config)
             AwsDeployLoopAsync(client, stopping),
             // 0121: VPN pela barra do topo (pedido da tela + conferência a cada 15 s).
             VpnLoopAsync(client, stopping),
+            // 0126: agenda ao vivo do Mako (Calendário ligado) — a cada 5 min, sem o Claude; manda só quando muda.
+            Every(AgendaWatch.Every, () => AgendaTickAsync(client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(1)),
             // 0110: clones adiantados (ManagedRepositoriesPrefetch) logo depois de ligar e a cada 6 h — vazio = nada.
             Every(ManagedPrefetchEvery, () => ManagedPrefetchAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(30)));
 
@@ -447,6 +449,18 @@ public sealed class Runner(AgentConfig config)
     /// 0121: VPN pela barra do topo. Laço próprio, sem o Claude: o pedido da tela (acordado pelo relay; sem ele, a cada
     /// conferência) e a conferência do estado a cada 15 s — o PRMake só recebe quando muda.
     /// </summary>
+    private AgendaWatch? _agenda;
+
+    /// <summary>0126: um passo do vigia da agenda (nunca derruba o executor).</summary>
+    private async Task AgendaTickAsync(PrmakeClient client, CancellationToken stopping)
+    {
+        if (_revoked) return;
+        _agenda ??= new AgendaWatch(client);
+        try { await _agenda.TickAsync(stopping); }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+        catch (Exception e) { Log.Warn($"agenda do Mako: {e.Message}"); }
+    }
+
     private async Task VpnLoopAsync(PrmakeClient client, CancellationToken stopping)
     {
         var runner = new VpnRunner(client, () => VpnSettings.Load(), s => new VpnEngine(s), VpnDetector.DetectAsync);

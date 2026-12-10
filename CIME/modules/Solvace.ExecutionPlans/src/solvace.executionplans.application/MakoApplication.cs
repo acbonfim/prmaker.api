@@ -419,7 +419,22 @@ public class MakoApplication(
             var row = mine.FirstOrDefault(x => x.Key == c.Key);
             var enabled = row?.Enabled == true;
             var status = !enabled ? "off" : c.Needs.All(n => granted.Contains(n)) ? "on" : "needs-permission";
-            return new MakoConnectorResponse(c.Key, c.Name, c.Icon, c.Description, enabled, status, c.Needs, row?.LastUsedAt);
+            // 0126: Calendário com a agenda ao vivo — o vigia do executor manda a foto; o cartão mostra se está em dia.
+            string? detail = null;
+            DateTimeOffset? synced = null;
+            if (enabled && c.Key == "calendar" && row is not null)
+            {
+                var a = row.Agenda();
+                synced = a.SyncedAt;
+                if (a.Error is { Length: > 0 }) { detail = a.ErrorMessage ?? "Não consegui ler a agenda nesta máquina."; status = "needs-permission"; }
+                else if (a.SyncedAt is { } at)
+                {
+                    detail = $"Agenda ao vivo: {a.Events.Count} {(a.Events.Count == 1 ? "compromisso" : "compromissos")} nos próximos 7 dias{(a.Host is { Length: > 0 } h ? " · " + h : string.Empty)}";
+                    status = "on";
+                }
+                else detail = "Esperando o executor da sua máquina mandar a agenda (em até 5 min, com ele ligado).";
+            }
+            return new MakoConnectorResponse(c.Key, c.Name, c.Icon, c.Description, enabled, status, c.Needs, row?.LastUsedAt, detail, synced);
         }).ToList();
     }
 
@@ -554,6 +569,9 @@ public class MakoApplication(
         var now = DateTimeOffset.UtcNow;
         var due = await repo.GetDueTasksAsync(now, TickBatch, null, serverMonitors: false, ct);
         var released = 0;
+        // 0126: "1 h antes" de cada reunião de quem tem a agenda ao vivo (sem IA).
+        try { released += await ReleaseAgendaRemindersAsync(ct); }
+        catch (Exception e) when (e is not OperationCanceledException) { repo.ClearTracking(); }
         foreach (var task in due)
         {
             try
@@ -958,6 +976,122 @@ public class MakoApplication(
         return MakoTaskRunResponse.From(run);
     }
 
+    // ── Agenda ao vivo (0126) — sem IA ───────────────────────────────────────────────────────────
+
+    /// <summary>O que o vigia da agenda do executor deve fazer (dono do executor com o Calendário ligado?).</summary>
+    public async Task<MakoMachineConfig> MachineConfigAsync(Guid workerId, CancellationToken ct)
+    {
+        if (await repo.GetWorkerOwnerAsync(workerId, ct) is not { } owner) return new MakoMachineConfig(false, MakoAgenda.SyncSeconds);
+        var calendar = (await repo.GetConnectorsAsync(owner.UserId, ct)).Any(c => c.Key == "calendar" && c.Enabled);
+        return new MakoMachineConfig(calendar, MakoAgenda.SyncSeconds);
+    }
+
+    /// <summary>
+    /// A agenda da máquina mudou (ou o vigia não conseguiu ler): guarda a foto nova, publica no feed o que mudou (nova, saiu,
+    /// cancelada, mudou de horário, renomeada) e os avisos de "1 h antes" que venceram. A primeira foto é a base (sem avisos).
+    /// </summary>
+    public async Task<MakoAgendaSyncResult> SyncAgendaAsync(Guid workerId, string? host, IReadOnlyList<MakoAgendaEvent>? events, string? error,
+        string? errorMessage, CancellationToken ct)
+    {
+        if (await repo.GetWorkerOwnerAsync(workerId, ct) is not { } owner) throw new ExecutionForbiddenException("Executor desconhecido.");
+        var now = DateTimeOffset.UtcNow;
+        var row = (await repo.GetConnectorsAsync(owner.UserId, ct)).FirstOrDefault(c => c.Key == "calendar");
+        if (row is null || !row.Enabled) return new MakoAgendaSyncResult(0, 0, false);
+        var state = row.Agenda();
+        if (error is { Length: > 0 })
+        {
+            // Sem acesso: avisa uma vez (o mesmo erro não repete) para a pessoa liberar.
+            var fresh = state.Error != error;
+            state.Error = error;
+            state.ErrorMessage = errorMessage;
+            state.ErrorAt = now;
+            row.SetAgenda(state, now);
+            await repo.SaveChangesAsync(ct);
+            if (fresh && error.StartsWith("permission", StringComparison.Ordinal))
+                await PostFeedQuietAsync(owner.UserId, MakoValues.FeedKind.Notice, "Libere o acesso à sua agenda",
+                    errorMessage ?? "O executor desta máquina não consegue ler os Calendários.", "event_busy", MakoPriority.High,
+                    $"agenda:erro:{error}:{Local(now):yyyyMMdd}", ct);
+            return new MakoAgendaSyncResult(0, 0, true);
+        }
+        var next = MakoAgenda.Normalize(events);
+        var baseline = state.SyncedAt is null;
+        var changes = MakoAgenda.Diff(baseline ? null : state.Events, next, now);
+        state.Events = next;
+        state.SyncedAt = now;
+        state.Host = string.IsNullOrWhiteSpace(host) ? state.Host : host.Trim();
+        state.Error = null;
+        state.ErrorMessage = null;
+        // Ids que saíram da foto não precisam mais do registro de "avisado".
+        state.Reminded = state.Reminded.Where(id => next.Any(e => e.Id == id)).ToList();
+        if (baseline)
+            // Na primeira foto, o que já está em menos de 1 h não ganha aviso atrasado.
+            state.Reminded.AddRange(next.Where(e => e.Start > now && e.Start - now <= MakoAgenda.RemindBefore).Select(e => e.Id));
+        row.SetAgenda(state, now);
+        await repo.SaveChangesAsync(ct);
+        foreach (var c in changes.Take(15))
+        {
+            var (title, body, icon, prio) = MakoAgenda.Describe(c, now);
+            await PostFeedQuietAsync(owner.UserId, MakoValues.FeedKind.Reminder, title, body, icon, prio,
+                $"agenda:{c.Kind}:{c.Event.Id}:{c.Event.Start.ToUnixTimeSeconds()}", ct, CountdownWidget(c.Event));
+        }
+        var reminded = await RemindAsync(owner.UserId, row, now, ct);
+        if (baseline)
+            await PostFeedQuietAsync(owner.UserId, MakoValues.FeedKind.Notice, "Agenda ao vivo ligada",
+                $"Estou acompanhando a sua agenda dos próximos 7 dias ({next.Count} {(next.Count == 1 ? "compromisso" : "compromissos")}): aviso quando algo mudar e 1 h antes de cada reunião.",
+                "event_available", MakoPriority.Normal, $"agenda:ligada:{owner.UserId:N}", ct);
+        return new MakoAgendaSyncResult(changes.Count, reminded, false);
+    }
+
+    /// <summary>Tique (sinais de vida dos executores): avisos de "1 h antes" de quem tem a agenda ao vivo.</summary>
+    public async Task<int> ReleaseAgendaRemindersAsync(CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var total = 0;
+        foreach (var row in await repo.GetEnabledConnectorsAsync("calendar", 500, ct))
+        {
+            try { total += await RemindAsync(row.UserId, row, now, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { repo.ClearTracking(); }
+        }
+        return total;
+    }
+
+    private async Task<int> RemindAsync(Guid userId, MakoConnector row, DateTimeOffset now, CancellationToken ct)
+    {
+        var state = row.Agenda();
+        var due = MakoAgenda.DueReminders(state, now);
+        if (due.Count == 0) return 0;
+        state.Reminded.AddRange(due.Select(e => e.Id));
+        row.SetAgenda(state, now);
+        await repo.SaveChangesAsync(ct);
+        foreach (var e in due)
+        {
+            var mins = Math.Max(1, (int)Math.Round((e.Start - now).TotalMinutes));
+            var daily = e.Title.Contains("daily", StringComparison.OrdinalIgnoreCase) || e.Title.Contains("stand", StringComparison.OrdinalIgnoreCase);
+            await PostFeedQuietAsync(userId, MakoValues.FeedKind.Reminder, $"Em {mins} min: {e.Title}",
+                $"{MakoAgenda.When(e, now)}{(string.IsNullOrWhiteSpace(e.Location) ? string.Empty : " · " + e.Location)}.", daily ? "groups" : "alarm",
+                MakoPriority.High, $"agenda:lembrete:{e.Id}", ct, CountdownWidget(e),
+                daily ? "Monte a minha fala da daily: o que fiz ontem, o que faço hoje e onde estou travado, em 3 tópicos." : null);
+        }
+        return due.Count;
+    }
+
+    private static JsonElement CountdownWidget(MakoAgendaEvent e) =>
+        JsonSerializer.SerializeToElement(new { type = "countdown", at = e.Start, title = e.Title, subtitle = e.Location ?? e.Calendar });
+
+    /// <summary>Publica no feed sem derrubar quem chamou (assinatura repetida/dispensada = ignora).</summary>
+    private async Task PostFeedQuietAsync(Guid userId, string kind, string title, string? body, string icon, int priority, string signature,
+        CancellationToken ct, JsonElement? widget = null, string? action = null)
+    {
+        try
+        {
+            if (await repo.GetFeedBySignatureAsync(userId, signature, ct) is not null) return;
+            await PostFeedAsync(userId, kind, title, body, icon, null, null, widget, action, null, null, signature, ct, priority);
+        }
+        catch (DomainException) { repo.ClearTracking(); }
+    }
+
+    private static DateTimeOffset Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, CardSituation.Brasilia);
+
     // ── Consumo (0124) ───────────────────────────────────────────────────────────────────────────
 
     /// <summary>Consumo do Mako: da pessoa (aba Consumo) ou de todos (Governança, por pessoa). Dia em Brasília.</summary>
@@ -1037,3 +1171,8 @@ public interface IMakoRadar
 {
     Task<IReadOnlyList<MakoFinding>> ScanAsync(MakoTask task, CancellationToken cancellationToken);
 }
+
+/// <summary>0126: o que o executor faz pelo Mako na máquina (o vigia da agenda).</summary>
+public sealed record MakoMachineConfig(bool Calendar, int IntervalSeconds);
+
+public sealed record MakoAgendaSyncResult(int Changes, int Reminders, bool Error);

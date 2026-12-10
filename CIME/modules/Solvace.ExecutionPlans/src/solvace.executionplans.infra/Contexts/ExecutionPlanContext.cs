@@ -1022,6 +1022,7 @@ public class ExecutionPlanContext : DbContext
             entity.ToTable("MakoConnectors");
             entity.HasKey(e => new { e.UserId, e.Key });
             entity.Property(e => e.Key).HasMaxLength(40);
+            entity.Property(e => e.StateJson).HasColumnName("State").HasColumnType("jsonb");
         });
 
         modelBuilder.Entity<MakoDevicePermission>(entity =>

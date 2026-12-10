@@ -51,6 +51,8 @@ function run(argv) {
   for (let i = 0; i < n; i++) {
     const e = evs.objectAtIndex(i);
     out.push({
+      // Ocorrência = o evento + o seu início (as ocorrências de um recorrente têm o mesmo eventIdentifier).
+      id: str(e.eventIdentifier) + '@' + iso(e.occurrenceDate || e.startDate),
       title: str(e.title) || '(sem título)',
       start: iso(e.startDate),
       end: iso(e.endDate),

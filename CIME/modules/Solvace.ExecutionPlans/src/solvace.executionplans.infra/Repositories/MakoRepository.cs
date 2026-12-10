@@ -108,6 +108,15 @@ public class MakoRepository(ExecutionPlanContext context) : IMakoRepository
 
     public void AddConnector(MakoConnector connector) => context.MakoConnectors.Add(connector);
 
+    public Task<List<MakoConnector>> GetEnabledConnectorsAsync(string key, int take, CancellationToken ct) =>
+        context.MakoConnectors.Where(c => c.Key == key && c.Enabled && c.StateJson != null).OrderBy(c => c.UserId).Take(take).ToListAsync(ct);
+
+    public async Task<(Guid UserId, string Name)?> GetWorkerOwnerAsync(Guid workerId, CancellationToken ct)
+    {
+        var w = await context.Workers.AsNoTracking().Where(x => x.Id == workerId).Select(x => new { x.OwnerUserId, x.OwnerName }).FirstOrDefaultAsync(ct);
+        return w is null ? null : (w.OwnerUserId, w.OwnerName);
+    }
+
     public Task<List<MakoDevicePermission>> GetDevicesAsync(Guid userId, CancellationToken ct) =>
         context.MakoDevicePermissions.Where(d => d.UserId == userId).OrderByDescending(d => d.SeenAt).ToListAsync(ct);
 
