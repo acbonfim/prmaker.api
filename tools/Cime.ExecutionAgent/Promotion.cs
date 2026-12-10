@@ -68,12 +68,17 @@ public static class GitPromotion
         if (fetch.Code != 0)
             return Fail($"git fetch falhou: {Tail(fetch.Output)}");
 
+        // Clone de um ramo só (ex.: kb-mirror, fetch = master) não traz o destino nem a branch do card no fetch acima:
+        // busca cada uma pelo nome. Se não existir no remoto, o fetch falha e o rev-parse abaixo decide.
+        var baseRef = claim.SourceBase is { Length: > 0 } b ? b : "master";
+        foreach (var name in new[] { claim.Target, claim.SourceBranch, baseRef }.Distinct(StringComparer.Ordinal))
+            await Git(repoPath, ["fetch", "origin", $"+refs/heads/{name}:refs/remotes/origin/{name}"], ct, Net);
+
         if (!await RefExists(repoPath, $"refs/remotes/origin/{claim.Target}", ct))
             return new PromotionReport { Outcome = "missing_target", Message = $"A branch {claim.Target} não existe no remoto." };
         if (!await RefExists(repoPath, $"refs/remotes/origin/{claim.SourceBranch}", ct))
             return Fail($"A branch principal {claim.SourceBranch} não está no remoto.");
 
-        var baseRef = claim.SourceBase is { Length: > 0 } b ? b : "master";
         if (!await RefExists(repoPath, $"refs/remotes/origin/{baseRef}", ct))
             return Fail($"A base {baseRef} (ponto de corte da branch principal) não existe no remoto.");
 
@@ -183,11 +188,16 @@ public static class GitPromotion
         for (var n = 1; n <= 9; n++)
         {
             var name = n == 1 ? wanted : $"{wanted}-{n}";
-            if (!await RefExists(repo, $"refs/remotes/origin/{name}", ct) && !await RefExists(repo, $"refs/heads/{name}", ct))
+            if (!await RefExists(repo, $"refs/remotes/origin/{name}", ct) && !await RefExists(repo, $"refs/heads/{name}", ct)
+                && !await RemoteHasBranchAsync(repo, name, ct))
                 return name;
         }
         return $"{wanted}-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}";
     }
+
+    /// <summary>Pergunta ao remoto (clone de um ramo só não tem as refs remotas); na dúvida (rede), diz que existe.</summary>
+    private static async Task<bool> RemoteHasBranchAsync(string repo, string name, CancellationToken ct) =>
+        (await Git(repo, ["ls-remote", "--exit-code", "--heads", "origin", $"refs/heads/{name}"], ct, Net)).Code != 2;
 
     private static async Task<bool> RefExists(string repo, string refName, CancellationToken ct) =>
         (await Git(repo, ["rev-parse", "--verify", "--quiet", refName], ct)).Code == 0;
