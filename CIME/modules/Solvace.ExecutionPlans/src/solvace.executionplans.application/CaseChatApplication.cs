@@ -29,9 +29,13 @@ public class CaseChatApplication(
     IPrmakeRulesProvider? rules = null,
     IWorkItemApplication? workItems = null,
     IEpicApplication? epics = null,
-    IPrmakeGovernanceContext? governance = null)
+    IPrmakeGovernanceContext? governance = null,
+    MakoApplication? mako = null)
 {
     public const string SpecialistName = "Especialista do caso";
+
+    /// <summary>0123: na conversa do Mako quem responde é o Mako.</summary>
+    public static string SpecialistNameOf(string card) => MakoKey.Is(card) ? MakoValues.Name : SpecialistName;
     private const int DefaultPageSize = 200;
     private const int ContextMessages = 30;
     private const int Retries = 6;
@@ -126,12 +130,16 @@ public class CaseChatApplication(
         // 0116: conversa a mais — o título sai da 1ª mensagem; a lista de conversas reordena.
         await ThreadActivityAsync(card, t => t.TitleFromMessage(request.Voice ? request.Transcript ?? request.Text : request.Text), cancellationToken);
         // 0112: na conversa do Especialista do PRMake toda mensagem é um pedido a ele (mesmo com vários admins na conversa).
-        var people = PrmakeKey.Is(ChatKey.CaseOf(card)) ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
+        // 0123: na do Mako também (a conversa é só da dona).
+        var makoChat = MakoKey.Is(card);
+        var people = PrmakeKey.Is(ChatKey.CaseOf(card)) || makoChat ? 1 : (await cases.GetParticipantsAsync(card, cancellationToken)).Count;
+        var spoken = request.Voice ? request.Transcript ?? request.Text : request.Text;
         // 79047: pedido de diagnóstico sobe sozinho para "investigar a fundo" (a pessoa não precisa marcar) — com o modelo
-        // rápido; o de investigação só quando a pessoa marca (card 80284).
+        // rápido; o de investigação só quando a pessoa marca (card 80284). 0123: no Mako o roteador escolhe o nível
+        // (modelo/effort) pelo pedido e só "a fundo" explícito vira deep.
         if (message.AsksSpecialist(people))
-            await AskSpecialistAsync(card, actor, message.Deep || DiagnosisIntent.Matches(request.Voice ? request.Transcript ?? request.Text : request.Text),
-                cancellationToken, deepModel: message.Deep);
+            await AskSpecialistAsync(card, actor, makoChat ? message.Deep : message.Deep || DiagnosisIntent.Matches(spoken), cancellationToken,
+                deepModel: message.Deep, route: makoChat ? MakoRouter.Route(spoken, message.Deep, uploads.Count > 0, request.Voice) : null);
         return message.ToResponse(files);
     }
 
@@ -594,7 +602,7 @@ public class CaseChatApplication(
             {
                 await cases.SaveChangesAsync(cancellationToken);
                 // ✓✓ nas mensagens de quem escreveu: o especialista leu.
-                await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Seen, number = read, by = SpecialistName, specialist = true },
+                await NotifyAsync(card, new { cardNumber = card, action = ExecutionPlanRealTimeEvents.CaseActions.Seen, number = read, by = SpecialistNameOf(card), specialist = true },
                     cancellationToken);
             }
             catch (Exception e) when (e is ExecutionPlanConcurrencyException or CaseNumberConflictException)
@@ -641,7 +649,7 @@ public class CaseChatApplication(
                 foreach (var n in fileNumbers)
                     attached.Add(await cases.GetFileByNumberAsync(card, n, cancellationToken) ?? throw new DomainException($"Arquivo #{n} não encontrado."));
                 var number = await cases.GetMaxMessageNumberAsync(card, cancellationToken) + 1;
-                var message = new CaseMessage(card, number, CaseAuthorKind.Specialist, actor.UserId, SpecialistName, CaseMessageKind.Text,
+                var message = new CaseMessage(card, number, CaseAuthorKind.Specialist, actor.UserId, SpecialistNameOf(card), CaseMessageKind.Text,
                     string.IsNullOrWhiteSpace(request.Text) && choice?.Question is { } q ? q : request.Text, attached.Count > 0, now);
                 message.SetSteps(request.Steps);
                 message.SetReplyTo(request.ReplyTo);
@@ -733,6 +741,9 @@ public class CaseChatApplication(
         // 0116: a conversa (mensagens, pontos, propostas, ações, arquivos) é a da chave; o resto (épico, itens, regras) é do caso.
         var chatKey = CaseChat.NormalizeCard(cardNumber);
         var card = ChatKey.CaseOf(chatKey);
+        // 0123: conversa do Mako — o pacote enxuto (perfil, memórias, tarefas, conectores, últimas mensagens), nada de card/plano.
+        if (MakoKey.Is(card))
+            return mako is null ? "Conversa do Mako (contexto indisponível agora — use prmake_case_messages)." : await mako.ContextMarkdownAsync(chatKey, cancellationToken);
         var sb = new StringBuilder();
         if (ChatKey.NumberOf(chatKey) is { } threadNumber)
         {
@@ -1094,7 +1105,8 @@ public class CaseChatApplication(
 
     // ── Internos ─────────────────────────────────────────────────────────────────────────────────
 
-    private async Task AskSpecialistAsync(string card, CaseActor actor, bool deep, CancellationToken cancellationToken, bool deepModel = true)
+    private async Task AskSpecialistAsync(string card, CaseActor actor, bool deep, CancellationToken cancellationToken, bool deepModel = true,
+        string? route = null)
     {
         // Máquina: SEMPRE de quem escreveu — o especialista age com o token, o gh e as integrações do dono da máquina (card
         // 78723: nunca na máquina do dono do plano). Sem executor, o pedido espera uma máquina de quem escreveu.
@@ -1103,11 +1115,11 @@ public class CaseChatApplication(
         var candidates = new List<(Guid, string)> { (me, actor.Name) };
         try
         {
-            await queue.EnqueueSpecialistAsync(card, actor.AsExecutionActor(), candidates, deep, cancellationToken, deepModel);
+            await queue.EnqueueSpecialistAsync(card, actor.AsExecutionActor(), candidates, deep, cancellationToken, deepModel, route);
         }
         catch (DomainException e)
         {
-            await SystemMessageAsync(card, $"O especialista não pôde ser chamado: {e.Message}", cancellationToken);
+            await SystemMessageAsync(card, $"{(MakoKey.Is(card) ? "O Mako" : "O especialista")} não pôde ser chamado: {e.Message}", cancellationToken);
         }
     }
 
@@ -1161,7 +1173,7 @@ public class CaseChatApplication(
         CancellationToken cancellationToken)
     {
         var message = new CaseMessage(card, await cases.GetMaxMessageNumberAsync(card, cancellationToken) + 1, CaseAuthorKind.Specialist, actor.UserId,
-            SpecialistName, kind, text, false, now);
+            SpecialistNameOf(card), kind, text, false, now);
         message.SetRequest(actor.SpecialistRequestId, null);
         cases.AddMessage(message);
         return message;
@@ -1211,6 +1223,9 @@ public class CaseChatApplication(
     private async Task<List<string>> KnowsAsync(string chatKey, CancellationToken cancellationToken)
     {
         var card = ChatKey.CaseOf(chatKey);
+        // 0123: o Mako conhece a pessoa (memória), o PRMake, a Base Solvace e a engenharia reversa.
+        if (MakoKey.Is(card))
+            return ["Você (memória)", "Seus cards e épicos", "Tarefas e feed", "Base Solvace", "Engenharia reversa", "Conectores ligados"];
         // 0112: o Especialista do PRMake conhece as skills, as ações inteligentes, as ferramentas e a governança.
         if (PrmakeKey.Is(card))
             return ["Skills (versão vigente)", "Ações inteligentes", "Ferramentas do especialista", "Governança", "Código do PRMake (se estiver na máquina)"];

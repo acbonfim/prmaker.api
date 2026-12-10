@@ -134,7 +134,9 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         // 0099 (ajustes 2): pedido de épico (E…) roda na pasta neutra da Mesa, sem workspace/repositórios.
         // 0102: a pergunta da Base também roda na pasta neutra (não é card; lê a Base pelo MCP e, a fundo, os repositórios do mapa).
         // 0111: a ação de IA da tela também (não lê nada da máquina).
-        var desk = Paths.IsEpicKey(r.CardNumber) || IsBaseAsk || IsAiGenerate;
+        // 0123: o Mako também (assistente pessoal: PRMake, Base e conectores da máquina — sem repositórios).
+        var mako = Paths.IsMakoKey(r.CardNumber);
+        var desk = Paths.IsEpicKey(r.CardNumber) || IsBaseAsk || IsAiGenerate || mako;
         if ((IsSpecialist || IsBaseAsk) && string.IsNullOrEmpty(claim.CaseToken))
         {
             await FinishAsync(new FinishRequest { Outcome = "failed", Retryable = false,
@@ -145,7 +147,7 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         var resume = (r.Kind == "resume" || IsSpecialist) && !string.IsNullOrEmpty(r.SessionId) && ClaudeLocator.TranscriptExists(r.SessionId);
         var sessionId = resume ? r.SessionId! : Guid.NewGuid().ToString();
         _sessionId = sessionId;
-        var home = desk ? Paths.EnsureDeskRoot() : workspace;
+        var home = mako ? Paths.EnsureMakoRoot() : desk ? Paths.EnsureDeskRoot() : workspace;
         var cwd = resume && r.SessionCwd is { Length: > 0 } sc && Directory.Exists(sc) ? sc : home;
 
         // 0111: o prompt da ação de IA vai pela entrada padrão (pode ter os diffs do PR — não cabe na linha de comando do Windows).
@@ -169,12 +171,12 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         // 0099 (ajustes 2): no épico o workspace só entra se for de verdade (sem código na máquina ele cai na home, que
         // não é liberada); os repositórios do mapa entram como sempre (máquina de PO/gestor não tem mapa).
         // 1.9.1: a pergunta rápida da Base não lê código — sem workspace nem repositórios.
-        var addWorkspace = (!desk || !SamePath(workspace, Paths.Home)) && (!IsBaseAsk || IsBaseAskDeep) && !IsAiGenerate;
+        var addWorkspace = (!desk || !SamePath(workspace, Paths.Home)) && (!IsBaseAsk || IsBaseAskDeep) && !IsAiGenerate && !mako;
         if (addWorkspace && !SamePath(cwd, workspace))
             args.AddRange(["--add-dir", workspace]);
         // 0048: repositórios do mapa fora do workspace (em dontAsk o Claude não lê fora das pastas liberadas).
         // 0110: + a pasta dos gerenciados (~/.prmake/repos): o repositório que o executor clonar no meio da sessão já é legível.
-        if ((!IsBaseAsk || IsBaseAskDeep) && !IsAiGenerate)
+        if ((!IsBaseAsk || IsBaseAskDeep) && !IsAiGenerate && !mako)
             foreach (var dir in RepoMap.ExtraDirs(workspace, [.. RepoMap.Folders(RepoMap.Load()), ManagedRepos.EnsureRoot()]))
                 args.AddRange(["--add-dir", dir]);
         // 0047: o PRMake escolhe o modelo pela fase do card (Opus na análise, Sonnet na correção); retomar a mesma sessão

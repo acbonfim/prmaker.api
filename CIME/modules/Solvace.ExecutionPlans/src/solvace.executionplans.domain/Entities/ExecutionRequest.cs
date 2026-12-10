@@ -192,6 +192,21 @@ public class ExecutionRequest
     /// </summary>
     public bool DeepModel { get; private set; }
 
+    /// <summary>
+    /// 0123: nível do roteador do Mako (light | standard | heavy | deep) — modelo e effort do pedido na conversa do Mako. Pedido
+    /// que junta mensagens/tarefas fica com o nível mais pesado.
+    /// </summary>
+    public string? Route { get; private set; }
+
+    public void SetRoute(string? level, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(level)) return;
+        var l = MakoRouter.NormalizeLevel(level);
+        if (Route is { } current && MakoRouter.Rank(current) >= MakoRouter.Rank(l)) return;
+        Route = l;
+        UpdatedAt = now;
+    }
+
     public void MarkDeep(DateTimeOffset now, bool model = true)
     {
         if (Status != ExecutionRequestStatus.Queued || (Deep && (DeepModel || !model))) return;

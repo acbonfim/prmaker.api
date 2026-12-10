@@ -19,10 +19,14 @@ public partial class ExecutionQueueApplication
     public static bool SupportsSpecialist(ExecutionWorker worker) => !IsOlder(worker.AgentVersion, SpecialistAgentVersion);
 
     public async Task<ExecutionRequest?> EnqueueSpecialistAsync(string cardNumber, ExecutionActor requester,
-        IReadOnlyList<(Guid UserId, string Name)> ownerCandidates, bool deep, CancellationToken cancellationToken, bool deepModel = true)
+        IReadOnlyList<(Guid UserId, string Name)> ownerCandidates, bool deep, CancellationToken cancellationToken, bool deepModel = true,
+        string? route = null)
     {
         var card = CaseChat.NormalizeCard(cardNumber);
         var now = DateTimeOffset.UtcNow;
+        // 0123: na conversa do Mako o nível do roteador decide modelo/effort (sem nível: o do texto padrão).
+        var mako = MakoKey.Is(card);
+        if (mako) route ??= deep ? MakoRouter.Deep : MakoRouter.Standard;
 
         if (await _queue.GetActiveSpecialistForCardAsync(card, cancellationToken) is { } active)
         {
@@ -30,6 +34,7 @@ public partial class ExecutionQueueApplication
             {
                 // Ainda não começou: lê a mensagem nova junto (e passa a investigar a fundo, se pedido).
                 if (deep) active.MarkDeep(now, deepModel);
+                if (mako) active.SetRoute(route, now);
                 active.RunNow(now);
                 await SaveQuietlyAsync(cancellationToken);
                 await WakeWorkersAsync(active.OwnerUserId, cancellationToken);
@@ -50,7 +55,8 @@ public partial class ExecutionQueueApplication
         var chat = _cases is null ? null : await _cases.GetChatAsync(card, cancellationToken);
         ExecutionSession? session = null;
         Guid? target = null;
-        if (chat?.SessionId is { Length: > 0 } sid && !await SpecialistSessionTooLongAsync(card, sid, cancellationToken))
+        // 0123: o Mako nunca retoma a sessão — cada pedido abre uma sessão nova com o pacote de contexto (item 8 da spec).
+        if (!mako && chat?.SessionId is { Length: > 0 } sid && !await SpecialistSessionTooLongAsync(card, sid, cancellationToken))
         {
             var workers = (await _queue.GetWorkersByOwnerAsync(owner.UserId, cancellationToken)).Where(w => !w.IsRevoked).ToList();
             var home = chat.SessionHost is { } host
@@ -67,6 +73,7 @@ public partial class ExecutionQueueApplication
         var request = new ExecutionRequest(card, ExecutionRequestKind.Specialist, ExecutionRequestSource.Case, owner.UserId, owner.Name,
             requester.UserId, requester.Name, null, session, target, null, false, now);
         if (deep) request.MarkDeep(now, deepModel);
+        if (mako) request.SetRoute(route, now);
         var saved = await AddRequestAsync(request, cancellationToken);
         await UpdateWaitReasonsAsync(owner.UserId, now, cancellationToken);
         return saved;
@@ -120,9 +127,10 @@ public partial class ExecutionQueueApplication
 
     public static bool SupportsSystemSkill(ExecutionWorker worker) => !IsOlder(worker.AgentVersion, SystemSkillAgentVersion);
 
-    /// <summary>Skill do especialista pela chave da conversa (épico → gestão; PRMAKE → Governança; card → caso).</summary>
+    /// <summary>Skill do especialista pela chave da conversa (épico → gestão; PRMAKE → Governança; MAKO-… → Mako; card → caso).</summary>
     public static string SpecialistSkillOf(string chatKey) =>
-        EpicKey.IsEpic(ChatKey.CaseOf(chatKey)) ? "especialista-de-gestao"
+        MakoKey.Is(chatKey) ? "mako"
+        : EpicKey.IsEpic(ChatKey.CaseOf(chatKey)) ? "especialista-de-gestao"
         : PrmakeKey.Is(ChatKey.CaseOf(chatKey)) ? "especialista-do-prmake"
         : "especialista-do-caso";
 
@@ -152,6 +160,9 @@ public partial class ExecutionQueueApplication
         // 0112: PRMAKE = conversa da Governança — skill especialista-do-prmake.
         if (PrmakeKey.Is(ChatKey.CaseOf(r.CardNumber)))
             return PrmakeSpecialistPrompt(r, fresh, inSystem);
+        // 0123: MAKO-<id> = Mako, o assistente pessoal — skill mako, sempre sessão nova.
+        if (MakoKey.Is(r.CardNumber))
+            return MakoPrompt(r, inSystem);
         var start = fresh
             ? $"Voce e o Especialista do caso do card {r.CardNumber} no PRMake. {SkillInstructions("especialista-do-caso", inSystem)} " +
               $"Comece por prmake_case_context (card {r.CardNumber}) — ele ja traz no fim as mensagens novas — e responda com prmake_case_reply." +
@@ -278,6 +289,40 @@ public partial class ExecutionQueueApplication
                "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — a proxima mensagem retoma esta sessao.)";
     }
 
+    /// <summary>0123: skill do Mako (instala/atualiza antes de ler o SKILL.md).</summary>
+    public const string MakoSkillsCommand = "bash ~/.claude/skills/.prmake/prmake-skills.sh update --quiet mako";
+
+    /// <summary>
+    /// 0123: prompt do Mako — sempre sessão nova (o servidor não manda a sessão anterior), com o pacote de contexto do
+    /// <c>prmake_case_context</c> no lugar do histórico inteiro. Mesmo texto para "fresh" e "resume".
+    /// </summary>
+    private static string MakoPrompt(ExecutionRequest r, bool inSystem = false)
+    {
+        var key = r.CardNumber;
+        var level = r.Route ?? MakoRouter.Standard;
+        return $"Voce e o Mako, o assistente pessoal de {r.OwnerName} no PRMake (conversa {key} — NAO e um card do DevOps). " +
+               (inSystem ? SkillInstructions("mako", true) + " "
+                   : $"Primeiro garanta a skill: `{MakoSkillsCommand}` (Bash). Depois {SkillInstructions("mako", false)} ") +
+               " Carregue as ferramentas num UNICO ToolSearch: `select:mcp__prmake__prmake_case_context,mcp__prmake__prmake_case_messages," +
+               "mcp__prmake__prmake_case_reply,mcp__prmake__prmake_mako_feed,mcp__prmake__prmake_mako_memory,mcp__prmake__prmake_mako_tasks` " +
+               "(outras so quando precisar, tambem juntas num select so). " +
+               $"Comece por prmake_case_context (card {key}): e o pacote do que voce precisa (quem e a pessoa, memorias, tarefas, " +
+               "conectores, permissoes, reacoes, ultimas mensagens e tarefas agendadas em execucao). Leia as mensagens novas (prmake_case_messages) " +
+               "e responda com prmake_case_reply. Historico mais antigo so se precisar (prmake_mako_history)." +
+               $"\n\nNivel deste pedido: {level}. " + level switch
+               {
+                   MakoRouter.Light => "Resposta curta e direta, sem ler nada que nao seja indispensavel.",
+                   MakoRouter.Heavy => "Pedido maior: leia o que precisar (ferramentas do PRMake, Base Solvace, engenharia reversa) e entregue completo, mas objetivo.",
+                   MakoRouter.Deep => "Pediram A FUNDO: confirme nas fontes antes de responder, sem pressa.",
+                   _ => "Faca o que foi pedido pelas ferramentas do PRMake com o minimo de leituras; responda curto."
+               } +
+               "\n\nVoce age com a integracao e o papel da propria pessoa (dona da conversa): o que ela pode fazer no PRMake voce faz; o que ela " +
+               "nao pode, voce explica e nao tenta contornar. Nao trate card (sem analise, correcao ou plano de tratamento); item de trabalho " +
+               "so com o basico, num card que ela ve ou, se for gestor, num epico. Acao destrutiva ou em lote: confirme por escolha clicavel. " +
+               "Aprendeu algo duradouro sobre a pessoa? Grave uma memoria curta (prmake_mako_memory)." +
+               "\n\n(Executor do PRMake, sem terminal: responda e encerre a vez — cada pedido abre uma sessao nova.)";
+    }
+
     private async Task RegisterCaseSessionAsync(ExecutionRequest r, Guid workerId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (_cases is null || string.IsNullOrEmpty(r.SessionId)) return;
@@ -318,7 +363,7 @@ public partial class ExecutionQueueApplication
                 var number = await _cases.GetMaxMessageNumberAsync(r.CardNumber, cancellationToken) + 1;
                 var why = r.LastError ?? r.FinishedReason ?? "o processo terminou com erro";
                 notice = new CaseMessage(r.CardNumber, number, CaseAuthorKind.System, null, "PRMake", CaseMessageKind.System,
-                    $"O especialista não conseguiu responder: {why}. Escreva de novo para tentar outra vez.", false, now);
+                    $"{(MakoKey.Is(r.CardNumber) ? "O Mako" : "O especialista")} não conseguiu responder: {why}. Escreva de novo para tentar outra vez.", false, now);
                 _cases.AddMessage(notice);
             }
             await _cases.SaveChangesAsync(cancellationToken);
@@ -343,6 +388,15 @@ public partial class ExecutionQueueApplication
         {
             // best-effort: o consumo fica no pedido; a conversa segue.
             _cases.ClearTracking();
+        }
+        // 0123: fecha as execuções das tarefas do Mako que rodaram neste pedido (resultado, modelo e custo).
+        if (MakoKey.Is(r.CardNumber) && _services?.GetService(typeof(IMakoRunSink)) is IMakoRunSink sink)
+        {
+            try
+            {
+                await sink.RequestFinishedAsync(r, now, cancellationToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { /* o histórico fecha na próxima leitura */ }
         }
     }
 

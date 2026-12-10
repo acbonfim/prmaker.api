@@ -1,0 +1,949 @@
+using System.Text;
+using System.Text.Json;
+using Cime.BuildingBlocks.RealTime;
+using solvace.executionplans.application.Contracts;
+using solvace.executionplans.domain.Entities;
+using solvace.executionplans.domain.RealTime;
+using solvace.executionplans.domain.Responses;
+
+namespace solvace.executionplans.application;
+
+/// <summary>0123: quem usa o Mako (sempre a dona da conversa) e os papéis do token.</summary>
+public sealed record MakoActor(Guid UserId, string Name, IReadOnlyList<string> Roles)
+{
+    public string Key => MakoKey.Of(UserId);
+    public string Profile => MakoCatalog.ProfileOf(Roles);
+}
+
+/// <summary>
+/// 0123: Mako, o assistente pessoal. A conversa é a do especialista (chave <c>MAKO-&lt;id&gt;</c>, sempre sessão nova); aqui ficam
+/// o feed, as tarefas (agenda/recorrência/monitores), a memória, os conectores, as permissões e o pacote de contexto. Tudo é
+/// da própria pessoa: nenhum método lê ou grava o de outra.
+/// </summary>
+public class MakoApplication(
+    IMakoRepository repo,
+    ICaseChatRepository cases,
+    IExecutionQueueApplication queue,
+    IRealTimeNotifier realTime,
+    IMakoHostContext? host = null) : IMakoRunSink
+{
+    /// <summary>Evento de tempo real no grupo da conversa (<c>execplan:MAKO-…</c>): <c>{ key, what }</c>, sem conteúdo.</summary>
+    public const string Event = "makoUpdated";
+    /// <summary>Tarefas do executor liberadas por tique (todas as pessoas).</summary>
+    public const int TickBatch = 10;
+    /// <summary>Mensagens recentes no pacote de contexto (cortadas) — o resto, só sob demanda.</summary>
+    public const int ContextMessages = 6;
+    public const int ContextMessageChars = 400;
+    public const int ContextPinnedMemories = 12;
+    public const int ContextMatchedMemories = 8;
+
+    // ── Perfil e apresentação ────────────────────────────────────────────────────────────────────
+
+    /// <summary>Garante o perfil e, na primeira vez, a apresentação do Mako (mensagem nº 1, sem IA).</summary>
+    public async Task<MakoProfile> EnsureAsync(MakoActor actor, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var profile = await repo.GetProfileAsync(actor.UserId, ct);
+        if (profile is null)
+        {
+            profile = new MakoProfile(actor.UserId, actor.Name, now);
+            repo.AddProfile(profile);
+            try { await repo.SaveChangesAsync(ct); }
+            catch (ExecutionPlanConcurrencyException) { repo.ClearTracking(); profile = await repo.GetProfileAsync(actor.UserId, ct) ?? profile; }
+            catch (Exception e) when (e is not OperationCanceledException && e.GetType().Name == "DbUpdateException")
+            {
+                repo.ClearTracking();
+                profile = await repo.GetProfileAsync(actor.UserId, ct) ?? throw new DomainException("Não consegui preparar o Mako — tente de novo.");
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(actor.Name) && profile.Name != actor.Name)
+        {
+            profile.Rename(actor.Name, now);
+            await repo.SaveChangesAsync(ct);
+        }
+        if (profile.IntroducedAt is null)
+        {
+            await IntroduceAsync(actor, profile, ct);
+            await ActivateDefaultsAsync(actor, ct);
+        }
+        return profile;
+    }
+
+    /// <summary>Primeiro acesso: liga as tarefas prontas do perfil (o Mako começa adaptado; a pessoa desliga o que não quiser).</summary>
+    private async Task ActivateDefaultsAsync(MakoActor actor, CancellationToken ct)
+    {
+        if ((await repo.GetTasksAsync(actor.UserId, ct)).Count > 0) return;
+        foreach (var key in MakoCatalog.DefaultTemplates(actor.Roles))
+        {
+            try { await ActivateTemplateAsync(actor, key, ct); }
+            catch (Exception e) when (e is DomainException or ExecutionForbiddenException) { repo.ClearTracking(); }
+        }
+    }
+
+    private async Task IntroduceAsync(MakoActor actor, MakoProfile profile, CancellationToken ct)
+    {
+        var key = actor.Key;
+        try
+        {
+            cases.ClearTracking();
+            if (await cases.GetMaxMessageNumberAsync(key, ct) == 0)
+            {
+                var now = DateTimeOffset.UtcNow;
+                cases.AddMessage(new CaseMessage(key, 1, CaseAuthorKind.Specialist, null, MakoValues.Name, CaseMessageKind.Text, WelcomeText(actor), false, now));
+                if (await cases.GetChatAsync(key, ct) is null) cases.AddChat(new CaseChat(key, now));
+                await cases.SaveChangesAsync(ct);
+                await NotifyCaseAsync(key, ct);
+            }
+            profile.MarkIntroduced(DateTimeOffset.UtcNow);
+            await repo.SaveChangesAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Outra aba apresentou ao mesmo tempo — fica a dela.
+            cases.ClearTracking();
+        }
+    }
+
+    /// <summary>Apresentação do Mako: quem é e o que faz, pelo perfil da pessoa — curta, sem IA.</summary>
+    public static string WelcomeText(MakoActor actor)
+    {
+        var first = (actor.Name ?? string.Empty).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "tudo bem";
+        var sb = new StringBuilder();
+        sb.AppendLine($"Oi, {first}! Eu sou o **Mako**, seu parceiro aqui no PRMake. 🦈");
+        sb.AppendLine();
+        sb.AppendLine("Fico do seu lado o dia todo: tiro dúvidas sobre o PRMake e a Solvace (Base Solvace e engenharia reversa), faço por você o que você " +
+                      "faria no PRMake e fico de olho no que importa.");
+        sb.AppendLine();
+        sb.AppendLine(actor.Profile == MakoCatalog.Management
+            ? "Para começar, posso **monitorar cards novos sem dono**, resumir a **semana dos seus épicos** e criar itens de trabalho nos épicos da Mesa."
+            : "Para começar, posso **avisar quando responderem um card seu em Waiting for more information**, mostrar **cards parados** e **SLA em risco**, e lembrar de lançar as horas.");
+        if (actor.Roles.Any(r => r is "admin" or "support"))
+            sb.AppendLine("Também posso te avisar dos **PRs abertos no PRMake para revisar**, com diff, revisão com IA e aprovação sem sair daqui.");
+        sb.AppendLine();
+        sb.AppendLine("Dá para me pedir coisas para depois também — por exemplo: cole a mensagem do release manager e diga \"abre esses PRs amanhã às 8h\". " +
+                      "Veja as sugestões na aba **Sugestões** e o que estou fazendo no **Feed**.");
+        return sb.ToString().TrimEnd();
+    }
+
+    // ── Estado do botão ──────────────────────────────────────────────────────────────────────────
+
+    public async Task<MakoStateResponse> StateAsync(MakoActor actor, CancellationToken ct)
+    {
+        var profile = await EnsureAsync(actor, ct);
+        var key = actor.Key;
+        var readers = await cases.GetReadersAsync(key, ct);
+        var seen = readers.FirstOrDefault(r => r.UserId == actor.UserId)?.LastSeenNumber ?? 0;
+        var recent = await cases.GetMessagesAsync(key, seen, 50, ct);
+        var tasks = await repo.GetTasksAsync(actor.UserId, ct);
+        var run = await queue.GetSpecialistRunAsync(key, ct);
+        return new MakoStateResponse
+        {
+            Key = key,
+            Unread = recent.Count(m => !m.FromPerson && m.DeletedAt is null),
+            FeedUnread = await repo.CountFeedAfterAsync(actor.UserId, profile.FeedSeenAt, ct),
+            SuggestionsOpen = (await repo.GetOpenSuggestionsAsync(actor.UserId, ct)).Count,
+            Working = run is not null && run.Status is ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running,
+            Activity = run is not null && run.Status is ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running ? run.CurrentActivity?.Label ?? "Pensando" : null,
+            LastMessageAt = recent.LastOrDefault()?.CreatedAt,
+            Profile = actor.Profile,
+            Roles = actor.Roles.ToList(),
+            ActiveTasks = tasks.Count(t => t.Enabled),
+            NextRunAt = tasks.Where(t => t.Enabled && t.NextRunAt is not null).Min(t => t.NextRunAt)
+        };
+    }
+
+    // ── Feed ─────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// O feed vivo: "Em destaque" (alta/urgente sem resolver, que entrou ou voltou há pouco — da mais importante para a menos) e
+    /// o resto pela ordem de entrada/volta (o que voltou para a frente aparece de novo no topo).
+    /// </summary>
+    public async Task<MakoFeedResponse> FeedAsync(MakoActor actor, int take, DateTimeOffset? before, CancellationToken ct)
+    {
+        var profile = await EnsureAsync(actor, ct);
+        var now = DateTimeOffset.UtcNow;
+        var items = await repo.GetFeedAsync(actor.UserId, Math.Clamp(take, 1, 100), before, ct);
+        var response = new MakoFeedResponse();
+        if (before is null)
+        {
+            var highlights = (await repo.GetHighlightCandidatesAsync(actor.UserId, ct)).Where(f => f.IsHighlight(now))
+                .OrderByDescending(f => f.Priority).ThenByDescending(f => f.BumpedAt).Take(8).ToList();
+            response.Highlights = highlights.Select(f => MakoFeedItemResponse.From(f, now)).ToList();
+            var shown = highlights.Select(h => h.Id).ToHashSet();
+            items = items.Where(f => !shown.Contains(f.Id)).ToList();
+            profile.SeeFeed(now);
+            await repo.SaveChangesAsync(ct);
+        }
+        response.Items = items.Select(f => MakoFeedItemResponse.From(f, now)).ToList();
+        return response;
+    }
+
+    /// <summary>
+    /// Publica no feed (Mako pelo MCP, servidor). Com assinatura que já existe, o item é atualizado e volta para a frente — o
+    /// que ainda é relevante não vira outro item.
+    /// </summary>
+    public async Task<MakoFeedItemResponse> PostFeedAsync(Guid userId, string kind, string title, string? body, string? icon, string? card,
+        string? link, JsonElement? widget, string? action, Guid? taskId, long? runId, string? signature, CancellationToken ct, int priority = MakoPriority.Normal)
+    {
+        var now = DateTimeOffset.UtcNow;
+        MakoFeedItem item;
+        if (signature is { Length: > 0 } sig && await repo.GetFeedBySignatureAsync(userId, sig.Trim(), ct) is { } existing)
+        {
+            item = existing;
+            item.Refresh(title, body, icon, card, link, widget, action, priority);
+            item.Bump(now);
+        }
+        else
+        {
+            item = new MakoFeedItem(userId, kind, title, body, now, icon, card, link, widget, action, taskId, runId, signature, priority);
+            repo.AddFeedItem(item);
+        }
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "feed", ct);
+        return MakoFeedItemResponse.From(item, now);
+    }
+
+    /// <summary>Marca como resolvido (deixou de valer) — o item desce no feed.</summary>
+    public async Task<MakoFeedItemResponse> ResolveFeedAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var item = await repo.GetFeedItemAsync(userId, id, ct) ?? throw new ExecutionPlanNotFoundException("Aviso não encontrado.");
+        item.Resolve(DateTimeOffset.UtcNow);
+        item.MarkRead(DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "feed", ct);
+        return MakoFeedItemResponse.From(item);
+    }
+
+    /// <summary>Traz de volta para a frente (o Mako achou que ainda importa).</summary>
+    public async Task<MakoFeedItemResponse> BumpFeedAsync(Guid userId, Guid id, int? priority, CancellationToken ct)
+    {
+        var item = await repo.GetFeedItemAsync(userId, id, ct) ?? throw new ExecutionPlanNotFoundException("Aviso não encontrado.");
+        if (priority is { } p)
+            item.Refresh(item.Title, item.Body, item.Icon, item.Card, item.Link, null, item.Action, p);
+        item.Bump(DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "feed", ct);
+        return MakoFeedItemResponse.From(item);
+    }
+
+    public async Task<MakoFeedItemResponse> LikeAsync(MakoActor actor, Guid id, bool liked, CancellationToken ct)
+    {
+        var item = await repo.GetFeedItemAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Aviso não encontrado.");
+        item.Like(liked);
+        item.MarkRead(DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        return MakoFeedItemResponse.From(item);
+    }
+
+    public async Task<int> ReadAsync(MakoActor actor, IReadOnlyCollection<Guid>? ids, CancellationToken ct)
+    {
+        var n = await repo.MarkFeedReadAsync(actor.UserId, ids, DateTimeOffset.UtcNow, ct);
+        if (n > 0) await NotifyAsync(actor.UserId, "feed", ct);
+        return n;
+    }
+
+    /// <summary>Tira do feed: item de monitor (com assinatura) fica como dispensado (não volta); o resto é apagado.</summary>
+    public async Task DeleteFeedAsync(MakoActor actor, Guid id, CancellationToken ct)
+    {
+        var item = await repo.GetFeedItemAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Aviso não encontrado.");
+        if (item.Signature is null) repo.RemoveFeedItem(item);
+        else item.Dismiss(DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "feed", ct);
+    }
+
+    /// <summary>A pessoa agiu pelo item (aprovou/mesclou o PR): dispensa o item da assinatura.</summary>
+    public async Task DismissSignatureAsync(Guid userId, string signature, CancellationToken ct)
+    {
+        if (await repo.GetFeedBySignatureAsync(userId, signature, ct) is not { } item) return;
+        item.Dismiss(DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "feed", ct);
+    }
+
+    /// <summary>Aceita ou dispensa a sugestão; aceitar devolve o texto que vai para a conversa (a tela manda como mensagem).</summary>
+    public async Task<MakoFeedItemResponse> DecideAsync(MakoActor actor, Guid id, bool accept, CancellationToken ct)
+    {
+        var item = await repo.GetFeedItemAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Sugestão não encontrada.");
+        item.Decide(accept, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "feed", ct);
+        return MakoFeedItemResponse.From(item);
+    }
+
+    // ── Tarefas ──────────────────────────────────────────────────────────────────────────────────
+
+    public async Task<List<MakoTaskResponse>> TasksAsync(MakoActor actor, CancellationToken ct) =>
+        (await repo.GetTasksAsync(actor.UserId, ct)).Select(MakoTaskResponse.From).ToList();
+
+    public async Task<MakoTaskResponse> SaveTaskAsync(MakoActor actor, Guid? id, MakoTaskInput input, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        MakoTask task;
+        if (id is { } existing)
+            task = await repo.GetTaskAsync(actor.UserId, existing, ct) ?? throw new ExecutionPlanNotFoundException("Tarefa não encontrada.");
+        else
+        {
+            if ((await repo.GetTasksAsync(actor.UserId, ct)).Count >= MakoTask.MaxPerUser)
+                throw new DomainException($"Você já tem {MakoTask.MaxPerUser} tarefas — apague as que não usa antes de criar outra.");
+            task = new MakoTask(actor.UserId, actor.Name, input.TemplateKey, now);
+            repo.AddTask(task);
+        }
+        var kind = input.Kind ?? task.Kind;
+        // Monitor só do catálogo (o radar do servidor sabe o que consultar) ou lembrete (sem IA).
+        if (kind == MakoValues.TaskKind.Monitor && !MakoCatalog.IsServerMonitor(task.TemplateKey ?? input.TemplateKey))
+        {
+            if (id is null && string.IsNullOrEmpty(input.TemplateKey)) task = Reminder(task);
+            else if (!MakoCatalog.IsServerMonitor(task.TemplateKey))
+                throw new DomainException("Monitor só das tarefas prontas ou lembrete — para algo novo, use uma tarefa recorrente.");
+        }
+        task.Define(input.Title ?? task.Title, input.Instruction ?? task.Instruction, kind, input.Schedule ?? task.Schedule, input.Level ?? task.Level,
+            input.Enabled ?? true, now);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "tasks", ct);
+        return MakoTaskResponse.From(task);
+    }
+
+    private static MakoTask Reminder(MakoTask task)
+    {
+        typeof(MakoTask).GetProperty(nameof(MakoTask.TemplateKey))!.SetValue(task, MakoCatalog.ReminderTemplate);
+        return task;
+    }
+
+    public async Task DeleteTaskAsync(MakoActor actor, Guid id, CancellationToken ct)
+    {
+        var task = await repo.GetTaskAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Tarefa não encontrada.");
+        repo.RemoveTask(task);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "tasks", ct);
+    }
+
+    public async Task<MakoTaskResponse> SkipTaskAsync(MakoActor actor, Guid id, CancellationToken ct)
+    {
+        var task = await repo.GetTaskAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Tarefa não encontrada.");
+        task.Skip(DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "tasks", ct);
+        return MakoTaskResponse.From(task);
+    }
+
+    public async Task<MakoTaskResponse> ToggleTaskAsync(MakoActor actor, Guid id, bool enabled, CancellationToken ct)
+    {
+        var task = await repo.GetTaskAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Tarefa não encontrada.");
+        task.SetEnabled(enabled, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "tasks", ct);
+        return MakoTaskResponse.From(task);
+    }
+
+    public async Task<List<MakoTaskRunResponse>> RunsAsync(MakoActor actor, Guid? taskId, int take, CancellationToken ct) =>
+        (await repo.GetRunsAsync(actor.UserId, taskId, Math.Clamp(take, 1, 200), ct)).Select(MakoTaskRunResponse.From).ToList();
+
+    // ── Sugestões (tarefas prontas) ──────────────────────────────────────────────────────────────
+
+    public async Task<MakoSuggestionsResponse> SuggestionsAsync(MakoActor actor, CancellationToken ct)
+    {
+        var tasks = await repo.GetTasksAsync(actor.UserId, ct);
+        var profile = actor.Profile;
+        var reviewer = CanReviewPullRequests(actor.Roles);
+        return new MakoSuggestionsResponse
+        {
+            Templates = MakoCatalog.Templates
+                .Where(t => t.Key != MakoCatalog.PrReviewTemplate || reviewer)
+                .Select(t =>
+                {
+                    var task = tasks.FirstOrDefault(x => x.TemplateKey == t.Key);
+                    return new MakoTemplateResponse(t.Key, t.Icon, t.Title, t.Description, t.Kind, t.Every, t.Time, t.Hours, t.Level, t.Roles,
+                        t.Roles.Contains(profile), task?.Id, task?.Enabled == true,
+                        MakoCatalog.IsRealtimeMonitor(t.Key) ? "Em tempo real" : MakoScheduleText.Of(t.Every, t.Time, null, t.Hours));
+                })
+                .OrderByDescending(t => t.Recommended).ToList(),
+            Suggestions = (await repo.GetOpenSuggestionsAsync(actor.UserId, ct)).Select(MakoFeedItemResponse.From).ToList()
+        };
+    }
+
+    /// <summary>PRs para revisar: só quem revisa (support e admin).</summary>
+    public static bool CanReviewPullRequests(IEnumerable<string> roles) => roles.Any(r => r is "admin" or "support");
+
+    /// <summary>Ativa uma tarefa pronta (ou religa a que já existe).</summary>
+    public async Task<MakoTaskResponse> ActivateTemplateAsync(MakoActor actor, string key, CancellationToken ct)
+    {
+        var t = MakoCatalog.Template(key) ?? throw new ExecutionPlanNotFoundException($"Tarefa pronta '{key}' não existe.");
+        if (t.Key == MakoCatalog.PrReviewTemplate && !CanReviewPullRequests(actor.Roles))
+            throw new ExecutionForbiddenException("PRs para revisar é para quem revisa (support e admin).");
+        var existing = (await repo.GetTasksAsync(actor.UserId, ct)).FirstOrDefault(x => x.TemplateKey == t.Key);
+        if (existing is not null)
+            return await ToggleTaskAsync(actor, existing.Id, true, ct);
+        return await SaveTaskAsync(actor, null, new MakoTaskInput
+        {
+            Title = t.Title,
+            Instruction = t.Instruction,
+            Kind = t.Kind,
+            Level = t.Level,
+            TemplateKey = t.Key,
+            Schedule = new MakoSchedule { Every = t.Every, Time = t.Time, Hours = t.Hours, Weekdays = t.Every == MakoValues.Every.Weekly ? "1" : null },
+            Enabled = true
+        }, ct);
+    }
+
+    // ── Conectores ───────────────────────────────────────────────────────────────────────────────
+
+    public async Task<List<MakoConnectorResponse>> ConnectorsAsync(MakoActor actor, CancellationToken ct)
+    {
+        var mine = await repo.GetConnectorsAsync(actor.UserId, ct);
+        var granted = await GrantedMachinePermissionsAsync(actor.UserId, ct);
+        return MakoCatalog.Connectors.Select(c =>
+        {
+            var row = mine.FirstOrDefault(x => x.Key == c.Key);
+            var enabled = row?.Enabled == true;
+            var status = !enabled ? "off" : c.Needs.All(n => granted.Contains(n)) ? "on" : "needs-permission";
+            return new MakoConnectorResponse(c.Key, c.Name, c.Icon, c.Description, enabled, status, c.Needs, row?.LastUsedAt);
+        }).ToList();
+    }
+
+    public async Task<List<MakoConnectorResponse>> SetConnectorAsync(MakoActor actor, string key, bool enabled, CancellationToken ct)
+    {
+        var def = MakoCatalog.Connector(key) ?? throw new ExecutionPlanNotFoundException($"Conector '{key}' não existe.");
+        var row = (await repo.GetConnectorsAsync(actor.UserId, ct)).FirstOrDefault(x => x.Key == def.Key);
+        if (row is null)
+        {
+            row = new MakoConnector(actor.UserId, def.Key, DateTimeOffset.UtcNow);
+            repo.AddConnector(row);
+        }
+        row.SetEnabled(enabled, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(actor.UserId, "connectors", ct);
+        return await ConnectorsAsync(actor, ct);
+    }
+
+    private async Task<HashSet<string>> GrantedMachinePermissionsAsync(Guid userId, CancellationToken ct) =>
+        (await repo.GetDevicesAsync(userId, ct))
+            .Where(d => d.Scope == MakoValues.PermissionScope.Machine)
+            .SelectMany(d => d.Permissions().Where(p => p.Value.State == MakoValues.PermissionState.Granted).Select(p => p.Key))
+            .ToHashSet();
+
+    // ── Memória ──────────────────────────────────────────────────────────────────────────────────
+
+    public async Task<List<MakoMemoryResponse>> MemoriesAsync(MakoActor actor, CancellationToken ct) =>
+        (await repo.GetMemoriesAsync(actor.UserId, ct)).Select(MakoMemoryResponse.From).ToList();
+
+    public async Task<MakoMemoryResponse> SaveMemoryAsync(Guid userId, Guid? id, string? text, string? kind, bool? pinned, string source, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        MakoMemory memory;
+        if (id is { } existing)
+        {
+            memory = await repo.GetMemoryAsync(userId, existing, ct) ?? throw new ExecutionPlanNotFoundException("Memória não encontrada.");
+            memory.Update(text, kind, pinned, now);
+        }
+        else
+        {
+            var all = await repo.GetMemoriesAsync(userId, ct);
+            var t = (text ?? string.Empty).Trim();
+            if (all.FirstOrDefault(m => string.Equals(m.Text, t, StringComparison.OrdinalIgnoreCase)) is { } same)
+                return MakoMemoryResponse.From(same);
+            if (all.Count >= MakoMemory.MaxPerUser)
+            {
+                // Cheio: sai a mais antiga não fixada que o Mako gravou sozinho.
+                var drop = all.Where(m => !m.Pinned && m.Source != MakoValues.MemorySource.Person).MinBy(m => m.UpdatedAt)
+                           ?? throw new DomainException($"A memória do Mako está cheia ({MakoMemory.MaxPerUser}) — apague algumas.");
+                repo.RemoveMemory(drop);
+            }
+            memory = new MakoMemory(userId, t, kind, pinned ?? false, source, now);
+            repo.AddMemory(memory);
+        }
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "memory", ct);
+        return MakoMemoryResponse.From(memory);
+    }
+
+    public async Task DeleteMemoryAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        var memory = await repo.GetMemoryAsync(userId, id, ct) ?? throw new ExecutionPlanNotFoundException("Memória não encontrada.");
+        repo.RemoveMemory(memory);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "memory", ct);
+    }
+
+    // ── Permissões ───────────────────────────────────────────────────────────────────────────────
+
+    public async Task<MakoPermissionsResponse> PermissionsAsync(Guid userId, CancellationToken ct) => new()
+    {
+        Catalog = MakoCatalog.Permissions.Select(p => new MakoPermissionDefResponse(p.Key, p.Name, p.Icon, p.Scope, p.Description)).ToList(),
+        Devices = (await repo.GetDevicesAsync(userId, ct)).Select(d => new MakoDeviceResponse(d.Device, d.Scope, d.Label,
+            d.Permissions().Select(p => new MakoPermissionValue(p.Key, p.Value.State, p.Value.ChangedAt)).OrderBy(p => p.Key).ToList(), d.SeenAt)).ToList()
+    };
+
+    public async Task<MakoPermissionsResponse> ReportPermissionsAsync(Guid userId, string device, string scope, string? label,
+        IReadOnlyList<(string Key, string State)> states, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var d = (device ?? string.Empty).Trim();
+        var row = (await repo.GetDevicesAsync(userId, ct)).FirstOrDefault(x => x.Device == d);
+        if (row is null)
+        {
+            row = new MakoDevicePermission(userId, d, scope, now);
+            repo.AddDevice(row);
+        }
+        else if (row.Scope != MakoValues.Normalize(scope, MakoValues.PermissionScope.All, "Tipo de dispositivo"))
+            throw new DomainException("Este dispositivo já foi registrado com outro tipo.");
+        row.Report(label, states, now);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "permissions", ct);
+        return await PermissionsAsync(userId, ct);
+    }
+
+    // ── Tique: tarefas do executor (todas as pessoas) e monitores do servidor (a pessoa que chamou) ────
+
+    /// <summary>
+    /// Tarefas recorrentes/uma vez cujo horário chegou: cada uma vira uma execução e um pedido na conversa do Mako da
+    /// pessoa (máquina dela; nível da tarefa). Chamado no tique da 0103 (sinais de vida dos executores).
+    /// </summary>
+    public async Task<int> ReleaseDueAsync(CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var due = await repo.GetDueTasksAsync(now, TickBatch, null, serverMonitors: false, ct);
+        var released = 0;
+        foreach (var task in due)
+        {
+            try
+            {
+                await StartAgentRunAsync(task, "schedule", ct);
+                released++;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                repo.ClearTracking();
+            }
+        }
+        return released;
+    }
+
+    /// <summary>"Executar agora": tarefa do executor vira pedido; monitor roda na hora (com o radar do host).</summary>
+    public async Task<MakoTaskRunResponse?> RunNowAsync(MakoActor actor, Guid id, IMakoRadar? radar, CancellationToken ct)
+    {
+        var task = await repo.GetTaskAsync(actor.UserId, id, ct) ?? throw new ExecutionPlanNotFoundException("Tarefa não encontrada.");
+        if (task.ActiveRequestId is not null) throw new DomainException("Esta tarefa já está rodando.");
+        if (task.Kind == MakoValues.TaskKind.Monitor)
+        {
+            if (radar is null) throw new DomainException("O radar não está disponível agora — tente de novo.");
+            return await RunMonitorAsync(task, radar, "manual", ct);
+        }
+        return await StartAgentRunAsync(task, "manual", ct);
+    }
+
+    private async Task<MakoTaskRunResponse> StartAgentRunAsync(MakoTask task, string trigger, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var run = new MakoTaskRun(task, trigger, null, now);
+        repo.AddRun(run);
+        task.Started(null, now);
+        await repo.SaveChangesAsync(ct);
+        var key = MakoKey.Of(task.UserId);
+        ExecutionRequest? request = null;
+        try
+        {
+            request = await queue.EnqueueSpecialistAsync(key, new ExecutionActor(task.UserId, task.UserName, false), [(task.UserId, task.UserName)],
+                task.Level == MakoRouter.Deep, ct, task.Level);
+        }
+        catch (DomainException e)
+        {
+            run.Finish(MakoValues.RunStatus.Failed, e.Message, 0, DateTimeOffset.UtcNow);
+            task.Finished(MakoValues.RunStatus.Failed, DateTimeOffset.UtcNow);
+            await repo.SaveChangesAsync(ct);
+            await NotifyAsync(task.UserId, "tasks", ct);
+            return MakoTaskRunResponse.From(run);
+        }
+        if (request is not null)
+        {
+            run.AttachRequest(request.Id);
+            typeof(MakoTask).GetProperty(nameof(MakoTask.ActiveRequestId))!.SetValue(task, request.Id);
+            await repo.SaveChangesAsync(ct);
+        }
+        await NotifyAsync(task.UserId, "tasks", ct);
+        return MakoTaskRunResponse.From(run);
+    }
+
+    /// <summary>
+    /// Monitores devidos da pessoa que chamou (tela aberta → integrações dela): roda o radar e só avisa no feed o que é
+    /// novo. Monitores "em tempo real" rodam a cada tique da tela; os outros, pela agenda.
+    /// </summary>
+    public async Task<int> RunDueMonitorsAsync(MakoActor actor, IMakoRadar radar, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var tasks = await repo.GetTasksAsync(actor.UserId, ct);
+        var due = tasks.Where(t => t.Kind == MakoValues.TaskKind.Monitor && t.Enabled && t.ActiveRequestId is null
+                                   && (t.IsDue(now) || (MakoCatalog.IsRealtimeMonitor(t.TemplateKey) && (t.LastRunAt is null || now - t.LastRunAt >= MakoCatalog.RealtimeInterval))))
+            .OrderBy(t => t.NextRunAt).Take(4).ToList();
+        var found = 0;
+        foreach (var task in due)
+        {
+            try
+            {
+                found += (await RunMonitorAsync(task, radar, "schedule", ct)).Findings;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                repo.ClearTracking();
+            }
+        }
+        return found;
+    }
+
+    private async Task<MakoTaskRunResponse> RunMonitorAsync(MakoTask task, IMakoRadar radar, string trigger, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var run = new MakoTaskRun(task, trigger, null, now);
+        repo.AddRun(run);
+        task.Started(null, now);
+        await repo.SaveChangesAsync(ct);
+
+        string status;
+        string summary;
+        var fresh = new List<MakoFinding>();
+        try
+        {
+            if (task.TemplateKey is MakoCatalog.ReminderTemplate or MakoCatalog.HoursTemplate)
+            {
+                var item = new MakoFeedItem(task.UserId, MakoValues.FeedKind.Reminder, task.Title, task.Instruction, DateTimeOffset.UtcNow,
+                    task.TemplateKey == MakoCatalog.HoursTemplate ? "schedule" : "notifications_active", taskId: task.Id, runId: run.Id);
+                repo.AddFeedItem(item);
+                status = MakoValues.RunStatus.Done;
+                summary = "Lembrete no feed.";
+            }
+            else
+            {
+                var findings = await radar.ScanAsync(task, ct);
+                var (n, back, resolved) = await ApplyFindingsAsync(task, run, findings, ct);
+                fresh = findings.Take(n).ToList();
+                status = n + back > 0 ? MakoValues.RunStatus.Done : MakoValues.RunStatus.Quiet;
+                summary = n + back + resolved == 0
+                    ? $"Nada novo ({findings.Count} já no feed)."
+                    : string.Join(", ", new[]
+                    {
+                        n > 0 ? $"{n} novo(s)" : null,
+                        back > 0 ? $"{back} de volta para a frente" : null,
+                        resolved > 0 ? $"{resolved} resolvido(s)" : null
+                    }.Where(x => x is not null)) + ".";
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            status = MakoValues.RunStatus.Failed;
+            summary = e.Message.Length <= 500 ? e.Message : e.Message[..500];
+        }
+        run.Finish(status, summary, fresh.Count, DateTimeOffset.UtcNow);
+        task.Finished(status, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(task.UserId, fresh.Count > 0 || status == MakoValues.RunStatus.Done ? "feed" : "tasks", ct);
+        return MakoTaskRunResponse.From(run);
+    }
+
+    /// <summary>
+    /// Um item por achado (assinatura): novo entra; o que já está no feed e continua aparecendo volta para a frente quando passa
+    /// o tempo da prioridade (resolvido volta na hora); o que sumiu da consulta é resolvido (nos monitores em que sumir = deixou
+    /// de valer). Muitos achados novos de uma vez: os 10 primeiros viram itens e o resto vai num item só.
+    /// </summary>
+    private async Task<(int New, int Back, int Resolved)> ApplyFindingsAsync(MakoTask task, MakoTaskRun run, IReadOnlyList<MakoFinding> findings,
+        CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var existing = (await repo.GetFeedOfTaskAsync(task.UserId, task.Id, ct)).ToDictionary(f => f.Signature!, StringComparer.Ordinal);
+        int created = 0, back = 0, resolved = 0;
+        var overflow = new List<MakoFinding>();
+        foreach (var f in findings)
+        {
+            var (title, icon) = FindingTitle(task, f);
+            var widget = f.Widget is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(f.Widget, WidgetJson);
+            if (existing.TryGetValue(f.Signature, out var item))
+            {
+                if (item.DismissedAt is not null) continue;
+                var wasResolved = item.ResolvedAt is not null;
+                item.Refresh(title, f.Detail, icon, f.Card, f.Link, widget, f.Action ?? item.Action, f.Priority);
+                if (wasResolved || item.DueForBump(now))
+                {
+                    item.Bump(now);
+                    back++;
+                }
+                continue;
+            }
+            task.MarkSeen(f.Signature);
+            if (created >= 10)
+            {
+                overflow.Add(f);
+                continue;
+            }
+            repo.AddFeedItem(new MakoFeedItem(task.UserId, MakoValues.FeedKind.Notice, title, f.Detail, now, icon, f.Card, f.Link, widget,
+                f.Action, task.Id, run.Id, f.Signature, f.Priority));
+            created++;
+        }
+        if (overflow.Count > 0)
+        {
+            var (title, body, icon) = MonitorMessage(task, overflow);
+            repo.AddFeedItem(new MakoFeedItem(task.UserId, MakoValues.FeedKind.Notice, "E mais: " + title, body, now, icon, taskId: task.Id, runId: run.Id));
+            created += overflow.Count;
+        }
+        if (MakoCatalog.ResolvesWhenGone(task.TemplateKey))
+        {
+            var current = findings.Select(f => f.Signature).ToHashSet(StringComparer.Ordinal);
+            foreach (var item in existing.Values.Where(i => i.ResolvedAt is null && i.DismissedAt is null && !current.Contains(i.Signature!)))
+            {
+                item.Resolve(now);
+                resolved++;
+            }
+        }
+        return (created, back, resolved);
+    }
+
+    private static readonly JsonSerializerOptions WidgetJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Título e ícone de um achado pelo monitor.</summary>
+    public static (string Title, string Icon) FindingTitle(MakoTask task, MakoFinding f) => task.TemplateKey switch
+    {
+        MakoCatalog.UnassignedTemplate => ($"Card sem dono: #{f.Card} {f.Title}", "person_search"),
+        MakoCatalog.WaitingTemplate when f.Signature.StartsWith("waiting-reply:", StringComparison.Ordinal) => ($"Responderam o #{f.Card}: {f.Title}", "mark_chat_unread"),
+        MakoCatalog.WaitingTemplate => ($"Aguardando o cliente: #{f.Card} {f.Title}", "hourglass_top"),
+        MakoCatalog.WaitsTemplate => ($"Você está travado {f.Title} — {(EpicKey.IsEpic(f.Card) ? f.Card : "#" + f.Card)}", "pending_actions"),
+        MakoCatalog.StaleTemplate => ($"Parado: #{f.Card} {f.Title}", "hourglass_bottom"),
+        MakoCatalog.MentionsTemplate => ($"Te mencionaram no #{f.Card}: {f.Title}", "alternate_email"),
+        MakoCatalog.SlaTemplate => ($"SLA em risco: #{f.Card} {f.Title}", "timer"),
+        MakoCatalog.PrReviewTemplate => ($"PR para revisar: {f.Title}", "rate_review"),
+        _ => ($"#{f.Card} {f.Title}", "notifications")
+    };
+
+    public static (string Title, string Body, string Icon) MonitorMessage(MakoTask task, IReadOnlyList<MakoFinding> fresh)
+    {
+        var n = fresh.Count;
+        var list = string.Join("\n", fresh.Take(8).Select(f => $"- #{f.Card} {f.Title}{(f.Detail is { Length: > 0 } d ? " — " + d : string.Empty)}"));
+        if (n > 8) list += $"\n- … e mais {n - 8}";
+        return task.TemplateKey switch
+        {
+            MakoCatalog.UnassignedTemplate => (n == 1 ? "Chegou um card sem dono" : $"Chegaram {n} cards sem dono", list, "person_search"),
+            MakoCatalog.WaitingTemplate => (n == 1 ? "Responderam um card seu que estava esperando informação" : $"Responderam {n} cards seus que estavam esperando informação", list, "mark_chat_unread"),
+            MakoCatalog.StaleTemplate => (n == 1 ? "Um card seu está parado" : $"{n} cards seus estão parados", list, "hourglass_bottom"),
+            MakoCatalog.MentionsTemplate => (n == 1 ? "Te mencionaram num card" : $"Te mencionaram em {n} cards", list, "alternate_email"),
+            MakoCatalog.SlaTemplate => (n == 1 ? "SLA em risco num card seu" : $"SLA em risco em {n} cards seus", list, "timer"),
+            MakoCatalog.PrReviewTemplate => (n == 1 ? "Um PR novo para revisar" : $"{n} PRs novos para revisar", list, "rate_review"),
+            _ => (task.Title, list, "notifications")
+        };
+    }
+
+    // ── Fim de um pedido (execuções das tarefas) ─────────────────────────────────────────────────
+
+    public async Task RequestFinishedAsync(ExecutionRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!MakoKey.TryParse(request.CardNumber, out var userId)) return;
+        repo.ClearTracking();
+        var runs = await repo.GetOpenRunsByRequestAsync(request.Id, ct);
+        if (runs.Count == 0) return;
+        var ok = request.Status == ExecutionRequestStatus.Done;
+        var reply = ok ? await repo.GetReplyTextAsync(request.CardNumber, request.Id, ct) : null;
+        var tasks = await repo.GetTasksAsync(userId, ct);
+        foreach (var run in runs)
+        {
+            var summary = ok ? Cut(reply ?? "Concluída.", 600) : request.LastError ?? request.FinishedReason ?? "O executor não terminou a tarefa.";
+            run.Finish(ok ? MakoValues.RunStatus.Done : MakoValues.RunStatus.Failed, summary, 0, now, request.Model, runs.Count == 1 ? request.CostUsd : null);
+            if (tasks.FirstOrDefault(t => t.Id == run.TaskId) is { } task)
+            {
+                task.Finished(run.Status, now);
+                // Tarefa que não publicou nada no feed ganha um item com o resultado (o feed mostra tudo o que o Mako fez).
+                repo.AddFeedItem(new MakoFeedItem(userId, MakoValues.FeedKind.TaskRun, task.Title, summary, now,
+                    ok ? "task_alt" : "error", taskId: task.Id, runId: run.Id,
+                    widget: JsonSerializer.SerializeToElement(new { type = "run", status = run.Status, model = request.Model, costUsd = request.CostUsd })));
+            }
+        }
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "feed", ct);
+    }
+
+    // ── Pacote de contexto (prmake_case_context com MAKO-…) ──────────────────────────────────────
+
+    public async Task<string> ContextMarkdownAsync(string chatKey, CancellationToken ct)
+    {
+        if (!MakoKey.TryParse(chatKey, out var userId)) throw new DomainException("Conversa do Mako inválida.");
+        var key = MakoKey.Of(userId);
+        var profile = await repo.GetProfileAsync(userId, ct);
+        var sb = new StringBuilder();
+        sb.AppendLine($"# Mako — conversa pessoal de {profile?.Name ?? "?"} ({key})");
+        sb.AppendLine("Esta conversa é a do Mako (assistente pessoal), não um card do DevOps: sem plano, branch nem estado de card. " +
+                      $"Use card \"{key}\" em prmake_case_context, prmake_case_messages, prmake_case_reply e prmake_mako_*.");
+        var now = DateTimeOffset.UtcNow;
+        var local = TimeZoneInfo.ConvertTime(now, CardSituation.Brasilia);
+        sb.AppendLine($"Agora: {local:dddd, dd/MM/yyyy HH:mm} (Brasília).");
+
+        IReadOnlyList<string>? roles = null;
+        if (host is not null)
+        {
+            try { roles = await host.RolesAsync(userId, ct); } catch (Exception e) when (e is not OperationCanceledException) { }
+        }
+        if (roles is { Count: > 0 })
+            sb.AppendLine($"Papéis: {string.Join(", ", roles)} · perfil {(MakoCatalog.ProfileOf(roles) == MakoCatalog.Management ? "gestão" : "desenvolvimento")}" +
+                          (CanReviewPullRequests(roles) ? " · revisa PRs" : string.Empty));
+
+        var memories = await repo.GetMemoriesAsync(userId, ct);
+        var messages = await cases.GetMessagesAsync(key, null, ContextMessages + 6, ct);
+        var lastAsk = string.Join(" ", messages.Where(m => m.FromPerson).TakeLast(2).Select(m => m.Kind == CaseMessageKind.Voice ? m.Transcript : m.Text));
+        var chosen = PickMemories(memories, lastAsk);
+        sb.AppendLine().AppendLine("## O que você sabe da pessoa (memória)");
+        if (chosen.Count == 0) sb.AppendLine("Nada ainda — aprenda e grave com prmake_mako_memory (uma frase cada).");
+        foreach (var m in chosen)
+            sb.AppendLine($"- {(m.Pinned ? "📌 " : string.Empty)}[{m.Kind}] {m.Text}");
+        if (memories.Count > chosen.Count)
+            sb.AppendLine($"({memories.Count - chosen.Count} outras memórias — prmake_mako_memory list se precisar.)");
+
+        var tasks = await repo.GetTasksAsync(userId, ct);
+        sb.AppendLine().AppendLine("## Tarefas do Mako");
+        if (tasks.Count == 0) sb.AppendLine("Nenhuma tarefa ainda (as prontas estão em prmake_mako_tasks templates).");
+        foreach (var t in tasks.Take(25))
+            sb.AppendLine($"- {(t.Enabled ? "▶" : "⏸")} {t.Title} — {MakoScheduleText.Of(t)}{(t.NextRunAt is { } n && t.Enabled ? ", próxima " + ScheduleTime.Format(n) : string.Empty)} (id {t.Id})");
+
+        var open = (await repo.GetOpenRunsAsync(userId, ct)).Where(r => r.RequestId is not null).ToList();
+        if (open.Count > 0)
+        {
+            sb.AppendLine().AppendLine("## Tarefa agendada para fazer AGORA (a razão deste pedido)");
+            foreach (var r in open)
+                if (tasks.FirstOrDefault(t => t.Id == r.TaskId) is { } t)
+                    sb.AppendLine($"- {t.Title} (execução {r.Id}): {t.Instruction}");
+            sb.AppendLine("Faça a tarefa e registre o resultado com prmake_mako_task_result (run, summary). Publique no feed só o que a pessoa precisa ver.");
+        }
+
+        // Reações (o Mako aprende com elas): sugestões aceitas/dispensadas e itens curtidos recentes.
+        var reactions = await repo.GetRecentReactionsAsync(userId, 12, ct);
+        if (reactions.Count > 0)
+        {
+            sb.AppendLine().AppendLine("## Reações da pessoa (adapte as próximas sugestões a isto)");
+            foreach (var r in reactions)
+                sb.AppendLine($"- {(r.Status == MakoValues.SuggestionStatus.Dismissed ? "dispensou" : r.Status == MakoValues.SuggestionStatus.Accepted ? "aceitou" : "curtiu")}: {Cut(r.Title, 140)}");
+        }
+
+        var connectors = (await repo.GetConnectorsAsync(userId, ct)).Where(c => c.Enabled).Select(c => c.Key).ToList();
+        var devices = await repo.GetDevicesAsync(userId, ct);
+        var machine = devices.Where(d => d.Scope == MakoValues.PermissionScope.Machine)
+            .SelectMany(d => d.Permissions().Select(p => $"{p.Key}={p.Value.State}")).Distinct().ToList();
+        sb.AppendLine().AppendLine("## Conectores e permissões");
+        sb.AppendLine(connectors.Count == 0 ? "Nenhum conector ligado (Outlook, Calendário, Contatos, Navegador ficam desligados até a pessoa ligar)." : $"Ligados: {string.Join(", ", connectors)}.");
+        sb.AppendLine(machine.Count == 0 ? "Permissões da máquina ainda não conferidas (prmake_mako_permissions)." : $"Máquina: {string.Join(", ", machine)}.");
+
+        if (host is not null && open.Any(r => tasks.FirstOrDefault(t => t.Id == r.TaskId)?.TemplateKey is MakoCatalog.LearnTemplate or MakoCatalog.IdeasTemplate))
+        {
+            try
+            {
+                if (await host.UsageMarkdownAsync(userId, DateOnly.FromDateTime(local.Date), ct) is { Length: > 0 } usage)
+                    sb.AppendLine().AppendLine("## Uso de hoje").AppendLine(usage.TrimEnd());
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { }
+        }
+
+        var chat = await cases.GetChatAsync(key, ct);
+        var shown = messages.Where(m => chat is null || chat.Shows(m.CreatedAt)).TakeLast(ContextMessages).ToList();
+        if (shown.Count > 0)
+        {
+            sb.AppendLine().AppendLine($"## Últimas mensagens (cortadas — as novas, inteiras, vêm em prmake_case_messages; mais antigas: prmake_mako_history)");
+            foreach (var m in shown)
+            {
+                var who = m.AuthorKind == CaseAuthorKind.Specialist ? "Mako" : m.AuthorKind == CaseAuthorKind.System ? "PRMake" : m.AuthorName;
+                var content = m.Kind == CaseMessageKind.Voice ? "[voz] " + (m.Transcript ?? string.Empty) : m.Text;
+                sb.AppendLine($"- ({m.Number}) {who} {TimeZoneInfo.ConvertTime(m.CreatedAt, CardSituation.Brasilia):dd/MM HH:mm}: {Cut(content, ContextMessageChars)}");
+            }
+        }
+        sb.AppendLine().AppendLine("Arquivos da conversa: prmake-case.sh file <card> <n>. `#123` é item de trabalho do PRMake (prmake_work_item).");
+        return sb.ToString();
+    }
+
+    /// <summary>Memórias do pacote: as fixadas e as que têm palavras do pedido (o resto fica fora — custo).</summary>
+    public static List<MakoMemory> PickMemories(IReadOnlyList<MakoMemory> all, string? ask)
+    {
+        var pinned = all.Where(m => m.Pinned).OrderByDescending(m => m.UpdatedAt).Take(ContextPinnedMemories).ToList();
+        var words = Words(ask);
+        var matched = words.Count == 0
+            ? all.Where(m => !m.Pinned).OrderByDescending(m => m.UpdatedAt).Take(4).ToList()
+            : all.Where(m => !m.Pinned)
+                .Select(m => (m, score: Words(m.Text).Count(words.Contains)))
+                .Where(x => x.score > 0)
+                .OrderByDescending(x => x.score).ThenByDescending(x => x.m.UpdatedAt)
+                .Take(ContextMatchedMemories).Select(x => x.m).ToList();
+        return pinned.Concat(matched).ToList();
+    }
+
+    private static HashSet<string> Words(string? text) =>
+        (text ?? string.Empty).ToLowerInvariant()
+            .Split([' ', ',', '.', ';', ':', '!', '?', '\n', '\t', '(', ')', '"', '\''], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 4)
+            .ToHashSet();
+
+    /// <summary>Histórico antigo sob demanda (a ferramenta prmake_mako_history): mensagens antes de <paramref name="beforeNumber"/>.</summary>
+    public async Task<string> HistoryMarkdownAsync(Guid userId, int? beforeNumber, int take, CancellationToken ct)
+    {
+        var key = MakoKey.Of(userId);
+        var max = await cases.GetMaxMessageNumberAsync(key, ct);
+        var before = Math.Min(beforeNumber ?? max + 1, max + 1);
+        var n = Math.Clamp(take, 1, 40);
+        var page = await cases.GetMessagesAsync(key, Math.Max(0, before - 1 - n), n, ct);
+        var sb = new StringBuilder();
+        foreach (var m in page.Where(m => m.Number < before))
+        {
+            var who = m.AuthorKind == CaseAuthorKind.Specialist ? "Mako" : m.AuthorKind == CaseAuthorKind.System ? "PRMake" : m.AuthorName;
+            sb.AppendLine($"- ({m.Number}) {who} {m.CreatedAt:dd/MM HH:mm}: {Cut(m.Kind == CaseMessageKind.Voice ? m.Transcript : m.Text, 1200)}");
+        }
+        return sb.Length == 0 ? "Nada antes disso." : sb.ToString();
+    }
+
+    /// <summary>Resultado de uma execução de tarefa (o Mako registra ao terminar).</summary>
+    public async Task<MakoTaskRunResponse> TaskResultAsync(Guid userId, long runId, string summary, CancellationToken ct)
+    {
+        var run = (await repo.GetOpenRunsAsync(userId, ct)).FirstOrDefault(r => r.Id == runId)
+                  ?? throw new ExecutionPlanNotFoundException($"Execução {runId} não está aberta.");
+        run.Finish(MakoValues.RunStatus.Done, summary, 0, DateTimeOffset.UtcNow);
+        if ((await repo.GetTasksAsync(userId, ct)).FirstOrDefault(t => t.Id == run.TaskId) is { } task)
+            task.Finished(MakoValues.RunStatus.Done, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "tasks", ct);
+        return MakoTaskRunResponse.From(run);
+    }
+
+    // ── Internos ─────────────────────────────────────────────────────────────────────────────────
+
+    private async Task NotifyAsync(Guid userId, string what, CancellationToken ct)
+    {
+        var key = MakoKey.Of(userId);
+        try
+        {
+            await realTime.NotifyGroupAsync(ExecutionPlanRealTimeEvents.Group(key), Event, new { key, what }, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { /* tempo real é best-effort */ }
+    }
+
+    private async Task NotifyCaseAsync(string key, CancellationToken ct)
+    {
+        try
+        {
+            await realTime.NotifyGroupAsync(ExecutionPlanRealTimeEvents.Group(key), ExecutionPlanRealTimeEvents.EventCaseUpdated,
+                new { cardNumber = key, action = ExecutionPlanRealTimeEvents.CaseActions.Message, number = 1 }, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { }
+    }
+
+    private static string Cut(string? text, int max)
+    {
+        var t = (text ?? string.Empty).Replace("\r", string.Empty).Trim();
+        return t.Length <= max ? t : t[..max] + "…";
+    }
+}
+
+/// <summary>0123: entrada para criar/alterar tarefa do Mako.</summary>
+public sealed class MakoTaskInput
+{
+    public string? Title { get; set; }
+    public string? Instruction { get; set; }
+    public string? Kind { get; set; }
+    public MakoSchedule? Schedule { get; set; }
+    public string? Level { get; set; }
+    public bool? Enabled { get; set; }
+    public string? TemplateKey { get; set; }
+}
+
+/// <summary>0123: radar dos monitores (servidor, sem IA) — no host, com as integrações da pessoa.</summary>
+public interface IMakoRadar
+{
+    Task<IReadOnlyList<MakoFinding>> ScanAsync(MakoTask task, CancellationToken cancellationToken);
+}

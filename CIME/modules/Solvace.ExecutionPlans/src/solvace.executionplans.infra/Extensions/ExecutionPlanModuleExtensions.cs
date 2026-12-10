@@ -46,6 +46,10 @@ public static class ExecutionPlanModuleExtensions
         // 0099 (ajustes 2): histórias/bugs do épico (a conversão em card é do host — EpicStoryConverter).
         services.AddScoped<IEpicStoryRepository, EpicStoryRepository>();
         services.AddScoped<IEpicStoryApplication, EpicStoryApplication>();
+        // 0123: Mako, o assistente pessoal (a fila fecha as execuções das tarefas pelo IMakoRunSink, resolvido sob demanda).
+        services.AddScoped<IMakoRepository, MakoRepository>();
+        services.AddScoped<MakoApplication>();
+        services.AddScoped<IMakoRunSink>(sp => sp.GetRequiredService<MakoApplication>());
         services.AddSingleton<IMarkdownPdfRenderer, solvace.executionplans.infra.Pdf.MarkdownPdfRenderer>();
 
         return services;

@@ -53,6 +53,22 @@ public static class Paths
         return DeskRoot;
     }
 
+    /// <summary>0123: pasta neutra do Mako (assistente pessoal) — sem workspace nem repositórios.</summary>
+    public static string MakoRoot => Path.Combine(PrmakeHome, "mako");
+
+    public static string EnsureMakoRoot()
+    {
+        Directory.CreateDirectory(MakoRoot);
+        return MakoRoot;
+    }
+
+    /// <summary>0123: chave da conversa do Mako (<c>MAKO-&lt;32 hex&gt;</c>, sem caixa) — o mesmo formato do <c>MakoKey</c> do servidor.</summary>
+    public static bool IsMakoKey(string? card)
+    {
+        var k = (card ?? string.Empty).Trim().TrimStart('#');
+        return k.Length == 37 && k.StartsWith("MAKO-", StringComparison.OrdinalIgnoreCase) && k[5..].All(char.IsAsciiHexDigit);
+    }
+
     /// <summary>Chave de épico do PRMake (<c>E123</c>, sem caixa) — o mesmo formato do <c>EpicKey</c> do servidor.</summary>
     public static bool IsEpicKey(string? card)
     {

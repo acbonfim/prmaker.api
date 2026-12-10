@@ -51,8 +51,8 @@ public class CaseChat
                 throw new DomainException("Conversa inválida — conversas a mais só na Mesa de gestão (épico) e no Especialista do PRMake.");
             return ChatKey.Of(caseKey, n);
         }
-        // 0112: a conversa do Especialista do PRMake é uma só, qualquer que seja a caixa.
-        return PrmakeKey.Is(c) ? PrmakeKey.Value : EpicKey.Normalize(c) ?? c;
+        // 0112: a conversa do Especialista do PRMake é uma só, qualquer que seja a caixa. 0123: a do Mako também (uma por pessoa).
+        return PrmakeKey.Is(c) ? PrmakeKey.Value : MakoKey.Normalize(c) ?? EpicKey.Normalize(c) ?? c;
     }
 
     /// <param name="requestedAt">Quando o pedido do executor foi criado: sessão de pedido anterior à limpeza não volta.</param>

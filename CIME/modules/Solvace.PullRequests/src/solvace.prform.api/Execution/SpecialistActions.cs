@@ -1,3 +1,4 @@
+using solvace.executionplans.domain.Entities;
 using System.Security.Claims;
 using ModelContextProtocol;
 using solvace.executionplans.application;
@@ -32,8 +33,14 @@ public class SpecialistActions(CaseChatApplication chat, IHttpContextAccessor ht
     public string Mark(string text, string separator = "\n\n") =>
         Via is { } via ? $"{text.TrimEnd()}{separator}_{via}._" : text;
 
-    /// <summary>Card da conversa do especialista (null fora do token do caso).</summary>
-    public string? OwnCard => IsSpecialist ? CaseClaims.CardOf(User)?.Trim().TrimStart('#') : null;
+    /// <summary>
+    /// Card da conversa do especialista — o escopo das ações (null fora do token do caso). 0123: no Mako não há escopo (ele age
+    /// como a própria pessoa, em qualquer card/épico que ela pode) — null também.
+    /// </summary>
+    public string? OwnCard => IsSpecialist && !MakoKey.Is(ConversationCard) ? ConversationCard : null;
+
+    /// <summary>0123: a conversa onde o cartão da ação aparece (o card do token, inclusive a do Mako).</summary>
+    private string? ConversationCard => IsSpecialist ? CaseClaims.CardOf(User)?.Trim().TrimStart('#') : null;
 
     /// <summary>
     /// Roda a ação; com o token do caso, registra o cartão de ação na conversa (concluída com o resumo, ou falhou com o
@@ -75,7 +82,7 @@ public class SpecialistActions(CaseChatApplication chat, IHttpContextAccessor ht
     {
         if (CaseClaims.SpecialistOf(User) is not { } actor) return;
         var target = card.Trim().TrimStart('#');
-        var own = OwnCard ?? target;
+        var own = ConversationCard ?? target;
         if (!string.Equals(own, target, StringComparison.Ordinal))
             title = $"card {target}: {title}";
         try
