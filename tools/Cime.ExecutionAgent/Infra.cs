@@ -260,6 +260,18 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
     public async Task<HeartbeatResponse> HeartbeatAsync(Guid id, HeartbeatRequest request, CancellationToken ct) =>
         (await PostAsync($"ExecutionQueue/{id}/heartbeat", request, AgentJson.Default.HeartbeatRequest, AgentJson.Default.HeartbeatResponse, ct))!;
 
+    /// <summary>0126: o que fazer pelo Mako nesta máquina (agenda ao vivo ligada?).</summary>
+    public async Task<MakoMachineConfig> MakoConfigAsync(CancellationToken ct)
+    {
+        using var response = await _http.GetAsync("ExecutionWorker/mako", ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync(AgentJson.Default.MakoMachineConfig, ct)) ?? new MakoMachineConfig();
+    }
+
+    /// <summary>0126: manda a agenda da máquina (ou o erro da leitura) — o servidor compara e avisa no feed.</summary>
+    public Task MakoAgendaAsync(MakoAgendaSync request, CancellationToken ct) =>
+        PostAsync("ExecutionWorker/mako/agenda", request, AgentJson.Default.MakoAgendaSync, AgentJson.Default.DictionaryStringJsonElement, ct);
+
     /// <summary>0124: rascunho da resposta (só tempo real no PRMake; nada gravado).</summary>
     public Task DraftAsync(Guid id, DraftRequest request, CancellationToken ct) =>
         PostAsync($"ExecutionQueue/{id}/draft", request, AgentJson.Default.DraftRequest, AgentJson.Default.DictionaryStringJsonElement, ct);

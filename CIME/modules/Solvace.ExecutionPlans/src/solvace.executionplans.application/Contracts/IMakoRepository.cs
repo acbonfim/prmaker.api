@@ -41,6 +41,10 @@ public interface IMakoRepository
     void AddRun(MakoTaskRun run);
 
     Task<List<MakoConnector>> GetConnectorsAsync(Guid userId, CancellationToken cancellationToken);
+    /// <summary>0126: conectores ligados de uma chave (de todo mundo) — os Calendários com agenda ao vivo.</summary>
+    Task<List<MakoConnector>> GetEnabledConnectorsAsync(string key, int take, CancellationToken cancellationToken);
+    /// <summary>0126: dono do executor (a credencial do executor manda a agenda da máquina da pessoa).</summary>
+    Task<(Guid UserId, string Name)?> GetWorkerOwnerAsync(Guid workerId, CancellationToken cancellationToken);
     void AddConnector(MakoConnector connector);
 
     Task<List<MakoDevicePermission>> GetDevicesAsync(Guid userId, CancellationToken cancellationToken);

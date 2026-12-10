@@ -71,7 +71,7 @@ public sealed class MakoSuggestionsResponse
 }
 
 public sealed record MakoConnectorResponse(string Key, string Name, string Icon, string Description, bool Enabled, string Status,
-    IReadOnlyList<string> Needs, DateTimeOffset? LastUsedAt);
+    IReadOnlyList<string> Needs, DateTimeOffset? LastUsedAt, string? Detail = null, DateTimeOffset? SyncedAt = null);
 
 public sealed record MakoMemoryResponse(Guid Id, string Text, string Kind, bool Pinned, string Source, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
 {

@@ -409,6 +409,19 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
     solvace.timeline.application.Contracts.IUserRepository users) : ExecutionControllerBase(users)
 {
     /// <summary>Registra (ou registra de novo) esta máquina e devolve a credencial do executor — só aparece aqui.</summary>
+    /// <summary>0126: o que o executor faz pelo Mako nesta máquina (agenda ao vivo ligada?).</summary>
+    [HttpGet("mako")]
+    public Task<ActionResult<MakoMachineConfig>> MakoConfig([FromServices] MakoApplication mako, CancellationToken ct) =>
+        Run<MakoMachineConfig>(async () => Ok(await mako.MachineConfigAsync(RequireWorkerId(), ct)));
+
+    /// <summary>
+    /// 0126: a agenda da máquina (próximos 7 dias) mudou — ou o vigia não conseguiu ler (<c>error</c>). O servidor compara com a
+    /// foto anterior e avisa no feed (sem IA).
+    /// </summary>
+    [HttpPost("mako/agenda")]
+    public Task<ActionResult<MakoAgendaSyncResult>> MakoAgenda([FromBody] MakoAgendaSyncRequest request, [FromServices] MakoApplication mako, CancellationToken ct) =>
+        Run<MakoAgendaSyncResult>(async () => Ok(await mako.SyncAgendaAsync(RequireWorkerId(), request.Host, request.Events, request.Error, request.Message, ct)));
+
     [HttpPost("register")]
     public Task<ActionResult<ExecutionWorkerRegistrationResponse>> Register([FromBody] RegisterExecutionWorkerRequest request, CancellationToken ct) =>
         Run<ExecutionWorkerRegistrationResponse>(async () =>
@@ -714,4 +727,13 @@ public sealed class ExecutionDraftRequest
 public sealed class ExecutionDraftResponse
 {
     public bool Delivered { get; set; }
+}
+
+/// <summary>0126: a foto da agenda que o vigia do executor manda.</summary>
+public sealed class MakoAgendaSyncRequest
+{
+    public string? Host { get; set; }
+    public List<solvace.executionplans.domain.Entities.MakoAgendaEvent>? Events { get; set; }
+    public string? Error { get; set; }
+    public string? Message { get; set; }
 }
