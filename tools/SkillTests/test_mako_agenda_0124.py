@@ -74,5 +74,21 @@ class AgendaExpandTests(unittest.TestCase):
         self.assertEqual([e["title"] for e in out], ["Cedo", "Discovery"])
 
 
+class AgendaEventKitPassthroughTests(unittest.TestCase):
+    """Mako (agenda lenta): o EventKit já manda as ocorrências expandidas (com recurring/status) — o expansor só filtra e ordena."""
+
+    def test_ocorrencias_do_eventkit_passam_com_recorrente_e_cancelado(self):
+        day = local(2026, 12, 10); nxt = day + timedelta(days=1)
+        evs = [
+            dict(title="Daily - Sustain", start=iso(local(2026, 12, 10, 10, 30)), end=iso(local(2026, 12, 10, 11)), allDay=False,
+                 location="", calendar="Trabalho", recurring=True, status="ok"),
+            dict(title="Cancelado: Retro", start=iso(local(2026, 12, 10, 17)), end=iso(local(2026, 12, 10, 18)), allDay=False,
+                 location="", calendar="Trabalho", recurring=False, status="cancelled"),
+        ]
+        out = run(evs, day, nxt)
+        self.assertEqual([(e["title"], e["recurring"], e["status"]) for e in out],
+                         [("Daily - Sustain", True, "ok"), ("Cancelado: Retro", False, "cancelled")])
+
+
 if __name__ == "__main__":
     unittest.main()
