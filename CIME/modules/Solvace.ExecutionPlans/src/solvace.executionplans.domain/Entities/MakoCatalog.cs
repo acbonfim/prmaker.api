@@ -225,7 +225,7 @@ public static class MakoCatalog
     public static readonly IReadOnlyList<MakoConnectorDef> Connectors =
     [
         new("outlook", "E-mail (Outlook/Exchange)", "mail", "Lê e resume os seus e-mails quando você pede (ex.: \"o que o release manager mandou hoje?\"). No Mac pelo app Mail com a conta da empresa (Ajustes → Contas de Internet → Microsoft Exchange); no Windows pelo Outlook. O Outlook na Web não dá para ler.", ["outlook"]),
-        new("calendar", "Calendário", "event", "Consulta seus compromissos no calendário do computador — entra no resumo da manhã e nos lembretes.", ["calendar"]),
+        new("calendar", "Calendário", "event", "Lê a agenda do computador e avisa na hora quando algo muda (reunião nova, cancelada ou remarcada) e 1 h antes de cada reunião — entra também no resumo da manhã.", ["calendar"]),
         new("contacts", "Contatos", "contacts", "Acha o e-mail ou o telefone de alguém nos contatos do computador.", ["contacts"]),
         new("browser", "Navegador", "travel_explore", "Busca e lê páginas na web pelo Chrome da máquina, sem janela, quando a resposta precisa de algo de fora.", ["browser"]),
     ];
