@@ -53,6 +53,8 @@ public interface IExecutionQueueApplication
     /// </summary>
     Task<ExecutionRequest?> EnqueueSpecialistAsync(string cardNumber, ExecutionActor requester, IReadOnlyList<(Guid UserId, string Name)> ownerCandidates,
         bool deep, CancellationToken cancellationToken, bool deepModel = true, string? route = null);
+    /// <summary>0124: rascunho da resposta do especialista (só tempo real, nada gravado).</summary>
+    Task<bool> PublishDraftAsync(Guid requestId, Guid workerId, string? text, bool done, CancellationToken cancellationToken);
     /// <summary>Pedido do especialista no card (o ativo, senão o último), com o motivo de espera.</summary>
     Task<ExecutionRequestResponse?> GetSpecialistRunAsync(string cardNumber, CancellationToken cancellationToken);
     /// <summary>Consumo do especialista no card desde <paramref name="since"/> (o último /clear; null = desde sempre).</summary>

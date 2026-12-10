@@ -135,8 +135,9 @@ public static class MakoCatalog
             "Toda manhã o Mako lê o seu calendário e agenda um aviso 1 h antes de cada reunião — na daily, com o resumo do que você fez ontem e do que está fazendo hoje. Precisa do conector Calendário.",
             MakoValues.TaskKind.Recurring, MakoValues.Every.Weekdays, "07:45", null, MakoRouter.Light, [Dev, Management],
             "Prepare as minhas reuniões de hoje. Se o conector Calendário nao estiver ligado (prmake_mako_connectors), publique UM item no feed " +
-            "(kind suggestion, signature 'agenda:sem-calendario') sugerindo ligar o Calendário e pare. Com ele ligado, leia os compromissos de hoje no " +
-            "calendario da maquina. Para cada reuniao: publique no feed (prmake_mako_feed post, kind reminder, signature 'reuniao:<data>:<titulo>', " +
+            "(kind suggestion, signature 'agenda:sem-calendario') sugerindo ligar o Calendário e pare. Com ele ligado, confira a permissao " +
+            "(`bash ~/.claude/skills/mako/scripts/agenda.sh check` → prmake_mako_permissions report calendar) e leia os compromissos de hoje com " +
+            "`bash ~/.claude/skills/mako/scripts/agenda.sh 1` (expande os recorrentes; ignore os 'Cancelado:'). Para cada reuniao: publique no feed (prmake_mako_feed post, kind reminder, signature 'reuniao:<data>:<titulo>', " +
             "widget {\"type\":\"countdown\",\"at\":\"<inicio ISO>\",\"title\":\"<titulo>\",\"subtitle\":\"<local/link>\"}) e crie UMA tarefa " +
             "de uma vez (prmake_mako_tasks create, kind once, level light, at = 1 h antes) com a instrucao de avisar que falta 1 h. Para a daily/standup, " +
             "a instrucao da tarefa e: 'Falta 1h para a daily (<hora>). Monte o resumo do que fiz ontem (itens de trabalho, cards, PRs, Timeline) e do que " +
@@ -223,7 +224,7 @@ public static class MakoCatalog
 
     public static readonly IReadOnlyList<MakoConnectorDef> Connectors =
     [
-        new("outlook", "Outlook (e-mail)", "mail", "Lê e resume e-mails do Outlook desta máquina quando você pede (ex.: \"o que o release manager mandou hoje?\").", ["outlook"]),
+        new("outlook", "E-mail (Outlook/Exchange)", "mail", "Lê e resume os seus e-mails quando você pede (ex.: \"o que o release manager mandou hoje?\"). No Mac pelo app Mail com a conta da empresa (Ajustes → Contas de Internet → Microsoft Exchange); no Windows pelo Outlook. O Outlook na Web não dá para ler.", ["outlook"]),
         new("calendar", "Calendário", "event", "Consulta seus compromissos no calendário do computador — entra no resumo da manhã e nos lembretes.", ["calendar"]),
         new("contacts", "Contatos", "contacts", "Acha o e-mail ou o telefone de alguém nos contatos do computador.", ["contacts"]),
         new("browser", "Navegador", "travel_explore", "Busca e lê páginas na web pelo Chrome da máquina, sem janela, quando a resposta precisa de algo de fora.", ["browser"]),
@@ -242,7 +243,7 @@ public static class MakoCatalog
         new("geolocation", "Localização", "location_on", MakoValues.PermissionScope.Browser, "Ajustar lembretes ao lugar onde você está (opcional)."),
         new("calendar", "Calendário (máquina)", "event", MakoValues.PermissionScope.Machine, "O executor ler o calendário do computador (conector Calendário)."),
         new("contacts", "Contatos (máquina)", "contacts", MakoValues.PermissionScope.Machine, "O executor ler os contatos do computador (conector Contatos)."),
-        new("outlook", "Outlook (máquina)", "mail", MakoValues.PermissionScope.Machine, "O executor ler e-mails do Outlook desta máquina (conector Outlook)."),
+        new("outlook", "E-mail (máquina)", "mail", MakoValues.PermissionScope.Machine, "O executor ler os e-mails desta máquina — app Mail no Mac, Outlook no Windows (conector E-mail)."),
         new("files-machine", "Pastas de arquivos (máquina)", "folder", MakoValues.PermissionScope.Machine, "O executor ler arquivos que você indicar (Documentos, Downloads)."),
         new("browser", "Chrome (máquina)", "travel_explore", MakoValues.PermissionScope.Machine, "O executor abrir o Chrome sem janela para buscar na web (conector Navegador)."),
     ];

@@ -108,6 +108,8 @@ public static class ExecutionPlanRealTimeEvents
         public const string Seen = "seen";
         /// <summary>Pedido do especialista mudou (na fila, rodando, terminou).</summary>
         public const string Run = "run";
+        /// <summary>0124: rascunho da resposta chegando aos pedaços (payload com requestId, text, done) — não é mensagem gravada.</summary>
+        public const string Draft = "draft";
         /// <summary>O que o especialista está fazendo agora (payload com activity/recent).</summary>
         public const string Activity = "activity";
         public const string Point = "point";
