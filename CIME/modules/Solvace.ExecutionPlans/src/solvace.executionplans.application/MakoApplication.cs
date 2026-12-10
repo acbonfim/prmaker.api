@@ -451,7 +451,9 @@ public class MakoApplication(
             var calendar = def.Key == "calendar";
             await PostFeedAsync(actor.UserId, MakoValues.FeedKind.Notice, $"{def.Name} ligado",
                 calendar ? "Vou ler a sua agenda agora e avisar antes de cada reunião — a daily com o resumo do seu dia."
-                    : "Já posso usar quando você pedir na conversa. Na primeira vez a sua máquina pode pedir permissão: é só permitir.",
+                    : def.Key == "outlook"
+                        ? "No Mac eu leio pelo app Mail com a conta da empresa (Ajustes do Sistema → Contas de Internet → Microsoft Exchange, com Mail ligado); no Windows, pelo Outlook. O Outlook na Web eu não consigo ler."
+                        : "Já posso usar quando você pedir na conversa. Na primeira vez a sua máquina pode pedir permissão: é só permitir.",
                 def.Icon, null, null, null, null, null, null, $"conector:{def.Key}:{DateTimeOffset.UtcNow:yyyyMMddHHmm}", ct, MakoPriority.Normal);
             if (!calendar) return;
             var agenda = await ActivateTemplateAsync(actor, MakoCatalog.AgendaTemplate, ct);

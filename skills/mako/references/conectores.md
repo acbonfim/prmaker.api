@@ -19,13 +19,24 @@ simples (`every event whose start date…`) NÃO expande recorrência e devolvia
 recorrências. Evento "Cancelado:" no título = cancelado (diga, não trate como reunião). `denied` → peça para liberar em
 Ajustes do Sistema → Privacidade e Segurança → Automação (Calendário) e tentar de novo.
 
+## E-mail (macOS e Windows) — use SEMPRE o script
+```bash
+ML=~/.claude/skills/mako/scripts/mail.sh
+bash $ML check              # granted | denied | unavailable (sem conta no app Mail) → prmake_mako_permissions report (outlook)
+bash $ML list 20            # os 20 mais recentes da caixa de entrada (todas as contas)
+bash $ML list 30 "release"  # filtrando assunto/remetente
+bash $ML read <id>          # texto de um e-mail (cortado)
+```
+macOS: app **Mail** — a conta da empresa entra por Ajustes do Sistema → Contas de Internet → Microsoft Exchange (ou "Microsoft") com
+**Mail** ligado (a mesma conta do Calendário). `unavailable` = sem conta no Mail: explique esse passo. O app Outlook para Mac
+pode estar bloqueado pela licença ("A licença ... não habilita o acesso ao Outlook para Mac") e o **Outlook na Web não é
+legível** pelo executor. Windows: Outlook instalado (COM).
+
 ## macOS (outros conectores)
 ```bash
 hostname -s
 # Contatos (por nome)
 osascript -e 'tell application "Contacts" to get {name, value of emails} of (every person whose name contains "Maria")'
-# Outlook clássico (o "Novo Outlook" do Mac não tem AppleScript — aí o e-mail fica indisponível; diga isso, sem insistir)
-osascript -e 'tell application "Microsoft Outlook" to get {subject, sender, time received} of (messages 1 thru 20 of inbox)'
 ```
 
 ## Windows (PowerShell)
