@@ -63,7 +63,10 @@ public class ExecutionActivityResponse
 {
     public string Label { get; set; } = string.Empty;
     public string? Tool { get; set; }
+    public string? Detail { get; set; }
     public DateTimeOffset At { get; set; }
+
+    public static ExecutionActivityResponse From(ExecutionActivity a) => new() { Label = a.Label, Tool = a.Tool, Detail = a.Detail, At = a.At };
 }
 
 public class ExecutionWorkerResponse
@@ -314,8 +317,7 @@ public static class ExecutionQueueResponseExtensions
         CurrentActivity = r.CurrentActivity is { } label && r.CurrentActivityAt is { } at
             ? new ExecutionActivityResponse { Label = label, Tool = r.CurrentActivityTool, At = at }
             : null,
-        RecentActivities = ExecutionActivity.Parse(r.RecentActivities)
-            .Select(a => new ExecutionActivityResponse { Label = a.Label, Tool = a.Tool, At = a.At }).ToList()
+        RecentActivities = ExecutionActivity.Parse(r.RecentActivities).Select(ExecutionActivityResponse.From).ToList()
     };
 
     public static ExecutionWorkerResponse ToResponse(this ExecutionWorker w, DateTimeOffset now, int running = 0, string? latestAgentVersion = null)

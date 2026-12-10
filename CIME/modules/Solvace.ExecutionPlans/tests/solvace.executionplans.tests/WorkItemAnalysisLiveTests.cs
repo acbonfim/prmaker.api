@@ -147,6 +147,41 @@ public class WorkItemAnalysisLiveTests
     }
 
     [Fact]
+    public void Activity_detail_reaches_the_screen_and_a_secret_drops_only_the_detail()
+    {
+        var said = new ExecutionActivity { Label = "Vou confirmar no código onde o filtro entra.", Tool = "Say", Detail = "O filtro  vem\n do repositório.", At = Now.AddSeconds(-2) }.Normalize();
+        Assert.Equal("O filtro vem do repositório.", said!.Detail);
+
+        var leaked = new ExecutionActivity { Label = "Consultando o banco", Tool = "Bash", Detail = "psql password=abc", At = Now }.Normalize();
+        Assert.Equal("Consultando o banco", leaked!.Label);
+        Assert.Null(leaked.Detail);
+
+        var longDetail = new ExecutionActivity { Label = "x", Detail = new string('a', 1000), At = Now }.Normalize();
+        Assert.Equal(ExecutionActivity.MaxDetailLength, longDetail!.Detail!.Length);
+
+        var request = Request(ExecutionRequestStatus.Running, Guid.NewGuid(), Now, "x", ExecutionActivity.Serialize([said]));
+        var live = WorkItemLive.Build(Head(), request, null, [], [], Now);
+        Assert.Equal("O filtro vem do repositório.", live.Recent.Single().Detail);
+    }
+
+    [Fact]
+    public void Recent_history_keeps_the_last_forty_activities()
+    {
+        var owner = Guid.NewGuid();
+        var worker = new ExecutionWorker(owner, "Bruno", null, "mac-bruno", "macOS", Now.AddDays(-1));
+        var request = new ExecutionRequest("77434", ExecutionRequestKind.Analyze, ExecutionRequestSource.Button, owner, "Bruno", owner, "Bruno",
+            null, null, null, null, false, Now.AddMinutes(-5));
+        request.Claim(worker, Now.AddMinutes(-4));
+        var many = Enumerable.Range(0, 60).Select(i => new ExecutionActivity { Label = $"Passo {i}", Tool = "Read", At = Now.AddSeconds(-60 + i) });
+
+        Assert.True(request.RecordActivity(worker.Id, null, many));
+
+        var kept = ExecutionActivity.Parse(request.RecentActivities);
+        Assert.Equal(ExecutionActivity.MaxRecent, kept.Count);
+        Assert.Equal("Passo 59", kept[0].Label);
+    }
+
+    [Fact]
     public void Mine_only_for_the_owner_of_the_request_never_falling_back_to_the_viewer()
     {
         var request = Request(ExecutionRequestStatus.Running, Guid.NewGuid(), Now);

@@ -107,8 +107,7 @@ public static class WorkItemLive
             : null,
         Recent = request is null
             ? []
-            : ExecutionActivity.Parse(request.RecentActivities)
-                .Select(a => new ExecutionActivityResponse { Label = a.Label, Tool = a.Tool, At = a.At }).ToList(),
+            : ExecutionActivity.Parse(request.RecentActivities).Select(ExecutionActivityResponse.From).ToList(),
         Logs = logs.OrderBy(l => l.At).ThenBy(l => l.Id).TakeLast(MaxLogs).Select(WorkItemLogResponse.From).ToList(),
         ExecutorOnline = IsExecutorOnline(head, request, workers, now),
         Mine = viewer is { } v && OwnerOf(head, request, null) == v,
