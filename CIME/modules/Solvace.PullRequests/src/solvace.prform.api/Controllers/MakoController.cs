@@ -59,8 +59,10 @@ public class MakoController(MakoApplication mako, IServiceProvider services, sol
     // ── Feed ─────────────────────────────────────────────────────────────────────────────────────
 
     [HttpGet("feed")]
-    public Task<ActionResult<MakoFeedResponse>> Feed([FromQuery] int take = 40, [FromQuery] DateTimeOffset? before = null, CancellationToken ct = default) =>
-        Run<MakoFeedResponse>(async () => Ok(await mako.FeedAsync(await ActorAsync(ct), take, before, ct)));
+    public Task<ActionResult<MakoFeedResponse>> Feed([FromQuery] int take = 40, [FromQuery] DateTimeOffset? before = null, [FromQuery] bool seen = true,
+        CancellationToken ct = default) =>
+        // seen=false: atualização em segundo plano (tempo real) — não zera as novidades do botão do Mako.
+        Run<MakoFeedResponse>(async () => Ok(await mako.FeedAsync(await ActorAsync(ct), take, before, ct, seen)));
 
     /// <summary>Cards que a pessoa está tratando (os da Bancada dela), para o feed mostrar resumidos.</summary>
     [HttpGet("feed/cards")]

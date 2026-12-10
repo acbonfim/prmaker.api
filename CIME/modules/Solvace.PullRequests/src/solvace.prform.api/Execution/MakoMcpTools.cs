@@ -47,14 +47,17 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
         });
 
     [McpServerTool(Name = "prmake_mako_feed")]
-    [Description("Feed do Mako (o que a pessoa ve na aba Feed e no botao). action: post | bump | resolve. post: kind (notice|reminder|suggestion|insight|card), " +
+    [Description("Feed do Mako (o que a pessoa ve na aba Feed e no botao). action: post | bump | resolve | list | dismiss. " +
+                 "list: os itens que estao no feed (id, title, card, signature, taskId, readAt, priority) — use antes de limpar. " +
+                 "dismiss: tira do feed (como o x da pessoa; item de monitor nao volta) por ids (lista separada por virgula), card, " +
+                 "signaturePrefix (ex.: 'unassigned:' = todos os cards sem dono) ou taskId — confirme com a pessoa antes de tirar mais de 5. post: kind (notice|reminder|suggestion|insight|card), " +
                  "title, body (markdown curto), icon (Material icon), card, link, priority (0 baixa, 1 normal, 2 alta, 3 urgente), actionText (o que vai para a " +
                  "conversa ao aceitar uma sugestao / Discutir), signature (o mesmo assunto com a mesma assinatura ATUALIZA o item e o traz para a frente " +
                  "em vez de duplicar), widget (JSON do cartao: {\"type\":\"countdown\",\"at\":\"ISO\",\"title\":\"...\",\"subtitle\":\"...\"} " +
                  "para prazo/reuniao, {\"type\":\"card\",\"card\":\"123\"} para card). bump: id (+ priority) — traz de volta para a frente o que ainda importa. resolve: id — deixou de valer.")]
     public Task<string> Feed(string action, string? kind = null, string? title = null, string? body = null, string? icon = null, string? card = null,
         string? link = null, int? priority = null, string? actionText = null, string? signature = null, string? widget = null, Guid? id = null,
-        CancellationToken ct = default) =>
+        string? ids = null, string? signaturePrefix = null, Guid? taskId = null, int? take = null, CancellationToken ct = default) =>
         Safe(async () =>
         {
             var owner = Owner();
@@ -67,8 +70,21 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
                     return Serialize(await mako.BumpFeedAsync(owner, id ?? throw new DomainException("Informe o id."), priority, ct));
                 case "resolve":
                     return Serialize(await mako.ResolveFeedAsync(owner, id ?? throw new DomainException("Informe o id."), ct));
+                case "list":
+                    return Serialize((await mako.ListFeedForMakoAsync(owner, take ?? 60, ct)).Select(f => new
+                    {
+                        f.Id, f.Title, f.Card, f.Signature, f.TaskId, f.Kind, f.Priority, f.ReadAt, f.ResolvedAt, f.BumpedAt
+                    }));
+                case "dismiss":
+                {
+                    var list = (ids ?? string.Empty).Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries)
+                        .Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList();
+                    if (id is { } one) list.Add(one);
+                    var n = await mako.DismissFeedWhereAsync(owner, list, card, signaturePrefix, taskId, ct);
+                    return n == 0 ? "Nada a tirar com esse filtro." : $"Tirei {n} item(ns) do feed.";
+                }
                 default:
-                    throw new DomainException("action: post | bump | resolve.");
+                    throw new DomainException("action: post | bump | resolve | list | dismiss.");
             }
         });
 
@@ -78,14 +94,19 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
                  "kind (once = uma vez em 'at' | recurring = repete; roda no executor), at (ISO-8601 com fuso; sem fuso = Brasilia; ou +2h30m, +1d), " +
                  "every (daily|weekdays|weekly|hours), time (HH:mm Brasilia), weekdays ('1,3,5' — 0 domingo), hours (a cada N horas), " +
                  "level (light|standard|heavy — o modelo da execucao; padrao standard). template: ativa uma tarefa pronta pela chave (ver templates). " +
+                 "options (JSON) — filtros dos monitores do servidor (sem dono, aguardando, parados, mencoes, SLA): {\"areaPath\":\"Projeto\\\\Time\", " +
+                 "\"boardLane\":\"squad sustain\",\"boardColumn\":\"...\",\"tags\":[\"...\"]}; no de PRs: {\"prAuthors\":[guid]}. " +
+                 "Para ESTREITAR um monitor (ex.: so a lane X), use update com options no monitor que ja existe — nao desligue o monitor " +
+                 "nem crie tarefa de IA no lugar. update nao muda o ligado/desligado (use enable/disable). " +
                  "Confirme com a pessoa o horario antes de criar.")]
     public Task<string> Tasks(string action, Guid? id = null, string? title = null, string? instruction = null, string? kind = null, string? at = null,
         string? every = null, string? time = null, string? weekdays = null, int? hours = null, string? level = null, string? template = null,
-        CancellationToken ct = default) =>
+        string? options = null, CancellationToken ct = default) =>
         Safe(async () =>
         {
             var owner = Owner();
             var actor = Actor(owner);
+            var opts = ParseOptions(options);
             switch ((action ?? string.Empty).Trim().ToLowerInvariant())
             {
                 case "list":
@@ -93,7 +114,13 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
                 case "templates":
                     return Serialize((await mako.SuggestionsAsync(actor, ct)).Templates.Select(t => new { t.Key, t.Title, t.Description, t.ScheduleText, t.Active, t.Recommended }));
                 case "create" when !string.IsNullOrWhiteSpace(template):
-                    return Serialize(await mako.ActivateTemplateAsync(actor, template, ct));
+                {
+                    var activated = await mako.ActivateTemplateAsync(actor, template, ct);
+                    return Serialize(opts is null ? activated : await mako.SetTaskOptionsAsync(actor, activated.Id, opts, ct));
+                }
+                case "update" when opts is not null && title is null && instruction is null && kind is null && at is null && every is null
+                                   && time is null && weekdays is null && hours is null && level is null:
+                    return Serialize(await mako.SetTaskOptionsAsync(actor, id ?? throw new DomainException("Informe o id."), opts, ct));
                 case "create":
                 case "update":
                 {
@@ -101,14 +128,16 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
                     MakoSchedule? schedule = at is null && every is null && time is null && weekdays is null && hours is null
                         ? null
                         : new MakoSchedule { At = ScheduleTime.ParseRaw(at, now), Every = every, Time = time, Weekdays = weekdays, Hours = hours };
+                    var isCreate = action.Trim().Equals("create", StringComparison.OrdinalIgnoreCase);
                     var input = new MakoTaskInput { Title = title, Instruction = instruction, Kind = kind ?? (at is not null ? MakoValues.TaskKind.Once : null),
-                        Schedule = schedule, Level = level, Enabled = true };
+                        Schedule = schedule, Level = level, Enabled = isCreate ? true : null };
                     if (action.Trim().Equals("create", StringComparison.OrdinalIgnoreCase))
                     {
                         input.Kind ??= MakoValues.TaskKind.Recurring;
                         if (input.Schedule is null) throw new DomainException("Informe quando: at (uma vez) ou every/time (recorrente).");
                     }
-                    return Serialize(await mako.SaveTaskAsync(actor, action.Trim().Equals("update", StringComparison.OrdinalIgnoreCase) ? id ?? throw new DomainException("Informe o id.") : null, input, ct));
+                    var saved = await mako.SaveTaskAsync(actor, action.Trim().Equals("update", StringComparison.OrdinalIgnoreCase) ? id ?? throw new DomainException("Informe o id.") : null, input, ct);
+                    return Serialize(opts is null ? saved : await mako.SetTaskOptionsAsync(actor, saved.Id, opts, ct));
                 }
                 case "enable":
                 case "disable":
@@ -204,4 +233,12 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
     }
 
     private static string Serialize(object value) => JsonSerializer.Serialize(value, Json);
+
+    /// <summary>Opções da tarefa em JSON (filtros do monitor); null quando não veio.</summary>
+    private static MakoTaskOptions? ParseOptions(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<MakoTaskOptions>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new MakoTaskOptions(); }
+        catch (JsonException e) { throw new DomainException($"options inválido: {e.Message}"); }
+    }
 }

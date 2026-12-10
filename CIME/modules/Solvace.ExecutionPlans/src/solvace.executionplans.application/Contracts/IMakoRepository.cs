@@ -14,6 +14,7 @@ public interface IMakoRepository
     void RemoveMemory(MakoMemory memory);
 
     Task<List<MakoFeedItem>> GetFeedAsync(Guid userId, int take, DateTimeOffset? before, CancellationToken cancellationToken);
+    Task<List<MakoFeedItem>> GetFeedForUpdateAsync(Guid userId, int take, CancellationToken cancellationToken);
     Task<List<MakoFeedItem>> GetOpenSuggestionsAsync(Guid userId, CancellationToken cancellationToken);
     Task<MakoFeedItem?> GetFeedItemAsync(Guid userId, Guid id, CancellationToken cancellationToken);
     Task<int> CountFeedAfterAsync(Guid userId, DateTimeOffset? after, CancellationToken cancellationToken);

@@ -25,13 +25,13 @@ public sealed class MakoStateResponse
 
 public sealed record MakoFeedItemResponse(Guid Id, string Kind, string? Icon, string Title, string? Body, string? Card, string? Link,
     JsonElement? Widget, bool Liked, DateTimeOffset? ReadAt, string? Status, string? Action, Guid? TaskId, long? RunId, DateTimeOffset CreatedAt,
-    int Priority, DateTimeOffset BumpedAt, int Bumps, DateTimeOffset? ResolvedAt, bool Dismissed, bool Highlight)
+    int Priority, DateTimeOffset BumpedAt, int Bumps, DateTimeOffset? ResolvedAt, bool Dismissed, bool Highlight, string? Signature = null)
 {
     public static MakoFeedItemResponse From(MakoFeedItem f) => From(f, DateTimeOffset.UtcNow);
 
     public static MakoFeedItemResponse From(MakoFeedItem f, DateTimeOffset now) => new(f.Id, f.Kind, f.Icon, f.Title, f.Body, f.Card, f.Link,
         ParseWidget(f.WidgetJson), f.Liked, f.ReadAt, f.Status, f.Action, f.TaskId, f.RunId, f.CreatedAt, f.Priority, f.BumpedAt, f.Bumps,
-        f.ResolvedAt, f.DismissedAt is not null, f.IsHighlight(now));
+        f.ResolvedAt, f.DismissedAt is not null, f.IsHighlight(now), f.Signature);
 
     private static JsonElement? ParseWidget(string? json)
     {
@@ -54,11 +54,11 @@ public sealed record MakoTaskRunResponse(long Id, Guid TaskId, string TaskTitle,
 
 public sealed record MakoTaskResponse(Guid Id, string Title, string Instruction, string Kind, MakoSchedule Schedule, string Level, bool Enabled,
     DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? LastStatus, int RunCount, string? TemplateKey, bool Running, bool ServerSide,
-    string ScheduleText, DateTimeOffset CreatedAt, MakoTaskOptions Options)
+    string ScheduleText, DateTimeOffset CreatedAt, MakoTaskOptions Options, string? Filters = null)
 {
     public static MakoTaskResponse From(MakoTask t) => new(t.Id, t.Title, t.Instruction, t.Kind, t.Schedule, t.Level, t.Enabled, t.NextRunAt,
         t.LastRunAt, t.LastStatus, t.RunCount, t.TemplateKey, t.ActiveRequestId is not null, t.Kind == MakoValues.TaskKind.Monitor,
-        MakoScheduleText.Of(t), t.CreatedAt, t.Options());
+        MakoScheduleText.Of(t), t.CreatedAt, t.Options(), t.Options().Describe());
 }
 
 public sealed record MakoTemplateResponse(string Key, string Icon, string Title, string Description, string Kind, string Every, string? Time,
@@ -113,8 +113,9 @@ public sealed record MakoUsageCount(string Name, int Count);
 /// 0123: achado de um monitor (servidor, sem IA). Assinatura = o que torna o achado único (o mesmo achado não vira outro item:
 /// o existente volta para a frente). <paramref name="Widget"/>: cartão próprio (ex.: o PR com repositório/número/destino).
 /// </summary>
+/// <param name="Revision">Versão do achado (ex.: última mexida no card). Mudou → é novidade: o item volta para a frente, não lido.</param>
 public sealed record MakoFinding(string Signature, string Card, string Title, string? Detail, int Priority = MakoPriority.Normal,
-    object? Widget = null, string? Link = null, string? Action = null);
+    object? Widget = null, string? Link = null, string? Action = null, string? Revision = null);
 
 /// <summary>0123: o feed — "Em destaque" (o que importa agora) e o resto pela ordem de entrada/volta.</summary>
 public sealed class MakoFeedResponse

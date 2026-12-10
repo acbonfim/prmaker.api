@@ -192,18 +192,18 @@ public class Mako0123Tests
     }
 
     [Fact]
-    public void Highlight_is_high_unresolved_and_recent_or_unread()
+    public void Highlight_is_what_is_new_and_matters_read_leaves_and_bump_brings_back()
     {
         var item = Item(MakoPriority.High);
         Assert.True(item.IsHighlight(Now));
         item.MarkRead(Now);
-        Assert.True(item.IsHighlight(Now.AddHours(12)));
-        Assert.False(item.IsHighlight(Now.AddHours(30)));
-        item.Bump(Now.AddHours(30));
-        Assert.True(item.IsHighlight(Now.AddHours(30)));
-        item.Resolve(Now.AddHours(31));
-        Assert.False(item.IsHighlight(Now.AddHours(31)));
-        Assert.False(Item(MakoPriority.Normal).IsHighlight(Now));
+        Assert.False(item.IsHighlight(Now.AddMinutes(1)));   // já vi: sai do destaque (segue no feed)
+        item.Bump(Now.AddHours(6));
+        Assert.True(item.IsHighlight(Now.AddHours(6)));     // voltou para a frente: não lido, volta ao destaque
+        item.Resolve(Now.AddHours(7));
+        Assert.False(item.IsHighlight(Now.AddHours(7)));
+        Assert.True(Item(MakoPriority.Normal).IsHighlight(Now));   // novidade normal (ex.: menção) também entra
+        Assert.False(Item(MakoPriority.Low).IsHighlight(Now));
     }
 
     [Fact]
