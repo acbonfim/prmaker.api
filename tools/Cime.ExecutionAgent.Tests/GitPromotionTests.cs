@@ -110,6 +110,22 @@ public sealed class GitPromotionTests : IDisposable
     }
 
     [Fact]
+    public async Task Single_branch_clone_still_finds_the_target_and_the_card_branch()
+    {
+        // Clone como o kb-mirror (fetch só da master): o fetch normal nunca traz a release nem a branch do card.
+        var mirror = Path.Combine(_root, "mirror", "edv-solvace-apps");
+        G(_root, "clone", "--single-branch", "-b", "master", _origin, mirror);
+        // Já existe uma branch com o nome pedido no remoto, invisível para o clone: o nome livre pergunta ao remoto.
+        G(_clone, "push", "origin", "origin/release-3.274.10:refs/heads/hotfix/77317-release-3.274.10");
+
+        var report = await GitPromotion.RunAsync(mirror, Claim("release-3.274.10"), CancellationToken.None);
+
+        Assert.Equal("pushed", report.Outcome);
+        Assert.Equal("hotfix/77317-release-3.274.10-2", report.NewBranch);
+        Assert.Equal(2, report.CommitCount);
+    }
+
+    [Fact]
     public async Task Commits_already_in_the_target_give_no_changes()
     {
         // "feito" já tem os commits do card (um merge fast-forward da principal).
