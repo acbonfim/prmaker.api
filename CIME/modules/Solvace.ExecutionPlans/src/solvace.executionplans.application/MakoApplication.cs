@@ -65,6 +65,7 @@ public class MakoApplication(
         {
             await IntroduceAsync(actor, profile, ct);
             await ActivateDefaultsAsync(actor, ct);
+            profile = await repo.GetProfileAsync(actor.UserId, ct) ?? profile;
         }
         return profile;
     }
@@ -94,8 +95,13 @@ public class MakoApplication(
                 await cases.SaveChangesAsync(ct);
                 await NotifyCaseAsync(key, ct);
             }
-            profile.MarkIntroduced(DateTimeOffset.UtcNow);
-            await repo.SaveChangesAsync(ct);
+            // O repositório da conversa é o mesmo contexto: o ClearTracking acima soltou o perfil — relê para marcar.
+            repo.ClearTracking();
+            if (await repo.GetProfileAsync(actor.UserId, ct) is { } tracked)
+            {
+                tracked.MarkIntroduced(DateTimeOffset.UtcNow);
+                await repo.SaveChangesAsync(ct);
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -143,7 +149,10 @@ public class MakoApplication(
             FeedUnread = await repo.CountFeedAfterAsync(actor.UserId, profile.FeedSeenAt, ct),
             SuggestionsOpen = (await repo.GetOpenSuggestionsAsync(actor.UserId, ct)).Count,
             Working = run is not null && run.Status is ExecutionRequestStatus.Queued or ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running,
-            Activity = run is not null && run.Status is ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running ? run.CurrentActivity?.Label ?? "Pensando" : null,
+            // Na fila (nenhuma máquina pegou ainda) é diferente de pensando: sem executor ligado o pedido espera.
+            Activity = run is null ? null
+                : run.Status is ExecutionRequestStatus.Claimed or ExecutionRequestStatus.Running ? run.CurrentActivity?.Label ?? "Pensando"
+                : run.Status == ExecutionRequestStatus.Queued ? "Na fila do seu executor" : null,
             LastMessageAt = recent.LastOrDefault()?.CreatedAt,
             Profile = actor.Profile,
             Roles = actor.Roles.ToList(),
@@ -189,6 +198,9 @@ public class MakoApplication(
         MakoFeedItem item;
         if (signature is { Length: > 0 } sig && await repo.GetFeedBySignatureAsync(userId, sig.Trim(), ct) is { } existing)
         {
+            // A pessoa tirou do feed ou dispensou a ideia: o Mako não insiste no mesmo assunto.
+            if (existing.DismissedAt is not null || existing.Status == MakoValues.SuggestionStatus.Dismissed)
+                throw new DomainException("A pessoa dispensou este assunto — não traga de volta (aprenda com isso).");
             item = existing;
             item.Refresh(title, body, icon, card, link, widget, action, priority);
             item.Bump(now);
@@ -306,7 +318,7 @@ public class MakoApplication(
 
     private static MakoTask Reminder(MakoTask task)
     {
-        typeof(MakoTask).GetProperty(nameof(MakoTask.TemplateKey))!.SetValue(task, MakoCatalog.ReminderTemplate);
+        task.MarkReminder();
         return task;
     }
 
@@ -556,8 +568,15 @@ public class MakoApplication(
         }
         if (request is not null)
         {
-            run.AttachRequest(request.Id);
-            typeof(MakoTask).GetProperty(nameof(MakoTask.ActiveRequestId))!.SetValue(task, request.Id);
+            // A fila limpa o rastreamento do contexto (é o mesmo da conversa): relê a execução e a tarefa para ligar o pedido.
+            repo.ClearTracking();
+            if ((await repo.GetOpenRunsAsync(task.UserId, ct)).FirstOrDefault(r => r.Id == run.Id) is { } tracked)
+            {
+                tracked.AttachRequest(request.Id);
+                run = tracked;
+            }
+            if (await repo.GetTaskAsync(task.UserId, task.Id, ct) is { } current)
+                current.Attach(request.Id);
             await repo.SaveChangesAsync(ct);
         }
         await NotifyAsync(task.UserId, "tasks", ct);

@@ -483,6 +483,12 @@ public class MakoTask
         UpdatedAt = now;
     }
 
+    /// <summary>O pedido do executor desta execução (a próxima não dispara enquanto ele roda).</summary>
+    public void Attach(Guid requestId) => ActiveRequestId = requestId;
+
+    /// <summary>Lembrete (monitor sem consulta): só posta a instrução no feed.</summary>
+    public void MarkReminder() => TemplateKey = MakoCatalog.ReminderTemplate;
+
     public void Finished(string status, DateTimeOffset now)
     {
         LastStatus = status;

@@ -22,7 +22,8 @@ public sealed class MakoRadarException(string message, Exception? inner = null) 
 /// prioridade (o que vai para "Em destaque").
 /// </summary>
 public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, DefaultContext db,
-    solvace.executionplans.infra.Contexts.ExecutionPlanContext plans, IHttpContextAccessor http, ILogger<MakoRadar> logger) : IMakoRadar
+    solvace.executionplans.infra.Contexts.ExecutionPlanContext plans, IHttpContextAccessor http,
+    solvace.timeline.application.Contracts.IUserRepository users, ILogger<MakoRadar> logger) : IMakoRadar
 {
     /// <summary>PRs para revisar: só os abertos nos últimos dias (o resto já é conversa do time).</summary>
     public static readonly TimeSpan PrWindow = TimeSpan.FromDays(14);
@@ -117,7 +118,7 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
         var prs = await db.PullRequestsGithub.AsNoTracking()
             .Where(p => p.Status == PullRequestGithubStatus.Open && !p.IsDraft && p.GithubPrNumber != null && p.UserId != me && p.CreatedAt >= since)
             .OrderByDescending(p => p.CreatedAt).Take(MaxPrs)
-            .Select(p => new { p.Id, p.CardNumber, p.RepositoryId, p.GithubPrNumber, p.Url, p.Title, p.BranchName, p.TargetBranch, p.CreatedAt, p.CreatedBy })
+            .Select(p => new { p.Id, p.CardNumber, p.RepositoryId, p.GithubPrNumber, p.Url, p.Title, p.BranchName, p.TargetBranch, p.CreatedAt, p.UserId })
             .ToListAsync(ct);
         if (prs.Count == 0) return [];
         var live = new Dictionary<(string, int), (string Status, bool Draft)>();
@@ -130,20 +131,28 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
         {
             logger.LogInformation(e, "0123: status dos PRs indisponível — vale o do banco");
         }
+        // Quem abriu: o nome da pessoa (o registro guarda o id).
+        var names = new Dictionary<Guid, string?>();
+        foreach (var id in prs.Select(p => p.UserId).Distinct())
+        {
+            try { names[id] = await users.GetFullNameAsync(id, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { names[id] = null; }
+        }
         var now = DateTimeOffset.UtcNow;
         return prs.Where(p => !live.TryGetValue((p.RepositoryId, p.GithubPrNumber!.Value), out var s)
                               || (s.Status == PullRequestGithubStatus.Open && !s.Draft))
             .Select(p =>
             {
+                var author = names.GetValueOrDefault(p.UserId);
                 var age = now - p.CreatedAt;
                 var repo = p.RepositoryId.Contains('/') ? p.RepositoryId[(p.RepositoryId.LastIndexOf('/') + 1)..] : p.RepositoryId;
                 return new MakoFinding($"pr:{p.Id}", p.CardNumber, $"{repo} #{p.GithubPrNumber} — {p.Title}",
-                    $"{p.BranchName} → {p.TargetBranch} · aberto {Ago(p.CreatedAt)}{(string.IsNullOrWhiteSpace(p.CreatedBy) ? string.Empty : " por " + p.CreatedBy)}",
+                    $"{p.BranchName} → {p.TargetBranch} · aberto {Ago(p.CreatedAt)}{(string.IsNullOrWhiteSpace(author) ? string.Empty : " por " + author)}",
                     age >= MakoCatalog.PrReviewUrgentAfter ? MakoPriority.Urgent : MakoPriority.High,
                     new
                     {
                         type = "pr", prId = p.Id, repository = p.RepositoryId, number = p.GithubPrNumber, url = p.Url, title = p.Title,
-                        source = p.BranchName, target = p.TargetBranch, card = p.CardNumber, author = p.CreatedBy, createdAt = p.CreatedAt
+                        source = p.BranchName, target = p.TargetBranch, card = p.CardNumber, author, createdAt = p.CreatedAt
                     },
                     p.Url,
                     $"Revise o PR {p.Url} (card #{p.CardNumber}, {p.BranchName} → {p.TargetBranch}): leia o diff, confira com a Base Solvace/engenharia " +
