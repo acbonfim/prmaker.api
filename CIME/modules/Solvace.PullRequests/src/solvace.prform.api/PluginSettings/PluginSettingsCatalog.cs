@@ -46,6 +46,8 @@ public static class PluginSettingsCatalog
     public static readonly SettingPluginRef Bucket = new("Cloudinary", EPlugin.BUCKET_IMAGE);
     /// <summary>0118: Sentry (pessoal e opcional — o token é de cada pessoa).</summary>
     public static readonly SettingPluginRef Sentry = new(solvace.prform.Sentry.SentryConfigurationKeys.PluginName);
+    /// <summary>0125: sessão (inatividade e oferta da biometria) — vale para todos.</summary>
+    public static readonly SettingPluginRef Session = new(solvace.prform.Session.SessionConfigurationKeys.PluginName);
 
     // Antes das listas abaixo: inicializadores estáticos rodam na ordem do arquivo e os padrões usam estas opções.
     private static readonly JsonSerializerOptions CompactJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -137,6 +139,12 @@ public static class PluginSettingsCatalog
         [
             new("automatico", "Envios automáticos nos fluxos", "Cada PR aberto pelo PRMake ganha, logo depois, a sub-tarefa \"Pedir aprovação no Teams\" para o grupo escolhido (o grupo de cada sub-tarefa pode ser trocado antes do envio)."),
             new("aprovacao", "Mensagem do pedido de aprovação", "Layout fixo do pedido de aprovação de PR (o botão \"Pedir aprovação no Teams\" e a sub-tarefa automática).")
+        ]),
+        // 0125: sessão encerrada por inatividade e a oferta de entrar com biometria (Touch ID, Face ID, digital, Windows Hello).
+        new("sessao", "Sessão e acesso", "lock_clock", "Quanto tempo parado até o PRMake encerrar a sessão e se o PRMake oferece entrar com a biometria do aparelho.",
+        [
+            new("inatividade", "Inatividade", "Sem uso (mouse, teclado, toque) por esse tempo em nenhuma aba, a sessão encerra e a pessoa entra de novo. Atualizações automáticas da tela não contam como uso."),
+            new("biometria", "Entrar com biometria", "Depois de entrar com senha num aparelho com Touch ID, Face ID, digital ou Windows Hello, o PRMake pergunta se a pessoa quer usar a biometria nas próximas vezes.")
         ]),
         new("integracoes", "Integrações", "hub", "GitHub, Sentry, Teams, tempo real e o serviço de imagens.",
         [
@@ -785,6 +793,21 @@ public static class PluginSettingsCatalog
             Min = 0, Unit = "caracteres" },
         new() { Section = "knowledge", Group = "sync", Plugin = Knowledge, Key = KnowledgeCenterConfigurationKeys.FullSyncHours, Type = SettingTypes.Number, ReadBy = ApiSk,
             Label = "Carga completa a cada", Help = "A carga completa pega renomes de categoria e remoções.", Default = "24", Min = 1, Unit = "h" },
+
+        // ============================================================== Sessão e acesso (0125)
+        new() { Section = "sessao", Group = "inatividade", Plugin = Session, Key = solvace.prform.Session.SessionConfigurationKeys.IdleTimeoutMinutes, Type = SettingTypes.Number, ReadBy = ApiFe,
+            Label = "Encerrar a sessão depois de",
+            Help = "Minutos sem uso até a sessão encerrar (em todas as abas). 0 = nunca encerra por inatividade.",
+            Default = solvace.prform.Session.SessionSettingsResponse.DefaultIdleTimeoutMinutes.ToString(CultureInfo.InvariantCulture),
+            Min = 0, Max = solvace.prform.Session.SessionSettingsResponse.MaxIdleTimeoutMinutes, Unit = "minutos" },
+        new() { Section = "sessao", Group = "inatividade", Plugin = Session, Key = solvace.prform.Session.SessionConfigurationKeys.IdleWarningSeconds, Type = SettingTypes.Number, ReadBy = ApiFe,
+            Label = "Avisar antes do fim",
+            Help = "Quanto tempo antes de encerrar aparece o aviso com o botão \"Continuar conectado\".",
+            Default = solvace.prform.Session.SessionSettingsResponse.DefaultIdleWarningSeconds.ToString(CultureInfo.InvariantCulture),
+            Min = solvace.prform.Session.SessionSettingsResponse.MinIdleWarningSeconds, Max = solvace.prform.Session.SessionSettingsResponse.MaxIdleWarningSeconds, Unit = "segundos" },
+        new() { Section = "sessao", Group = "biometria", Plugin = Session, Key = solvace.prform.Session.SessionConfigurationKeys.PasskeyOfferEnabled, Type = SettingTypes.Bool, ReadBy = ApiFe,
+            Label = "Oferecer entrar com biometria", Default = "true",
+            Help = "Desligado, o PRMake não pergunta mais depois do login com senha. Quem já ativou continua entrando com a biometria." },
 
         // ============================================================== Integrações — GitHub
         new() { Section = "integracoes", Group = "github", Plugin = GitHub, Key = "Owner", Type = SettingTypes.Text, ReadBy = Api,

@@ -12,8 +12,10 @@ using cliqx.auth.api.Models;
 
 namespace ProSales.Repository.Contexts
 {
+    // 0125: IdentityUserPasskey<int> = tabela "AspNetUserPasskeys" (schema v3 do Identity, ver Program.cs).
     public class DefaultContext : IdentityDbContext<User, Role, int,
-    IdentityUserClaim<int>, UserRole, IdentityUserLogin<int>, IdentityRoleClaim<int>, IdentityUserToken<int>>
+    IdentityUserClaim<int>, UserRole, IdentityUserLogin<int>, IdentityRoleClaim<int>, IdentityUserToken<int>,
+    IdentityUserPasskey<int>>
     {
         private readonly IMapper _mapper;
 
@@ -28,6 +30,8 @@ namespace ProSales.Repository.Contexts
         public DbSet<MyService> Services { get; set; }
         /// <summary>Tentativas de login (0079).</summary>
         public DbSet<LoginEvent> LoginEvents { get; set; }
+        /// <summary>Desafios das cerimônias de passkey, de uso único (0125).</summary>
+        public DbSet<PasskeyChallenge> PasskeyChallenges { get; set; }
 
         /// <summary>Schema do PostgreSQL com todas as tabelas da autenticação (feature 0014).</summary>
         public const string Schema = "auth";
@@ -47,6 +51,20 @@ namespace ProSales.Repository.Contexts
             base.OnModelCreating(modelBuilder);
 
             modelBuilder.HasDefaultSchema(Schema);
+
+            // 0125: o schema v3 do Identity (passkeys) também limita o tamanho destas colunas, que aqui sempre foram
+            // "text". Mantém como estão — a feature só precisa da tabela de passkeys.
+            modelBuilder.Entity<IdentityUserToken<int>>(b =>
+            {
+                b.Property(x => x.LoginProvider).Metadata.SetMaxLength(null);
+                b.Property(x => x.Name).Metadata.SetMaxLength(null);
+            });
+            modelBuilder.Entity<IdentityUserLogin<int>>(b =>
+            {
+                b.Property(x => x.LoginProvider).Metadata.SetMaxLength(null);
+                b.Property(x => x.ProviderKey).Metadata.SetMaxLength(null);
+            });
+            modelBuilder.Entity<User>().Property(x => x.PhoneNumber).Metadata.SetMaxLength(null);
 
             // Sem HasData: seeds com Guid.NewGuid()/DateTime.Now/hash aleatório mudavam a cada build e
             // todo "migrations add" gerava UpdateData que resetaria o admin de produção. Papéis padrão e
@@ -80,6 +98,19 @@ namespace ProSales.Repository.Contexts
                 b.Property(x => x.UserAgent).HasMaxLength(LoginEvent.MaxUserAgentLength);
                 b.HasIndex(x => x.At);
                 b.HasIndex(x => new { x.UserExternalId, x.At });
+                b.Property(x => x.Method).IsRequired().HasMaxLength(LoginEvent.MaxMethodLength)
+                    .HasDefaultValue(LoginEvent.MethodPassword);
+                b.Property(x => x.PasskeyId).HasMaxLength(LoginEvent.MaxPasskeyIdLength);
+            });
+
+            // 0125: estado das cerimônias de passkey (a auth não usa cookie; o front é de outra origem).
+            modelBuilder.Entity<PasskeyChallenge>(b =>
+            {
+                b.ToTable("PasskeyChallenges");
+                b.HasKey(x => x.Id);
+                b.Property(x => x.Kind).IsRequired().HasMaxLength(PasskeyChallenge.MaxKindLength);
+                b.Property(x => x.State).IsRequired();
+                b.HasIndex(x => x.ExpiresAt);
             });
 
             modelBuilder.Entity<UserService>(us =>

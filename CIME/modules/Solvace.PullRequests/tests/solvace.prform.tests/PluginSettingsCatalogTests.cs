@@ -40,7 +40,7 @@ public class PluginSettingsCatalogTests
     [Fact]
     public void Sections_have_the_contract_keys_in_order_and_no_empty_group()
     {
-        Assert.Equal(["devops", "sla", "branches", "analise", "executor", "itens", "assistente", "ia", "prompts", "engenharia-reversa", "knowledge", "tradutor", "teams", "integracoes"],
+        Assert.Equal(["devops", "sla", "branches", "analise", "executor", "itens", "assistente", "ia", "prompts", "engenharia-reversa", "knowledge", "tradutor", "teams", "sessao", "integracoes"],
             PluginSettingsCatalog.Sections.Select(s => s.Key));
         foreach (var section in PluginSettingsCatalog.Sections)
         {
@@ -146,6 +146,7 @@ public class PluginSettingsCatalogTests
         Add(typeof(CardSlaKeys), "AzureDevOps Configurations");
         Add(typeof(solvace.prform.Sentry.SentryConfigurationKeys), solvace.prform.Sentry.SentryConfigurationKeys.PluginName);
         Add(typeof(solvace.prform.application.Teams.TeamsConfigurationKeys), solvace.prform.application.Teams.TeamsConfigurationKeys.PluginName);
+        Add(typeof(solvace.prform.Session.SessionConfigurationKeys), solvace.prform.Session.SessionConfigurationKeys.PluginName);
         return data;
     }
 

@@ -12,6 +12,8 @@ using ProSales.Repository.Contexts;
 using Microsoft.OpenApi;
 using System.Reflection;
 using Services;
+using cliqx.auth.api.Services.Application;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 
 
@@ -72,6 +74,8 @@ builder.Services.AddIdentity<User, Role>(options =>
                 options.Password.RequiredLength = 8;
                 options.User.RequireUniqueEmail = true;
                 options.SignIn.RequireConfirmedAccount = true;
+                // 0125: schema v3 = tabela de passkeys (entrar com biometria).
+                options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
 
             })
             .AddRoles<Role>()
@@ -81,6 +85,20 @@ builder.Services.AddIdentity<User, Role>(options =>
             .AddSignInManager<SignInManager<User>>()
             .AddDefaultTokenProviders();
 
+
+// 0125: passkeys. RP ID e origens do front vêm da configuração "Passkeys" — o front é de outra origem que a auth,
+// então a origem é conferida contra a lista (o padrão do Identity compararia com o host desta API).
+var passkeySettings = builder.Configuration.GetSection(PasskeySettings.Section).Get<PasskeySettings>() ?? new PasskeySettings();
+builder.Services.AddSingleton(passkeySettings);
+builder.Services.Configure<IdentityPasskeyOptions>(options =>
+{
+    options.ServerDomain = passkeySettings.ServerDomain;
+    options.UserVerificationRequirement = "required";
+    options.ResidentKeyRequirement = "required";
+    options.AuthenticatorAttachment = "platform";
+    options.ValidateOrigin = ctx => ValueTask.FromResult(passkeySettings.IsAllowedOrigin(ctx.Origin, ctx.CrossOrigin));
+});
+builder.Services.TryAddScoped<IPasskeyHandler<User>, PasskeyHandler<User>>();
 
 builder.Services.AddAuthentication(
                 x =>

@@ -10,6 +10,8 @@ public interface IUserService
 {
     Task<RetornoDto> RegisterUser (UserDto User);
     Task<RetornoDto> LoginUser (UserLoginDto User);
+    Task<RetornoDto> LoginWithPasskey(cliqx.auth.api.Models.Identity.User user, string passkeyId);
+    Task RecordPasskeyFailure(cliqx.auth.api.Models.Identity.User? user, string? passkeyId);
     Task<RetornoDto> GenerateApiKey(string username);
     Task<RetornoDto> IsUserActive(string username);
     Task<RetornoDto> RefreshToken(TokenDto tokenDto);

@@ -17,6 +17,7 @@ namespace Microsoft.Extensions.DependencyInjection
              services.AddScoped<IPasswordService, PasswordService>();
              services.AddScoped<IEmailService, EmailService>();
              services.AddScoped<MyServicesService>();
+             services.AddScoped<PasskeyService>();
 
             return services;
         }
