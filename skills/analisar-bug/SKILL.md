@@ -280,6 +280,9 @@ plano (envia o custo da sessao). Depois de `prmake_correction`, se for usar o sc
   voce gera os textos; nada direto no Azure DevOps/GitHub. Falta endpoint → pare e avise.
 - **Configuracao vem do PRMake** (`prmake_config` · `prmake_devops_config` — acoes e classificacoes; sem MCP: `bash $PLAN settings <card>`, `devops <card> config|classifications`; `branches` sempre pelo script): nunca escreva de
   memoria estados, areas, branches, titulos. Faltou regra → pergunte e sugira configurar no PRMake.
+  Repositorio que a correcao muda e que nao aparece em "Branches por repositorio do card" (ex.: o front
+  `edv-solvace-apps` numa analise sem PR, card 79924): rode `branches <card> <repo>` — o tipo dele no fluxo (BranchStrategy)
+  ja e a regra; so falta regra quando o `branches` sai com exit 3. Nunca pergunte "quais PRs abrir" que a regra ja da.
 - **Ready for QA so com autorizacao**: com a correcao em QA o PRMake move o card para Dev Test in QA sozinho (0075, PR
   da branch de QA mesclado; revamp-backend, sem branch de QA: todos os PRs para development mesclados); voce confere e, se ele avisar erro, move (`devops <card> dev-test-in-qa`, sem perguntar);
   `devops <card> ready-for-qa` so quando o usuario concluir a etapa `validar-qa` no plano (a tela ja oferece mover) ou

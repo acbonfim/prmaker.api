@@ -1,3 +1,4 @@
+using solvace.executionplans.domain.Responses;
 using solvace.prform.Promotion;
 using solvace.prform.Skills;
 using Xunit;
@@ -142,5 +143,30 @@ public class BranchRulesTests
         Assert.False(SkillsRulesService.PlanForRepository(RulesFor("release"), "edv-solvace").Known); // release sem legacy neste fluxo
         Assert.False(SkillsRulesService.PlanForRepository(RulesFor("producao"), null).Known);
         Assert.Empty(SkillsRulesService.PlanForRepository(RulesFor("producao"), "outro-repo").Targets);
+    }
+
+    // ── 79924: a análise que muda o front já mostra as branches do front ─────────────────────────
+
+    [Fact]
+    public void Card_repositories_take_the_code_the_plan_changes_but_not_the_one_only_cited()
+    {
+        var refs = new[]
+        {
+            new ExecutionCodeRefHeadResponse { Ref = "a", Repository = "revamp-LPP", Change = "suspect" },
+            new ExecutionCodeRefHeadResponse { Ref = "b", Repository = "edv-solvace-apps", Change = "change" },
+            new ExecutionCodeRefHeadResponse { Ref = "c", Repository = "edv-solvace", Change = "read" },
+            new ExecutionCodeRefHeadResponse { Ref = "d", Repository = "revamp-Users", Change = "create" },
+        };
+        Assert.Equal(["edv-solvace-apps", "revamp-Users"], WorkItemToolsService.ChangedRepositories(refs));
+    }
+
+    [Fact]
+    public void Rules_markdown_says_a_repository_outside_the_list_follows_its_kind()
+    {
+        var rules = RulesFor("producao");
+        var md = SkillsRulesService.Markdown(rules, [SkillsRulesService.PlanForRepository(rules, "edv-solvace-apps")]);
+        Assert.Contains("`edv-solvace-apps` (revamp-frontend): `hotfix/77988-dev` → `development`; `hotfix/77988-qa` → `qa`.", md);
+        Assert.Contains("Repositório fora desta lista", md);
+        Assert.Contains("revamp-frontend (edv-solvace-apps)", SkillsRulesService.SummaryMarkdown(rules));
     }
 }

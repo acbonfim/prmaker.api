@@ -592,6 +592,8 @@ public class SkillsRulesService(
                 else
                     sb.AppendLine($"- `{p.Repository}` ({p.Kind}): " + string.Join("; ", p.Targets.Select(t => $"`{t.Branch}` → `{t.Target}`")) + ".");
             }
+            sb.AppendLine("- Repositório fora desta lista (ex.: a correção muda outro repositório): a regra é a do tipo dele no fluxo acima " +
+                          "(BranchStrategy) — se o tipo está lá, a regra existe; não diga que o PRMake não tem regra nem pergunte as branches.");
         }
 
         sb.AppendLine().AppendLine("## Padrões");
@@ -613,7 +615,7 @@ public class SkillsRulesService(
         sb.AppendLine($"- Branch principal: `{r.MainBranch}`. Por destino: " +
                       string.Join(", ", r.Suffixes.Select(s => $"{s.Key} → `{BranchRules.BranchFor(r.MainBranch, s.Key, r.Suffixes)}`")) + ".");
         foreach (var k in r.Kinds)
-            sb.AppendLine($"- {k.Kind}: " + string.Join("; ", k.Prs.Select(p => $"`{p.Branch}` → `{p.Target}`")) +
+            sb.AppendLine($"- {k.Kind}{(k.Repositories.Count > 0 ? $" ({string.Join(", ", k.Repositories)})" : string.Empty)}: " + string.Join("; ", k.Prs.Select(p => $"`{p.Branch}` → `{p.Target}`")) +
                           (k.BaseOptions.Count > 0 ? $" (base: {string.Join("/", k.BaseOptions)})" : k.Base is { Length: > 0 } b ? $" (base `{b}`)" : string.Empty));
         sb.AppendLine($"- Commit `{r.CommitPattern.Replace("{card}", r.Card, StringComparison.OrdinalIgnoreCase)}` · título do PR `{r.PrTitlePattern.Replace("{card}", r.Card, StringComparison.OrdinalIgnoreCase)}`.");
         sb.AppendLine("- Nunca mesclar PR; toda gravação pelo PRMake; ajuste pedido = no plano atual, direto; plano sem versões (outra entrega = item novo). Regras completas: prmake_rules.");
