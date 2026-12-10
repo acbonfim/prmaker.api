@@ -38,6 +38,10 @@ public class Mako0123Tests
         Assert.False(MakoKey.IsOwner(key, Guid.NewGuid()));
     }
 
+    [Fact]
+    public void Executor_loads_the_mako_skill_in_the_system_prompt() =>
+        Assert.Equal("mako", ExecutionQueueApplication.SpecialistSkillOf(MakoKey.Of(Alex)));
+
     // ── Roteador ─────────────────────────────────────────────────────────────────────────────────
 
     [Theory]

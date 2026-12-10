@@ -556,7 +556,7 @@ public class MakoApplication(
         try
         {
             request = await queue.EnqueueSpecialistAsync(key, new ExecutionActor(task.UserId, task.UserName, false), [(task.UserId, task.UserName)],
-                task.Level == MakoRouter.Deep, ct, task.Level);
+                task.Level == MakoRouter.Deep, ct, deepModel: task.Level == MakoRouter.Deep, route: task.Level);
         }
         catch (DomainException e)
         {

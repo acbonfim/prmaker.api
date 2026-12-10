@@ -13,7 +13,7 @@ using solvace.executionplans.infra.Contexts;
 namespace solvace.executionplans.infra.Migrations
 {
     [DbContext(typeof(ExecutionPlanContext))]
-    [Migration("20261210142313_Mako0123")]
+    [Migration("20261210150712_Mako0123")]
     partial class Mako0123
     {
         /// <inheritdoc />
@@ -1757,6 +1757,9 @@ namespace solvace.executionplans.infra.Migrations
                         .HasColumnType("character varying(60)");
 
                     b.Property<bool>("Deep")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("DeepModel")
                         .HasColumnType("boolean");
 
                     b.Property<int?>("ExitCode")
