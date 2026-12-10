@@ -12,6 +12,7 @@
     "analisar-bug",
     "base-solvace",
     "engenharia-reversa",
-    "gerar-prmake"
+    "gerar-prmake",
+    "leitor-de-evidencias"
   ]
 }

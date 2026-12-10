@@ -154,6 +154,16 @@ public class EvidenceReader0128Tests
         await Assert.ThrowsAsync<ExecutionPlanNotFoundException>(() => env.App.OpenEvidenceSourceAsync(Card, 99, default));
     }
 
+    [Fact]
+    public async Task Devops_failure_on_the_source_becomes_a_clear_message()
+    {
+        var env = new Env((new CardEvidence("a1", "https://dev.azure.com/org/x/a1", "gravacao.mp4", "anexo", null, null, 90 * Mb, null), null));
+        var items = (await env.App.ImportEvidenceAsync(env.Plan.Id, env.Actor, default)).Items;
+        // sem stream cadastrado para a1: o stub lança KeyNotFoundException, como uma falha qualquer do DevOps
+        var e = await Assert.ThrowsAsync<DomainException>(() => env.App.OpenEvidenceSourceAsync(Card, items.Single().Number!.Value, default));
+        Assert.Contains("DevOps", e.Message);
+    }
+
     private static byte[] Png() => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
 
     /// <summary>Aplicação com plano, arquivos e DevOps em memória.</summary>

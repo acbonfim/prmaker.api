@@ -55,6 +55,8 @@ MISSING=()
 jq_ok || MISSING+=(jq)
 has unzip || MISSING+=(unzip)
 if ! py_ok; then MISSING+=(python3); elif ! venv_ok; then MISSING+=(python3-venv); fi
+# 0128: o leitor de evidencias abre video/audio e recorta imagens com o ffmpeg (opcional: sem ele a leitura sai incompleta).
+has ffmpeg || [[ "$OS" == windows ]] || MISSING+=(ffmpeg)
 
 install_packages() {
   [[ ${#MISSING[@]} -gt 0 ]] || return 0

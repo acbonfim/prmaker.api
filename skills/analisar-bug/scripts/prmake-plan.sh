@@ -837,10 +837,12 @@ case "$CMD" in
       (if (.items | length) == 0 then "Nenhuma evidencia no card (sem anexos nem imagens na descricao/discussion)."
        else "\(.items | length) evidencia(s) do card no DevOps (guardadas nos arquivos do plano):" end),
       (.items[] | if .number then
-          "  #\(.number) \(.name) — \(.sourceDetail // .source) · \(if .readAt then "aberta" elif .readable then "NAO ABERTA" else "abrir a mao (video/compactado)" end)"
+          "  #\(.number) \(.name)\(if .remote then " (so no DevOps, \((.size // 0) / 1048576 | floor) MB)" else "" end) — \(.sourceDetail // .source) · \(if .readingNumber then "leitura #\(.readingNumber)" elif .needsReading then "PRECISA DE LEITURA (leitor-de-evidencias)" elif .readAt then "aberta" else "NAO ABERTA" end)"
         else "  (nao importada) \(.name) — \(.source)\(if .sourceDetail then " (\(.sourceDetail))" else "" end): \(.error // "")" end),
-      (if ([.items[] | select(.number and .readable and (.readAt | not))] | length) > 0
-       then "Abra TODAS as NAO ABERTAS antes da causa raiz: prmake_attachment(card, "#n") ou bash $PLAN attachment <card> "#n" + Read (Office/e-mail: evidence-text.py)." else empty end)
+      (if ([.items[] | select(.number and .readable and (.needsReading | not) and (.readAt | not))] | length) > 0
+       then "Abra TODAS as NAO ABERTAS antes da causa raiz: prmake_attachment(card, #n) ou bash $PLAN attachment <card> #n + Read (Office/e-mail: evidence-text.py)." else empty end),
+      (if ([.items[] | select(.number and .needsReading and (.readingNumber | not))] | length) > 0
+       then "As PRECISA DE LEITURA: um subagente leitor-de-evidencias por evidencia, em paralelo (ele baixa o original e grava a leitura) — veja Leitor de evidencias na SKILL.md." else empty end)
     ' "$TMP/resp" | sed "s|\$PLAN|$0|"
     ;;
 

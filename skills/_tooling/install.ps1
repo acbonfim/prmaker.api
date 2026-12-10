@@ -76,6 +76,9 @@
 
   if (-not (Get-Command jq -ErrorAction SilentlyContinue)) { Install-WithWinget 'jqlang.jq' 'jq' }
 
+  # 0128: ffmpeg para o leitor de evidencias (videos/audios/imagens grandes dos cards).
+  if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Install-WithWinget 'Gyan.FFmpeg' 'ffmpeg (leitor de evidencias)' }
+
   # 0110: GitHub CLI (gh) - o executor usa para conectar o GitHub do PRMake e clonar o que faltar.
   if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Install-WithWinget 'GitHub.cli' 'GitHub CLI (gh)' }
 

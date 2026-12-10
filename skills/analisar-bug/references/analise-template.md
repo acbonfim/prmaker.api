@@ -61,8 +61,10 @@ que sera feito; o detalhe tecnico fica nos popovers das fotografias. Regras:
 ### Evidencias do card
 <cada evidencia do DevOps (lista do `contexto`/`prmake_evidence`): `#n` + origem (repro steps, discussion de Fulano em
 03/11, anexo) + o que ela mostrou e se confirma ou contradiz a hipotese — imagem com `![...](anexo:<nome>)` quando
-ajuda; video/compactado: "nao aberto (motivo)"; card sem evidencias: diga isso. A discussion lida tambem entra aqui
-(o que o cliente/suporte disse que muda a analise).>
+ajuda; video/audio/compactado/grande demais (so no DevOps): o que a **leitura do leitor de evidencias** achou — linha do
+tempo curta com os `mm:ss` que importam, a mensagem de erro literal, tela/URL/ambiente/usuario — e a leitura completa
+citada (`leitura #m`); leitura incompleta: diga o motivo; card sem evidencias: diga isso. A discussion lida tambem entra
+aqui (o que o cliente/suporte disse que muda a analise).>
 
 ### Causa raiz
 - **Confirmado:** <fato + evidencia (consulta, linha de codigo com ref, item `RN-012`/`UC-121`)>

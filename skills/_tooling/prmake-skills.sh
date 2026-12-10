@@ -201,8 +201,30 @@ install_one() { # <nome> <versão> <modo: install|update>
     '{name:$n, version:$v, installedAt:$at, files:$f}' > "$dir/$MANIFEST"
 
   run_setup "$name"
+  install_agents "$name"
   install_depends "$name"
   return 0
+}
+
+# 0128: subagentes que a skill traz (skill.json "agents": ["agents/x.md"]) vao para ~/.claude/agents/x.md — o Claude
+# Code (e o executor) os enxerga como subagent_type "x". So sobrescreve arquivo nosso (marca abaixo) ou ausente: um
+# subagente com o mesmo nome criado a mao fica.
+AGENTS_DIR="${CLAUDE_AGENTS_DIR:-$HOME/.claude/agents}"
+AGENT_MARK="<!-- prmake-skills: instalado pela skill"
+install_agents() {
+  local dir="$SKILLS_DIR/$1" rel src dest
+  [[ -f "$dir/skill.json" ]] || return 0
+  for rel in $(jq -r '.agents[]? // empty' "$dir/skill.json" 2>/dev/null); do
+    src="$dir/$rel"; dest="$AGENTS_DIR/$(basename "$rel")"
+    [[ -f "$src" ]] || continue
+    if [[ -f "$dest" ]] && ! grep -q "$AGENT_MARK" "$dest"; then
+      warn "subagente $(basename "$rel" .md) já existe em $AGENTS_DIR (criado à mão) — mantive o seu"
+      continue
+    fi
+    mkdir -p "$AGENTS_DIR"
+    { cat "$src"; printf '\n%s %s; atualizado sozinho — edite a skill no PRMake, nao aqui -->\n' "$AGENT_MARK" "$1"; } > "$dest.tmp" \
+      && mv -f "$dest.tmp" "$dest"
+  done
 }
 
 # Dependências declaradas no skill.json ("depends": ["base-solvace"]) — instaladas quando faltam (0033).
@@ -1241,6 +1263,8 @@ case "$cmd" in
  ok "MCP do PRMake" "$([[ -n "$CLAUDE_BIN" ]] && "$CLAUDE_BIN" mcp get prmake >/dev/null 2>&1 && echo "ok ($MCP_URL)" || echo 'NÃO — rode: prmake-skills.sh mcp')"
     ok "executor" "$([[ -x "$(agent_bin)" ]] && "$(agent_bin)" status 2>/dev/null | head -1 || echo 'não instalado (opcional: prmake-skills.sh agent install)')"
     ok "repositórios" "$(repos_summary) ($REPOS_FILE)"
+    ok "subagentes" "$(ls "$AGENTS_DIR"/*.md 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.md$//' | tr '\n' ' ' || echo '—')"
+    ok "ffmpeg (leitor de evid.)" "$(type -P ffmpeg 2>/dev/null || echo '— opcional: vídeo/áudio das evidências (bash ~/.claude/skills/leitor-de-evidencias/scripts/ev.sh doctor)')"
     for d in "$SKILLS_DIR"/*/; do [[ -f "$d/$MANIFEST" ]] && ok "$(basename "$d")" "$(jq -r '.version' "$d/$MANIFEST")$([[ -x "$d/.venv/bin/python" || -x "$d/.venv/Scripts/python.exe" ]] && echo ' (venv ok)')"; done
     ;;
 

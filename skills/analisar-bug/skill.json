@@ -9,7 +9,8 @@
   ],
   "depends": [
     "base-solvace",
-    "engenharia-reversa"
+    "engenharia-reversa",
+    "leitor-de-evidencias"
   ],
   "setup": {
     "check": "[ -x .venv/bin/python ] && .venv/bin/python -c 'import pytds' 2>/dev/null",

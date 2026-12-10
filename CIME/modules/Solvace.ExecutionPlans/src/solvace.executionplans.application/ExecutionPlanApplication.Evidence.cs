@@ -270,10 +270,25 @@ public partial class ExecutionPlanApplication
         if (_evidence is null)
             throw new DomainException("Leitura das evidências do DevOps indisponível nesta instalação.");
         var key = evidence.ExternalKey!.StartsWith("devops:", StringComparison.Ordinal) ? evidence.ExternalKey["devops:".Length..] : evidence.ExternalKey;
-        var source = (await _evidence.ListAsync(card, cancellationToken)).FirstOrDefault(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
-                     ?? throw new ExecutionPlanNotFoundException($"A evidência #{number} não está mais no card do DevOps (removida ou editada).");
-        var stream = await _evidence.OpenAsync(source, cancellationToken);
-        return (source.FileName, stream);
+        CardEvidence? source;
+        try
+        {
+            source = (await _evidence.ListAsync(card, cancellationToken)).FirstOrDefault(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not DomainException)
+        {
+            throw new DomainException($"Não deu para ler o card no DevOps: {e.Message}");
+        }
+        if (source is null)
+            throw new ExecutionPlanNotFoundException($"A evidência #{number} não está mais no card do DevOps (removida ou editada).");
+        try
+        {
+            return (source.FileName, await _evidence.OpenAsync(source, cancellationToken));
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not DomainException)
+        {
+            throw new DomainException($"O DevOps não entregou a evidência #{number}: {e.Message}");
+        }
     }
 
     /// <summary><c>ev03-anexo-video.mp4</c> → <c>anexo-video.mp4</c> (sem o número do PRMake).</summary>
