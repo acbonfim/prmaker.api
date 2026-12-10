@@ -264,6 +264,24 @@ public static class MakoCatalog
 
     private static string Closed => string.Join(", ", ClosedStates.Select(s => $"'{s}'"));
 
+    /// <summary>
+    /// WIQL do monitor com os filtros da tarefa (área, lane, coluna, tags) antes do ORDER BY — o mesmo monitor, estreitado.
+    /// </summary>
+    public static string? MonitorWiql(string templateKey, MakoTaskOptions? options)
+    {
+        var wiql = MonitorWiql(templateKey);
+        if (wiql is null || options is null || !options.HasCardFilters) return wiql;
+        static string Q(string v) => "'" + v.Replace("'", "''") + "'";
+        var filters = new List<string>();
+        if (options.AreaPath is { } area) filters.Add($"[System.AreaPath] UNDER {Q(area)}");
+        if (options.BoardLane is { } lane) filters.Add($"[System.BoardLane] = {Q(lane)}");
+        if (options.BoardColumn is { } column) filters.Add($"[System.BoardColumn] = {Q(column)}");
+        foreach (var tag in options.Tags ?? []) filters.Add($"[System.Tags] CONTAINS {Q(tag)}");
+        var at = wiql.IndexOf(" ORDER BY ", StringComparison.Ordinal);
+        var extra = " AND " + string.Join(" AND ", filters);
+        return at < 0 ? wiql + extra : wiql[..at] + extra + wiql[at..];
+    }
+
     public static string? MonitorWiql(string templateKey) => templateKey switch
     {
         UnassignedTemplate =>

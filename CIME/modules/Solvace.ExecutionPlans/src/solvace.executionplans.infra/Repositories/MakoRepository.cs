@@ -29,6 +29,11 @@ public class MakoRepository(ExecutionPlanContext context) : IMakoRepository
         return q.OrderByDescending(f => f.BumpedAt).Take(take).ToListAsync(ct);
     }
 
+    /// <summary>Itens do feed rastreados (para alterar em lote — o Mako tirando do feed por filtro).</summary>
+    public Task<List<MakoFeedItem>> GetFeedForUpdateAsync(Guid userId, int take, CancellationToken ct) =>
+        context.MakoFeedItems.Where(f => f.UserId == userId && f.DismissedAt == null)
+            .OrderByDescending(f => f.BumpedAt).Take(take).ToListAsync(ct);
+
     public Task<List<MakoFeedItem>> GetOpenSuggestionsAsync(Guid userId, CancellationToken ct) =>
         context.MakoFeedItems.AsNoTracking()
             .Where(f => f.UserId == userId && f.Kind == MakoValues.FeedKind.Suggestion && f.Status == MakoValues.SuggestionStatus.Open)

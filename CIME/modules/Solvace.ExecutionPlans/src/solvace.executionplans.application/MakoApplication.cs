@@ -167,7 +167,8 @@ public class MakoApplication(
     /// O feed vivo: "Em destaque" (alta/urgente sem resolver, que entrou ou voltou há pouco — da mais importante para a menos) e
     /// o resto pela ordem de entrada/volta (o que voltou para a frente aparece de novo no topo).
     /// </summary>
-    public async Task<MakoFeedResponse> FeedAsync(MakoActor actor, int take, DateTimeOffset? before, CancellationToken ct)
+    /// <param name="markSeen">false = só atualizar (tempo real em segundo plano): não zera as novidades do botão.</param>
+    public async Task<MakoFeedResponse> FeedAsync(MakoActor actor, int take, DateTimeOffset? before, CancellationToken ct, bool markSeen = true)
     {
         var profile = await EnsureAsync(actor, ct);
         var now = DateTimeOffset.UtcNow;
@@ -180,8 +181,11 @@ public class MakoApplication(
             response.Highlights = highlights.Select(f => MakoFeedItemResponse.From(f, now)).ToList();
             var shown = highlights.Select(h => h.Id).ToHashSet();
             items = items.Where(f => !shown.Contains(f.Id)).ToList();
-            profile.SeeFeed(now);
-            await repo.SaveChangesAsync(ct);
+            if (markSeen)
+            {
+                profile.SeeFeed(now);
+                await repo.SaveChangesAsync(ct);
+            }
         }
         response.Items = items.Select(f => MakoFeedItemResponse.From(f, now)).ToList();
         return response;
@@ -264,6 +268,47 @@ public class MakoApplication(
         await NotifyAsync(actor.UserId, "feed", ct);
     }
 
+    /// <summary>
+    /// Itens do feed para o Mako (id, assinatura, card, monitor) — para ele limpar o que pediram ("tira os cards sem dono de
+    /// outras lanes") sem precisar que a pessoa dispense um por um. Só os que ainda estão no feed.
+    /// </summary>
+    public async Task<List<MakoFeedItemResponse>> ListFeedForMakoAsync(Guid userId, int take, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var items = await repo.GetFeedAsync(userId, Math.Clamp(take, 1, 100), null, ct);
+        return items.Select(f => MakoFeedItemResponse.From(f, now)).ToList();
+    }
+
+    /// <summary>
+    /// Tira do feed por filtro (o mesmo que a pessoa faria no "x"): ids, card, prefixo da assinatura ("unassigned:") ou tarefa.
+    /// Exige ao menos um filtro. Devolve quantos saíram.
+    /// </summary>
+    public async Task<int> DismissFeedWhereAsync(Guid userId, IReadOnlyCollection<Guid>? ids, string? card, string? signaturePrefix, Guid? taskId,
+        CancellationToken ct)
+    {
+        if ((ids is null || ids.Count == 0) && string.IsNullOrWhiteSpace(card) && string.IsNullOrWhiteSpace(signaturePrefix) && taskId is null)
+            throw new DomainException("Informe o que tirar: ids, card, signaturePrefix ou taskId.");
+        var now = DateTimeOffset.UtcNow;
+        var cardKey = card?.Trim().TrimStart('#');
+        var items = await repo.GetFeedForUpdateAsync(userId, 200, ct);
+        var hit = items.Where(f =>
+            (ids is { Count: > 0 } && ids.Contains(f.Id))
+            || (!string.IsNullOrEmpty(cardKey) && string.Equals(f.Card, cardKey, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(signaturePrefix) && f.Signature is { } sig && sig.StartsWith(signaturePrefix.Trim(), StringComparison.Ordinal))
+            || (taskId is { } t && f.TaskId == t)).ToList();
+        foreach (var f in hit)
+        {
+            if (f.Signature is null) repo.RemoveFeedItem(f);
+            else f.Dismiss(now);
+        }
+        if (hit.Count > 0)
+        {
+            await repo.SaveChangesAsync(ct);
+            await NotifyAsync(userId, "feed", ct);
+        }
+        return hit.Count;
+    }
+
     /// <summary>A pessoa agiu pelo item (aprovou/mesclou o PR): dispensa o item da assinatura.</summary>
     public async Task DismissSignatureAsync(Guid userId, string signature, CancellationToken ct)
     {
@@ -310,7 +355,7 @@ public class MakoApplication(
                 throw new DomainException("Monitor só das tarefas prontas ou lembrete — para algo novo, use uma tarefa recorrente.");
         }
         task.Define(input.Title ?? task.Title, input.Instruction ?? task.Instruction, kind, input.Schedule ?? task.Schedule, input.Level ?? task.Level,
-            input.Enabled ?? true, now);
+            input.Enabled ?? (id is null || task.Enabled), now);
         await repo.SaveChangesAsync(ct);
         await NotifyAsync(actor.UserId, "tasks", ct);
         return MakoTaskResponse.From(task);
@@ -730,12 +775,14 @@ public class MakoApplication(
         {
             var (title, icon) = FindingTitle(task, f);
             var widget = f.Widget is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(f.Widget, WidgetJson);
+            // Versão nova do achado (ex.: mexida nova no card em que te mencionaram) = novidade — volta para a frente, não lida.
+            var revised = f.Revision is { Length: > 0 } rev && task.MarkSeen($"{f.Signature}@{rev}");
             if (existing.TryGetValue(f.Signature, out var item))
             {
                 if (item.DismissedAt is not null) continue;
                 var wasResolved = item.ResolvedAt is not null;
                 item.Refresh(title, f.Detail, icon, f.Card, f.Link, widget, f.Action ?? item.Action, f.Priority);
-                if (wasResolved || item.DueForBump(now))
+                if (wasResolved || revised || item.DueForBump(now))
                 {
                     item.Bump(now);
                     back++;
@@ -868,9 +915,16 @@ public class MakoApplication(
 
         var tasks = await repo.GetTasksAsync(userId, ct);
         sb.AppendLine().AppendLine("## Tarefas do Mako");
+        sb.AppendLine("A pessoa vê todas em Mako → Sugestões (as suas tarefas e as prontas). Monitor do servidor (sem IA): para estreitar, " +
+                      "prmake_mako_tasks update id options={...} (área/lane/coluna/tags) — não desligue nem crie tarefa de IA no lugar.");
         if (tasks.Count == 0) sb.AppendLine("Nenhuma tarefa ainda (as prontas estão em prmake_mako_tasks templates).");
         foreach (var t in tasks.Take(25))
-            sb.AppendLine($"- {(t.Enabled ? "▶" : "⏸")} {t.Title} — {MakoScheduleText.Of(t)}{(t.NextRunAt is { } n && t.Enabled ? ", próxima " + ScheduleTime.Format(n) : string.Empty)} (id {t.Id})");
+        {
+            var kind = t.Kind == MakoValues.TaskKind.Monitor ? $"monitor do servidor{(t.TemplateKey is { } k ? " '" + k + "'" : string.Empty)}" : $"tarefa de IA ({t.Kind})";
+            var filters = t.Options().Describe() is { } f ? $" · filtros: {f}" : string.Empty;
+            sb.AppendLine($"- {(t.Enabled ? "▶" : "⏸")} {t.Title} — {kind} · {MakoScheduleText.Of(t)}{filters}" +
+                          $"{(t.NextRunAt is { } n && t.Enabled ? ", próxima " + ScheduleTime.Format(n) : string.Empty)} (id {t.Id})");
+        }
 
         var open = (await repo.GetOpenRunsAsync(userId, ct)).Where(r => r.RequestId is not null).ToList();
         if (open.Count > 0)
