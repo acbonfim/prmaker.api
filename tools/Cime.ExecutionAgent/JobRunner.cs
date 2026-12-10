@@ -193,6 +193,15 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         if (claim.RemainingBudgetUsd is { } budget && budget > 0)
             args.AddRange(["--max-budget-usd", budget.ToString("0.00", CultureInfo.InvariantCulture)]);
 
+        // Card 80284: a skill do pedido no prompt de sistema (o prompt do PRMake já diz que ela está lá).
+        if (!IsAiGenerate && !IsBaseAsk && claim.SystemSkill is { Length: > 0 } systemSkill)
+        {
+            if (await SystemSkill.EnsureAsync(systemSkill, stopping) is { } skillFile)
+                args.AddRange(["--append-system-prompt-file", skillFile]);
+            else
+                args[1] += SystemSkill.Fallback(systemSkill);
+        }
+
         // 0110: antes de cada trabalho de card, fetch dos repositórios gerenciados (pulado se recente; prazo curto). O
         // especialista e a pergunta da Base são conversas rápidas: não esperam.
         if (!IsSpecialist && !IsBaseAsk && !desk)

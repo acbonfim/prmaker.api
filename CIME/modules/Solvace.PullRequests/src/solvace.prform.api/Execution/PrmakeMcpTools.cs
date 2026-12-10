@@ -548,7 +548,30 @@ public partial class PrmakeMcpTools(
     public Task<string> Advance(string card, [Description("Etapa que terminou")] string from, [Description("Proxima etapa (opcional)")] string? to = null,
         string? message = null, string? kind = null, string? phase = null,
         [Description("Resultado da etapa (markdown rico) — vai para a sub-tarefa espelho assim que a etapa conclui")] string? result = null,
+        [Description("Mais etapas que terminaram em seguida, na ordem, nesta MESMA chamada (economiza uma resposta inteira por etapa): " +
+                     "[{ from, to?, message?, kind?, result? }] — cada uma como um advance; para no primeiro erro.")] List<AdvanceStepItem>? then = null,
         CancellationToken ct = default) => Safe(async () =>
+    {
+        var lines = new List<string> { await AdvanceOneAsync(card, from, to, message, kind, phase, result, ct) };
+        foreach (var next in then ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(next.From))
+                throw new McpException($"then: informe 'from' de cada etapa. Feito ate aqui:\n{string.Join("\n", lines)}");
+            try
+            {
+                lines.Add(await AdvanceOneAsync(card, next.From, next.To, next.Message, next.Kind, phase, next.Result, ct));
+            }
+            catch (McpException e)
+            {
+                throw new McpException($"{string.Join("\n", lines)}\nPAROU em {next.From}: {e.Message}");
+            }
+        }
+        return string.Join("\n", lines);
+    });
+
+    /// <summary>Um passo do <c>prmake_advance</c> (a chamada pode encadear vários com <c>then</c>).</summary>
+    private async Task<string> AdvanceOneAsync(string card, string from, string? to, string? message, string? kind, string? phase, string? result,
+        CancellationToken ct)
     {
         var planId = await StepPlanIdAsync(card, phase, from, ct);
         var actor = await ActorAsync(ct);
@@ -605,7 +628,7 @@ public partial class PrmakeMcpTools(
         await plans.UpdateStepAsync(planId, to, new UpdateExecutionStepRequest { Status = ExecutionStatus.Running }, actor, ct);
         return $"OK {from} -> completed · {to} -> running{note}" +
                (earlier is null ? string.Empty : $"\nATENCAO: a pessoa pos '{earlier.Key}' antes de '{to}' — faca '{earlier.Key}' primeiro (prmake_step running).");
-    });
+    }
 
     [McpServerTool(Name = "prmake_block")]
     [Description("Trava a etapa esperando o USUARIO (permissao, VPN, credencial, acesso): o texto diz exatamente o que ele precisa fazer (o que liberar, o comando e a alternativa) — aparece no PRMake e no sino. Nunca deixe a etapa 'running' parada.")]
@@ -980,4 +1003,14 @@ public partial class PrmakeMcpTools(
         new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 
     private static string Serialize(object value) => JsonSerializer.Serialize(value, Json);
+}
+
+/// <summary>Etapa encadeada no <c>prmake_advance</c> (<c>then</c>).</summary>
+public sealed class AdvanceStepItem
+{
+    [Description("Etapa que terminou")] public string From { get; set; } = string.Empty;
+    [Description("Proxima etapa (opcional)")] public string? To { get; set; }
+    public string? Message { get; set; }
+    public string? Kind { get; set; }
+    [Description("Resultado da etapa (markdown rico)")] public string? Result { get; set; }
 }

@@ -1483,7 +1483,8 @@ PY
   settings)
     load_settings
     jq -r '"Skills Configurations (" + (if .available then "ok" else "indisponivel" end) + "):",
-      (.settings | to_entries[] | "  \(.key) = " + (if (.value | type) == "string" then .value else (.value | tojson) end)),
+      (.settings | to_entries[] | .key as $k | "  \($k) = " + ((if (.value | type) == "string" then .value else (.value | tojson) end)
+        | if length > 300 then .[0:300] + "… (inteiro: jq .settings.\($k) no arquivo abaixo)" else . end)),
       "Prompts: bug=" + (if .prompts.bug then "sim" else "nao" end) + " · userStory=" + (if .prompts.userStory then "sim" else "nao" end)
         + " · resumo=" + (if .prompts.summary then "sim" else "nao" end),
       "Campos do DevOps: " + (if .fields then (.fields | to_entries | map("\(.key)=\(.value)") | join(" · ")) else "indisponivel (integracao do Azure?)" end)' "$SETTINGS"

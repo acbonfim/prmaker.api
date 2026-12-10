@@ -139,13 +139,13 @@ public partial class ExecutionQueueApplication : IWorkItemQueue
     }
 
     /// <summary>Prompt do item: lê a SKILL.md (sem a ferramenta Skill — o modelo é o configurado) com o card e o item.</summary>
-    private async Task<(string Prompt, long? Number)> WorkItemPromptAsync(ExecutionRequest r, CancellationToken ct)
+    private async Task<(string Prompt, long? Number)> WorkItemPromptAsync(ExecutionRequest r, CancellationToken ct, bool inSystem = false)
     {
         var number = r.WorkItemId is { } id && WorkItemApp is { } items
             ? (await SafeGetItemAsync(items, id, ct))?.Number
             : null;
         var item = number is { } n ? $"item #{n}" : $"item {r.WorkItemId}";
-        var skill = r.Kind == ExecutionRequestKind.WorkItemUndo ? "desfazer-item-de-trabalho" : "executar-item-de-trabalho";
+        var skill = WorkItemSkill(r);
         var what = r.Kind == ExecutionRequestKind.WorkItemUndo
             ? "DESFAZER o item de trabalho: as sub-tarefas concluidas em ordem reversa, cada uma pelo 'undo' dela (fechar PR, apagar branch criada, reverter commit, voltar o estado do DevOps)"
             : "EXECUTAR o item de trabalho: as sub-tarefas pendentes em ordem, registrando cada uma (start/complete/fail) com prmake_work_task";
@@ -156,8 +156,11 @@ public partial class ExecutionQueueApplication : IWorkItemQueue
               "sub-tarefas de gestao (devops-*, report, duplicates, understanding, rca-doc, pdf) pela skill tarefas-de-gestao, "
             : $"Card {r.CardNumber}, ";
         return ($"{owner}{item} — {what}. Primeiro garanta as skills nesta maquina (instala as que faltam): " +
-               $"`{EnsureSkillsCommand(skill)}` (Bash). Depois leia as instrucoes com `cat ~/.claude/skills/{skill}/SKILL.md` (Bash) e siga-as — " +
-               "se o SKILL.md continuar faltando, NAO improvise: registre wait na primeira sub-tarefa pendente com \"As skills do PRMake " +
+               $"`{EnsureSkillsCommand(skill)}` (Bash). " + (inSystem
+                   ? $"As instrucoes da skill {skill} JA ESTAO no seu prompt de sistema: NAO leia o SKILL.md (as referencias so quando ela mandar) — " +
+                     "se o prompt de sistema NAO trouxer a skill, NAO improvise: registre wait na primeira sub-tarefa pendente com \"As skills do PRMake "
+                   : $"Depois leia as instrucoes com `cat ~/.claude/skills/{skill}/SKILL.md` (Bash) e siga-as — " +
+                     "se o SKILL.md continuar faltando, NAO improvise: registre wait na primeira sub-tarefa pendente com \"As skills do PRMake ") +
                "nao estao instaladas nesta maquina — rode no terminal: bash ~/.claude/skills/.prmake/prmake-skills.sh update e clique em " +
                "Ja resolvi\" e encerre. " +
                "NAO use a ferramenta Skill: o modelo desta execucao e o configurado no PRMake. " +
@@ -165,6 +168,10 @@ public partial class ExecutionQueueApplication : IWorkItemQueue
                "nome de branch, base e destinos vem das regras — nunca invente. Toda gravacao passa pelo PRMake; nunca mescle PR." +
                ExecutorSuffix(r), number);
     }
+
+    /// <summary>Skill do pedido de item de trabalho (executar ou desfazer).</summary>
+    internal static string WorkItemSkill(ExecutionRequest r) =>
+        r.Kind == ExecutionRequestKind.WorkItemUndo ? "desfazer-item-de-trabalho" : "executar-item-de-trabalho";
 
     /// <summary>
     /// 0092: skills que o item usa — a do item e as que as sub-tarefas chamam (validação em ambiente). Pedidas pelo nome, o

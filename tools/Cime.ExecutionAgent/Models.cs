@@ -136,6 +136,8 @@ public sealed class ClaimResponse
     public string? Effort { get; set; }
     /// <summary>0102: anexos da pergunta da Base Solvace (gravados na pasta do pedido, <c>PRMAKE_FILES_DIR</c>).</summary>
     public List<ClaimFile>? Files { get; set; }
+    /// <summary>Card 80284: skill que vai no prompt de sistema (<c>--append-system-prompt-file</c>); o prompt já conta com ela.</summary>
+    public string? SystemSkill { get; set; }
 }
 
 /// <summary>1.9.2: GET ExecutionQueue/ready.</summary>

@@ -114,6 +114,13 @@ impede gravar — corrija e confira de novo (nao contorne gravando por outro cam
 (codigo do padrao) no `result`; **monitor**/padrao proposto: ajuste quando der. Legado no `dbo` mantem os nomes atuais.
 PRMake fora: siga e diga no `result` que nao conferiu.
 
+## Custo: varias ferramentas por resposta
+Cada resposta sua relê o contexto inteiro da sessao. Registro do item (`prmake_work_task` start/complete, `prmake_work_deliverable`,
+`prmake_timeline`) vai **na mesma resposta** da proxima ferramenta (chamadas em paralelo) — o `complete` de uma sub-tarefa junto
+com o `start` da seguinte e a primeira ferramenta dela; nunca uma resposta so para registrar quando ja sabe o proximo passo.
+Saida que pode vir numa linha enorme (JSON, `settings`, `jq -c`) vai com `| cut -c1-300 | head -40`. As ferramentas abaixo, num
+**unico** ToolSearch.
+
 ## MCP primeiro
 Carregue uma vez, no inicio:
 `ToolSearch("select:mcp__prmake__prmake_work_item,mcp__prmake__prmake_work_items,mcp__prmake__prmake_work_task,mcp__prmake__prmake_rules,mcp__prmake__prmake_card,mcp__prmake__prmake_devops,mcp__prmake__prmake_work_item_file,mcp__prmake__prmake_work_deliverable,mcp__prmake__prmake_standards,mcp__prmake__prmake_standards_check")`

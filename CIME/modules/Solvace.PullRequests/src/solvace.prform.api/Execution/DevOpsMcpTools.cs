@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -161,7 +162,7 @@ public partial class DevOpsMcpTools(IDevOpsDeskService devops, DevOpsDeskRunner 
             Fields = fields?.ToList(),
             Top = top ?? 200
         }, ct);
-        return Serialize(new { result.Count, items = result.Items.Select(i => new { i.Id, fields = Compact(i.Fields) }) });
+        return Serialize(new { result.Count, items = result.Items.Select(i => new { i.Id, fields = Brief(Compact(i.Fields)) }) });
     });
 
     [McpServerTool(Name = "prmake_devops_card_get", ReadOnly = true)]
@@ -402,6 +403,31 @@ public partial class DevOpsMcpTools(IDevOpsDeskService devops, DevOpsDeskRunner 
         fields.ToDictionary(p => p.Key, p => p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("displayName", out var dn)
             ? (object?)(p.Value.TryGetProperty("uniqueName", out var un) && un.GetString() is { Length: > 0 } login ? $"{dn.GetString()} <{login}>" : dn.GetString())
             : p.Value);
+
+    /// <summary>Texto da lista acima disto vira resumo (sem HTML, cortado) — o inteiro vem do prmake_devops_card_get.</summary>
+    public const int QueryTextLimit = 600;
+
+    /// <summary>
+    /// Card 80284: a consulta de 13 cards com descrição e repro voltou 62 mil caracteres (HTML com imagens) e ficou relida em
+    /// toda chamada seguinte da sessão. Na lista, texto longo vai sem HTML e cortado.
+    /// </summary>
+    public static Dictionary<string, object?> Brief(Dictionary<string, object?> fields) =>
+        fields.ToDictionary(p => p.Key, p => p.Value is JsonElement { ValueKind: JsonValueKind.String } e && e.GetString() is { Length: > QueryTextLimit } text
+            ? Cut(text)
+            : p.Value);
+
+    private static object Cut(string text)
+    {
+        var plain = WebUtility.HtmlDecode(HtmlTag().Replace(text, " "));
+        plain = Spaces().Replace(plain, " ").Trim();
+        return plain.Length <= QueryTextLimit ? plain : plain[..QueryTextLimit].TrimEnd() + "… (texto inteiro: prmake_devops_card_get)";
+    }
+
+    [GeneratedRegex(@"<[^>]*>")]
+    private static partial Regex HtmlTag();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     private static DateTimeOffset? Date(string? value, string name)
     {

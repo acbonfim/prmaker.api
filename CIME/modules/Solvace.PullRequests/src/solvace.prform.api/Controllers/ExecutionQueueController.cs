@@ -142,7 +142,10 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
             {
                 // 0080: o especialista roda com o token do caso (só lê e conversa) e o modelo dele.
                 claim.CaseToken = caseTokens.Issue(User, claim.Request.Id, claim.Request.CardNumber);
-                claim.Model = await ModelForAsync(claim.Request.Deep ? DeepSpecialistPhase : ExecutionQueueApplication.SpecialistPhase, settings, logger, ct);
+                // Card 80284: modelo de investigação só no "a fundo" pedido pela pessoa; o deduzido do texto investiga com o
+                // modelo rápido (o esforço sobe igual).
+                claim.Model = await ModelForAsync(claim.Request is { Deep: true, DeepModel: true } ? DeepSpecialistPhase : ExecutionQueueApplication.SpecialistPhase,
+                    settings, logger, ct);
                 // 79047: investigando (a fundo ou diagnóstico detectado), o especialista pensa mais.
                 if (claim.Request.Deep)
                     claim.Effort = await EffortForAsync(solvace.prform.Skills.SkillsConfigurationKeys.SpecialistDeepEffort, "high", settings, logger, ct);

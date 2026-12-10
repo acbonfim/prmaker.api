@@ -27,6 +27,16 @@ MLG=~/.claude/skills/base-solvace/scripts/mlg.sh             # Multilingual (010
 ## Economia de tokens (vale para todo o fluxo)
 O custo e **respostas × contexto**: tudo o que entra (saida de comando, arquivo lido) e relido em **cada resposta
 seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. Por isso:
+- **Plano junto com a investigacao, nunca numa resposta so dele**: cada resposta sua relê o contexto inteiro (100+ mil
+  tokens no meio da analise) — registrar o plano numa resposta separada custa o mesmo que investigar. Mande o registro
+  (`prmake_advance`, `prmake_step`, `prmake_file`, `prmake_log`, `prmake_timeline`, `prmake_evidence`, `prmake_checkpoint`)
+  **na mesma resposta** da proxima ferramenta da investigacao (chamadas em paralelo). Etapas que terminam juntas
+  (identificar-card + coletar-dados; causa-raiz + montar-analise; publicar → propor-solucoes) vao num **advance so**:
+  `prmake_advance(card, from, to, message, result, then: [{from, to, message, result}])`. Card 80284: 19 das 44 respostas
+  da analise foram so de plano — mais caro que a investigacao inteira.
+- **Saida curta sempre**: comando que pode devolver uma linha enorme (JSON numa linha: `settings`, `devops <card> config`,
+  `jq -c`) vai com `| cut -c1-300 | head -40` — `grep` numa saida de uma linha so nao corta nada (no 80284,
+  `settings | grep ticket` trouxe 25 mil caracteres que ficaram relidos ate o fim).
 - **Contexto inicial num comando**: `bash $PLAN contexto <card>` ja traz os campos do card (`dados/card-resumo.txt`),
   repro steps, plano, comentarios/anexos, os projetos da Base Solvace e os artigos do KC ligados ao card. Nao abra
   `card.json`, nao rode `kb.sh index` sem termos nem repita essas buscas.
@@ -115,7 +125,7 @@ seguinte** — 10 KB lidos cedo numa analise de 80 respostas = ~200 mil tokens. 
 ## Comandos do plano no dia a dia — MCP primeiro
 Com as ferramentas `mcp__prmake__*` na sessao (MCP do PRMake), conduza o plano por elas: menos tokens, sem bash/jq.
 Elas chegam "adiadas": carregue as que vai usar **uma vez, no inicio**, num unico
-`ToolSearch("select:mcp__prmake__prmake_base_search,mcp__prmake__prmake_base_get,mcp__prmake__prmake_base_impact,mcp__prmake__prmake_advance,mcp__prmake__prmake_step,mcp__prmake__prmake_log,mcp__prmake__prmake_block,mcp__prmake__prmake_ask,mcp__prmake__prmake_control,mcp__prmake__prmake_plan,mcp__prmake__prmake_file,mcp__prmake__prmake_checkpoint,mcp__prmake__prmake_standards,mcp__prmake__prmake_standards_check")`
+`ToolSearch("select:mcp__prmake__prmake_base_search,mcp__prmake__prmake_base_get,mcp__prmake__prmake_base_impact,mcp__prmake__prmake_advance,mcp__prmake__prmake_step,mcp__prmake__prmake_log,mcp__prmake__prmake_block,mcp__prmake__prmake_ask,mcp__prmake__prmake_control,mcp__prmake__prmake_plan,mcp__prmake__prmake_file,mcp__prmake__prmake_checkpoint,mcp__prmake__prmake_standards,mcp__prmake__prmake_standards_check,mcp__prmake__prmake_evidence,mcp__prmake__prmake_attachment,mcp__prmake__prmake_handling,mcp__prmake__prmake_timeline,mcp__prmake__prmake_flows,mcp__prmake__prmake_plan_flow")`
 (nova rodada de perguntas: `prmake_answers,prmake_cancel_questions`)
 (as outras so quando precisar). Sem as ferramentas (MCP nao registrado) use o script — mesmo efeito no PRMake.
 

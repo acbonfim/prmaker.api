@@ -449,7 +449,7 @@ public static class PluginSettingsCatalog
         new() { Section = "executor", Group = "modelos", Plugin = Skills, Key = SkillsConfigurationKeys.SpecialistModel, Type = SettingTypes.Enum, ReadBy = Api,
             Label = "Especialista do caso: respostas rápidas", Options = ClaudeCodeModels, AllowCustom = true, Default = "sonnet" },
         new() { Section = "executor", Group = "modelos", Plugin = Skills, Key = SkillsConfigurationKeys.SpecialistDeepModel, Type = SettingTypes.Enum, ReadBy = Api,
-            Label = "Especialista do caso: investigar a fundo", Help = "Vale também quando a mensagem pede diagnóstico (nok, erro, \"por que\", investigar) — o PRMake sobe sozinho para este modelo.",
+            Label = "Especialista do caso: investigar a fundo", Help = "Só quando a pessoa marca \"investigar a fundo\". A mensagem que pede diagnóstico (nok, erro, \"por que\", investigar) investiga com o modelo das respostas rápidas e o esforço abaixo.",
             Options = ClaudeCodeModels, AllowCustom = true, Default = "opus" },
         // 79047: esforço de quem investiga e corrige (antes ia o padrão da máquina e a investigação parava cedo).
         new() { Section = "executor", Group = "modelos", Plugin = Skills, Key = SkillsConfigurationKeys.SpecialistDeepEffort, Type = SettingTypes.Enum, ReadBy = Api,

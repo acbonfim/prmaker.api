@@ -708,17 +708,26 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
             var skill = ExecutionRequestKind.IsWorkItem(request.Kind) || request.Kind == ExecutionRequestKind.Specialist
                 ? BugSkill
                 : await AnalysisSkillAsync(request, cancellationToken);
+            // Card 80284: a skill vai no prompt de sistema (executor novo) — especialista, item de trabalho e correção. A análise
+            // invoca /analisar-bug (o Claude Code carrega a skill sozinho).
+            var systemSkill = !SupportsSystemSkill(worker) ? null
+                : request.Kind == ExecutionRequestKind.Specialist ? SpecialistSkillOf(request.CardNumber)
+                : ExecutionRequestKind.IsWorkItem(request.Kind) ? WorkItemSkill(request)
+                : phase == ExecutionPhase.Correction ? skill
+                : null;
+            var inSystem = systemSkill is not null;
             var (fresh, itemNumber) = ExecutionRequestKind.IsWorkItem(request.Kind)
-                ? await WorkItemPromptAsync(request, cancellationToken)
-                : (FreshPrompt(request, phase, skill), null);
+                ? await WorkItemPromptAsync(request, cancellationToken, inSystem)
+                : (FreshPrompt(request, phase, skill, inSystem), null);
             return new ExecutionClaimResponse
             {
                 Request = request.ToResponse(),
-                ResumePrompt = ExecutionRequestKind.IsWorkItem(request.Kind) ? fresh : ResumePrompt(request, skill),
+                ResumePrompt = ExecutionRequestKind.IsWorkItem(request.Kind) ? fresh : ResumePrompt(request, skill, inSystem),
                 FreshPrompt = fresh,
                 RemainingBudgetUsd = budget is { } limit && !request.Force ? Math.Max(0, limit - spent) : null,
                 Phase = phase,
-                WorkItemNumber = itemNumber
+                WorkItemNumber = itemNumber,
+                SystemSkill = systemSkill
             };
         }
         return null;
@@ -1177,17 +1186,19 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
                && sessions.Any(s => s.SessionId == sessionId);
     }
 
-    private static string FreshPrompt(ExecutionRequest r, string phase, string skill = BugSkill)
+    private static string FreshPrompt(ExecutionRequest r, string phase, string skill = BugSkill, bool inSystem = false)
     {
         if (r.Kind == ExecutionRequestKind.Specialist)
-            return SpecialistPrompt(r, fresh: true);
+            return SpecialistPrompt(r, fresh: true, inSystem);
         if (phase == ExecutionPhase.Correction)
             // 0049: a correção não carrega a conversa da análise — só o resumo que a análise deixou no plano. Sem invocar
             // a skill: o "model: opus" do cabeçalho dela valeria para a execução inteira do claude -p, por cima do --model
             // da correção (card 75067 rodou a correção toda no Opus).
             return $"Card {r.CardNumber} — skill {skill}, FASE DE CORRECAO numa sessao nova. Garanta as skills (instala as que faltam): " +
-                   $"`{EnsureSkillsCommand(skill)}` (Bash). Leia as instrucoes da skill com " +
-                   $"`cat ~/.claude/skills/{skill}/SKILL.md` (Bash) e siga-as — NAO use a ferramenta Skill nem /{skill}: a skill " +
+                   $"`{EnsureSkillsCommand(skill)}` (Bash). " + (inSystem
+                       ? $"As instrucoes da skill {skill} JA ESTAO no seu prompt de sistema: NAO leia o SKILL.md (as referencias so quando ela mandar). "
+                       : $"Leia as instrucoes da skill com `cat ~/.claude/skills/{skill}/SKILL.md` (Bash) e siga-as. ") +
+                   $"NAO use a ferramenta Skill nem /{skill}: a skill " +
                    "fixa o Opus para a execucao inteira e a correcao roda no modelo configurado no PRMake. " +
                    "A analise deste card rodou em outra sessao e o contexto dela nao esta aqui de proposito (cada resposta relia a analise " +
                    "inteira). Em vez do passo 2, comece com " +
@@ -1204,7 +1215,7 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         return prompt + ExecutorSuffix(r);
     }
 
-    private static string ResumePrompt(ExecutionRequest r, string skill = BugSkill) => r.Kind == ExecutionRequestKind.Specialist ? SpecialistPrompt(r, fresh: false) :
+    private static string ResumePrompt(ExecutionRequest r, string skill = BugSkill, bool inSystem = false) => r.Kind == ExecutionRequestKind.Specialist ? SpecialistPrompt(r, fresh: false, inSystem) :
         // 0045: MCP primeiro (menos tokens que o script); o script fica de reserva quando o MCP nao esta na sessao.
         $"Retomando o card {r.CardNumber} pelo PRMake ({SourceText(r)}). Antes de continuar, veja o que mudou na tela enquanto voce estava " +
         $"parado (respostas, comentarios, pausa, etapas) com as ferramentas MCP prmake_plan, prmake_notes e prmake_answers (card {r.CardNumber}) " +
