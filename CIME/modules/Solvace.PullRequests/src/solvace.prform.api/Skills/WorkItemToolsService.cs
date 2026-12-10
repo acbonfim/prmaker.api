@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using solvace.executionplans.application.Contracts;
 using solvace.executionplans.domain.Entities;
 using solvace.executionplans.domain.Requests;
+using solvace.executionplans.domain.Responses;
 using solvace.github.application.Contract;
 using solvace.prform.domain.Promotion;
 
@@ -111,7 +112,8 @@ public class WorkItemToolsService(
 
     /// <summary>
     /// Repositórios do card, o do PR principal primeiro: PRs registrados (o mais antigo primeiro); sem PR, as etapas de PR
-    /// (<c>pr-&lt;repo&gt;</c>) e de código com repositório do plano de correção mais recente.
+    /// (<c>pr-&lt;repo&gt;</c>) e de código com repositório do plano de correção mais recente e, depois, os repositórios do
+    /// código que o plano fotografou como mudança (a análise que aponta o front já mostra as branches do front).
     /// </summary>
     public async Task<IReadOnlyList<string>> CardRepositoriesAsync(string card, CancellationToken ct)
     {
@@ -152,6 +154,8 @@ public class WorkItemToolsService(
                     Add(s.Repository is { Length: > 0 } repo ? repo : s.Key.StartsWith("pr-", StringComparison.OrdinalIgnoreCase) ? s.Key[3..] : null);
                 foreach (var s in steps)
                     Add(s.Repository);
+                foreach (var repo in ChangedRepositories(await plans.GetCodeRefHeadsAsync(latest.Id, ct)))
+                    Add(repo);
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -160,6 +164,11 @@ public class WorkItemToolsService(
         }
         return result;
     }
+
+    /// <summary>Repositórios do código fotografado como mudança (<c>change</c>/<c>create</c>/<c>remove</c>), na ordem das refs; o só citado não conta.</summary>
+    public static IEnumerable<string?> ChangedRepositories(IEnumerable<ExecutionCodeRefHeadResponse> refs) =>
+        refs.Where(r => r.Change is ExecutionCodeChange.Change or ExecutionCodeChange.Create or ExecutionCodeChange.Remove)
+            .Select(r => r.Repository);
 
     /// <summary>Branches/destinos do fluxo para cada repositório do card (ou o padrão, sem PR/plano) — só os destinos que o tipo dele tem.</summary>
     public async Task<IReadOnlyList<RepositoryBranchPlan>> RepositoryPlansAsync(CardRules r, CancellationToken ct)
