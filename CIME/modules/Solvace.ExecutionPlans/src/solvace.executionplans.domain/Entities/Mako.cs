@@ -394,6 +394,24 @@ public class MakoTask
     public string? SeenJson { get; private set; }
     /// <summary>Execução em andamento (pedido do executor).</summary>
     public Guid? ActiveRequestId { get; private set; }
+    /// <summary>0124: opções da tarefa (JSON <see cref="MakoTaskOptions"/>) — ex.: de quem receber os PRs para revisar.</summary>
+    public string? OptionsJson { get; private set; }
+
+    public MakoTaskOptions Options()
+    {
+        if (string.IsNullOrEmpty(OptionsJson)) return new MakoTaskOptions();
+        try { return JsonSerializer.Deserialize<MakoTaskOptions>(OptionsJson, OptionsSerializer) ?? new MakoTaskOptions(); }
+        catch (JsonException) { return new MakoTaskOptions(); }
+    }
+
+    public void SetOptions(MakoTaskOptions options, DateTimeOffset now)
+    {
+        var authors = (options.PrAuthors ?? []).Where(a => a != Guid.Empty).Distinct().Take(200).ToList();
+        OptionsJson = authors.Count == 0 ? null : JsonSerializer.Serialize(new MakoTaskOptions { PrAuthors = authors }, OptionsSerializer);
+        UpdatedAt = now;
+    }
+
+    private static readonly JsonSerializerOptions OptionsSerializer = new(JsonSerializerDefaults.Web);
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -582,6 +600,12 @@ public class MakoTask
         if (list.Count == 0) throw new DomainException("Escolha ao menos um dia da semana.");
         return string.Join(',', list);
     }
+}
+
+/// <summary>0124: opções de uma tarefa do Mako. <c>PrAuthors</c> vazio = PRs de todo mundo.</summary>
+public class MakoTaskOptions
+{
+    public List<Guid>? PrAuthors { get; set; }
 }
 
 /// <summary>0123: agenda de uma tarefa do Mako (entrada da API e leitura).</summary>

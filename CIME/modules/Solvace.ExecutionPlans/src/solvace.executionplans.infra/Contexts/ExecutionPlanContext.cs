@@ -993,6 +993,7 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.LastStatus).HasMaxLength(20);
             entity.Property(e => e.TemplateKey).HasMaxLength(60);
             entity.Property(e => e.SeenJson).HasColumnName("Seen").HasColumnType("text");
+            entity.Property(e => e.OptionsJson).HasColumnName("Options").HasColumnType("jsonb");
             entity.Ignore(e => e.IsRecurring);
             entity.Ignore(e => e.Schedule);
             entity.HasIndex(e => e.UserId);

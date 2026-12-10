@@ -2530,6 +2530,10 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<DateTimeOffset?>("NextRunAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("OptionsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("Options");
+
                     b.Property<int>("RunCount")
                         .HasColumnType("integer");
 

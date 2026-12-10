@@ -362,6 +362,15 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
     public Task<ActionResult<ExecutionHeartbeatResponse>> Heartbeat([FromRoute] Guid id, [FromBody] ExecutionRequestHeartbeatRequest request, CancellationToken ct) =>
         Run<ExecutionHeartbeatResponse>(async () => Ok(await queue.HeartbeatAsync(id, RequireWorkerId(), request, ct)));
 
+    /// <summary>
+    /// 0124: rascunho da resposta do especialista/Mako (o executor manda o texto do prmake_case_reply enquanto o Claude escreve,
+    /// no máximo ~1 por segundo) — só repassa à tela pelo tempo real, nada é gravado.
+    /// </summary>
+    [HttpPost("{id:guid}/draft")]
+    public Task<ActionResult<ExecutionDraftResponse>> Draft([FromRoute] Guid id, [FromBody] ExecutionDraftRequest request, CancellationToken ct) =>
+        Run<ExecutionDraftResponse>(async () =>
+            Ok(new ExecutionDraftResponse { Delivered = await queue.PublishDraftAsync(id, RequireWorkerId(), request.Text, request.Done, ct) }));
+
     [HttpPost("{id:guid}/finish")]
     public Task<ActionResult<ExecutionRequestResponse>> Finish([FromRoute] Guid id, [FromBody] FinishExecutionRequestRequest request,
         [FromServices] IExecutionPlanApplication plans, [FromServices] ILogger<ExecutionQueueController> logger, CancellationToken ct) =>
@@ -693,4 +702,16 @@ internal static class MakoTick
         if (now.ToUnixTimeSeconds() - last < 20) return false;
         return Interlocked.CompareExchange(ref _last, now.ToUnixTimeSeconds(), last) == last;
     }
+}
+
+/// <summary>0124: rascunho da resposta (texto acumulado até agora; <c>Done</c> = a ferramenta terminou de escrever).</summary>
+public sealed class ExecutionDraftRequest
+{
+    public string? Text { get; set; }
+    public bool Done { get; set; }
+}
+
+public sealed class ExecutionDraftResponse
+{
+    public bool Delivered { get; set; }
 }

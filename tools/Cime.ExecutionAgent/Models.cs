@@ -160,6 +160,13 @@ public sealed class StartRequest
     public string? SessionId { get; set; }
 }
 
+/// <summary>0124: rascunho da resposta do especialista/Mako (o texto até agora; <c>Done</c> = terminou de escrever).</summary>
+public sealed class DraftRequest
+{
+    public string Text { get; set; } = string.Empty;
+    public bool Done { get; set; }
+}
+
 public sealed class HeartbeatRequest
 {
     public int? Pid { get; set; }
@@ -312,6 +319,7 @@ public sealed class LocalTokenResponse
 [JsonSerializable(typeof(StartRequest))]
 [JsonSerializable(typeof(HeartbeatRequest))]
 [JsonSerializable(typeof(HeartbeatResponse))]
+[JsonSerializable(typeof(DraftRequest))]
 [JsonSerializable(typeof(FinishRequest))]
 [JsonSerializable(typeof(PlanPending))]
 [JsonSerializable(typeof(AgentDescriptor))]

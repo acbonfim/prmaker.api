@@ -248,7 +248,7 @@ public class Mako0123Tests
     {
         var t = Task(MakoValues.TaskKind.Monitor, new MakoSchedule { Every = MakoValues.Every.Hours, Hours = 2 }, MakoCatalog.WaitsTemplate);
         var (title, icon) = MakoApplication.FindingTitle(t, new MakoFinding("wait:1", "79807", "aguardando o chamado", null));
-        Assert.Equal("Você está travado aguardando o chamado — #79807", title);
+        Assert.Equal("Você está travado aguardando o chamado — card 79807", title);
         Assert.Equal("pending_actions", icon);
 
         var w = Task(MakoValues.TaskKind.Monitor, new MakoSchedule { Every = MakoValues.Every.Hours, Hours = 1 }, MakoCatalog.WaitingTemplate);

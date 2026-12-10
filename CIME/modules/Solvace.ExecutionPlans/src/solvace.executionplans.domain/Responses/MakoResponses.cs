@@ -54,11 +54,11 @@ public sealed record MakoTaskRunResponse(long Id, Guid TaskId, string TaskTitle,
 
 public sealed record MakoTaskResponse(Guid Id, string Title, string Instruction, string Kind, MakoSchedule Schedule, string Level, bool Enabled,
     DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? LastStatus, int RunCount, string? TemplateKey, bool Running, bool ServerSide,
-    string ScheduleText, DateTimeOffset CreatedAt)
+    string ScheduleText, DateTimeOffset CreatedAt, MakoTaskOptions Options)
 {
     public static MakoTaskResponse From(MakoTask t) => new(t.Id, t.Title, t.Instruction, t.Kind, t.Schedule, t.Level, t.Enabled, t.NextRunAt,
         t.LastRunAt, t.LastStatus, t.RunCount, t.TemplateKey, t.ActiveRequestId is not null, t.Kind == MakoValues.TaskKind.Monitor,
-        MakoScheduleText.Of(t), t.CreatedAt);
+        MakoScheduleText.Of(t), t.CreatedAt, t.Options());
 }
 
 public sealed record MakoTemplateResponse(string Key, string Icon, string Title, string Description, string Kind, string Every, string? Time,
@@ -141,3 +141,24 @@ public static class MakoScheduleText
         _ => "—"
     };
 }
+
+/// <summary>0124: consumo do Mako (pedidos do executor na conversa MAKO-…): total, por dia, por nível, por modelo e — na Governança — por pessoa.</summary>
+public sealed class MakoUsageResponse
+{
+    public int Days { get; set; }
+    public decimal TotalUsd { get; set; }
+    public int Requests { get; set; }
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+    public List<MakoUsageBucket> ByDay { get; set; } = [];
+    public List<MakoUsageBucket> ByLevel { get; set; } = [];
+    public List<MakoUsageBucket> ByModel { get; set; } = [];
+    public List<MakoUsagePerson> People { get; set; } = [];
+}
+
+public sealed record MakoUsageBucket(string Key, decimal Usd, int Requests, long InputTokens, long OutputTokens);
+
+public sealed record MakoUsagePerson(Guid UserId, string Name, decimal Usd, int Requests, long InputTokens, long OutputTokens, DateTimeOffset LastAt);
+
+/// <summary>0124: quem abriu PRs pelo PRMake (para escolher de quem receber os PRs para revisar).</summary>
+public sealed record MakoPrAuthor(Guid UserId, string Name, int Prs, DateTimeOffset LastAt);

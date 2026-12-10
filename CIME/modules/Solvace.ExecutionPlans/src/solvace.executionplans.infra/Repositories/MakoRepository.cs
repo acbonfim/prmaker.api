@@ -118,6 +118,16 @@ public class MakoRepository(ExecutionPlanContext context) : IMakoRepository
             .Where(m => m.CardNumber == chatKey && m.RequestId == requestId && m.DeletedAt == null && m.Kind == CaseMessageKind.Text)
             .OrderByDescending(m => m.Number).Select(m => m.Text).FirstOrDefaultAsync(ct);
 
+    public Task<List<MakoUsageRow>> GetUsageAsync(Guid? userId, DateTimeOffset since, CancellationToken ct)
+    {
+        var q = context.Requests.AsNoTracking()
+            .Where(r => r.Kind == ExecutionRequestKind.Specialist && r.CardNumber.StartsWith(MakoKey.Prefix) && r.CreatedAt >= since);
+        if (userId is { } u) q = q.Where(r => r.OwnerUserId == u);
+        return q.OrderBy(r => r.CreatedAt)
+            .Select(r => new MakoUsageRow(r.OwnerUserId, r.OwnerName, r.CreatedAt, r.Status, r.CostUsd, r.InputTokens, r.OutputTokens, r.Model, r.Route))
+            .Take(20_000).ToListAsync(ct);
+    }
+
     public async Task SaveChangesAsync(CancellationToken ct)
     {
         try

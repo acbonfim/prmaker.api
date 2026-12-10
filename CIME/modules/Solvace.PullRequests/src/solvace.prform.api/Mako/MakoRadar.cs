@@ -37,7 +37,7 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
         {
             return task.TemplateKey switch
             {
-                MakoCatalog.PrReviewTemplate => await PullRequestsAsync(task.UserId, ct),
+                MakoCatalog.PrReviewTemplate => await PullRequestsAsync(task.UserId, task.Options().PrAuthors, ct),
                 MakoCatalog.SlaTemplate => await SlaAsync(ct),
                 MakoCatalog.WaitsTemplate => await WaitsAsync(task.UserId, ct),
                 { } key when MakoCatalog.MonitorWiql(key) is { } wiql => await QueryAsync(key, wiql, ct),
@@ -112,25 +112,35 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
     /// PRs abertos pelo PRMake por outra pessoa, nos últimos dias, que seguem abertos e fora de rascunho no GitHub (status ao
     /// vivo, com cache). Aberto há mais de 24 h sobe para urgente.
     /// </summary>
-    private async Task<IReadOnlyList<MakoFinding>> PullRequestsAsync(Guid me, CancellationToken ct)
+    private async Task<IReadOnlyList<MakoFinding>> PullRequestsAsync(Guid me, IReadOnlyList<Guid>? authors, CancellationToken ct)
     {
         var since = DateTimeOffset.UtcNow - PrWindow;
-        var prs = await db.PullRequestsGithub.AsNoTracking()
-            .Where(p => p.Status == PullRequestGithubStatus.Open && !p.IsDraft && p.GithubPrNumber != null && p.UserId != me && p.CreatedAt >= since)
-            .OrderByDescending(p => p.CreatedAt).Take(MaxPrs)
+        var q = db.PullRequestsGithub.AsNoTracking()
+            .Where(p => p.Status == PullRequestGithubStatus.Open && !p.IsDraft && p.GithubPrNumber != null && p.UserId != me && p.CreatedAt >= since);
+        // 0124: só de quem a pessoa escolheu (vazio = todo mundo).
+        if (authors is { Count: > 0 }) q = q.Where(p => authors.Contains(p.UserId));
+        var prs = await q.OrderByDescending(p => p.CreatedAt).Take(MaxPrs)
             .Select(p => new { p.Id, p.CardNumber, p.RepositoryId, p.GithubPrNumber, p.Url, p.Title, p.BranchName, p.TargetBranch, p.CreatedAt, p.UserId })
             .ToListAsync(ct);
         if (prs.Count == 0) return [];
+        // 0124: o status do banco fica velho (PR mesclado/fechado no GitHub continuava "aberto" e ia para o feed) — só entra
+        // PR confirmado aberto pelo GitHub agora; sem resposta do GitHub, a execução falha e o feed fica como está.
         var live = new Dictionary<(string, int), (string Status, bool Draft)>();
+        IReadOnlyList<solvace.github.domain.Responses.PullRequestStatusResponse> statuses;
         try
         {
-            foreach (var s in await github.GetPullRequestsStatusAsync(prs.Select(p => (p.RepositoryId, p.GithubPrNumber!.Value)), ct))
-                if (string.IsNullOrEmpty(s.Error)) live[(s.Repository, s.Number)] = (s.Status, s.IsDraft);
+            statuses = await github.GetPullRequestsStatusAsync(prs.Select(p => (p.RepositoryId, p.GithubPrNumber!.Value)), ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            logger.LogInformation(e, "0123: status dos PRs indisponível — vale o do banco");
+            throw new MakoRadarException("Não consegui ver no GitHub se os PRs ainda estão abertos (confira a sua integração do GitHub).", e);
         }
+        foreach (var st in statuses)
+            if (string.IsNullOrEmpty(st.Error)) live[(st.Repository.ToLowerInvariant(), st.Number)] = (st.Status, st.IsDraft);
+        if (live.Count == 0)
+            throw new MakoRadarException("O GitHub não respondeu o status dos PRs agora — tento de novo no próximo ciclo.");
+        prs = prs.Where(p => live.TryGetValue((p.RepositoryId.ToLowerInvariant(), p.GithubPrNumber!.Value), out var s)
+                             && s.Status == PullRequestGithubStatus.Open && !s.Draft).ToList();
         // Quem abriu: o nome da pessoa (o registro guarda o id).
         var names = new Dictionary<Guid, string?>();
         foreach (var id in prs.Select(p => p.UserId).Distinct())
@@ -139,8 +149,7 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
             catch (Exception e) when (e is not OperationCanceledException) { names[id] = null; }
         }
         var now = DateTimeOffset.UtcNow;
-        return prs.Where(p => !live.TryGetValue((p.RepositoryId, p.GithubPrNumber!.Value), out var s)
-                              || (s.Status == PullRequestGithubStatus.Open && !s.Draft))
+        return prs
             .Select(p =>
             {
                 var author = names.GetValueOrDefault(p.UserId);
@@ -171,10 +180,15 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
                           join w in plans.WorkItems.AsNoTracking() on t.WorkItemId equals w.Id
                           where t.Status == solvace.executionplans.domain.Entities.WorkTaskStatus.Waiting
                                 && (w.CreatedBy == me || myPlans.Contains(w.PlanId))
+                                // 0124: item encerrado não trava ninguém (sub-tarefa esquecida em "aguardando").
+                                && w.Status != WorkItemStatus.Completed && w.Status != WorkItemStatus.Cancelled
+                                && w.Status != WorkItemStatus.Reverted && w.Status != WorkItemStatus.Reverting
                           orderby t.UpdatedAt
                           select new { t.Id, t.Number, t.Title, t.Kind, t.StartedAt, t.UpdatedAt, w.CardNumber, ItemNumber = w.Number, ItemTitle = w.Title })
             .Take(30).ToListAsync(ct);
-        return rows.Where(r => OwnerKey.IsCard(r.CardNumber) || EpicKey.IsEpic(r.CardNumber)).Select(r =>
+        // 0124: card já fechado no DevOps (Closed, Done, Removed…) não está travado — a espera ficou esquecida no item.
+        var closed = await ClosedCardsAsync(rows.Select(r => r.CardNumber).Where(OwnerKey.IsCard).Distinct().ToList(), ct);
+        return rows.Where(r => (OwnerKey.IsCard(r.CardNumber) && !closed.Contains(r.CardNumber)) || EpicKey.IsEpic(r.CardNumber)).Select(r =>
         {
             var since = r.StartedAt ?? r.UpdatedAt;
             var what = WaitLabel(r.Kind, r.Title);
@@ -185,6 +199,30 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
                 new { type = "wait", card = r.CardNumber, item = r.ItemNumber, task = r.Number, since },
                 Action: $"Estou aguardando {what} no card {r.CardNumber} (sub-tarefa #{r.Number}) desde {Local(since)}. Tem algo que eu possa fazer para destravar?");
         }).ToList();
+    }
+
+    /// <summary>Cards fechados no DevOps entre os informados (falha na consulta = nenhum: o aviso segue, sem esconder nada).</summary>
+    private async Task<HashSet<string>> ClosedCardsAsync(IReadOnlyList<string> cards, CancellationToken ct)
+    {
+        var ids = cards.Where(c => int.TryParse(c, out _)).Take(200).ToList();
+        if (ids.Count == 0) return [];
+        try
+        {
+            var result = await devops.QueryAsync(new DevOpsQueryRequest
+            {
+                Wiql = $"SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN ({string.Join(", ", ids)})",
+                Fields = ["System.Id", "System.State"],
+                Top = ids.Count
+            }, ct);
+            return result.Items
+                .Where(i => Str(i.Fields, "System.State") is { } st && MakoCatalog.ClosedStates.Contains(st, StringComparer.OrdinalIgnoreCase))
+                .Select(i => i.Id.ToString(CultureInfo.InvariantCulture)).ToHashSet();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogInformation(e, "0124: estado dos cards indisponível — as esperas seguem sem o filtro de fechados");
+            return [];
+        }
     }
 
     public static string WaitLabel(string kind, string title)
