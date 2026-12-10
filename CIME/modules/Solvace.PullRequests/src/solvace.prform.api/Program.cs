@@ -82,6 +82,8 @@ builder.Services.AddScoped<solvace.prform.Translation.TranslationService>();
 // 0120: limite do mês (Configurações → Tradutor) e o gasto somado no banco sem a tradução esperar.
 Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(builder.Services, TimeProvider.System);
 builder.Services.AddScoped<solvace.prform.Translation.ITranslationSettings, solvace.prform.Translation.PluginTranslationSettings>();
+// 0125: sessão encerrada por inatividade + oferta da biometria (Configurações → Sessão e acesso).
+builder.Services.AddScoped<solvace.prform.Session.ISessionSettings, solvace.prform.Session.PluginSessionSettings>();
 builder.Services.AddScoped<solvace.prform.Translation.ITranslationUsageStore, solvace.prform.Translation.TranslationUsageStore>();
 builder.Services.AddSingleton<solvace.prform.Translation.TranslationUsageMeter>();
 builder.Services.AddSingleton<solvace.prform.Translation.ITranslationUsageMeter>(sp => sp.GetRequiredService<solvace.prform.Translation.TranslationUsageMeter>());
