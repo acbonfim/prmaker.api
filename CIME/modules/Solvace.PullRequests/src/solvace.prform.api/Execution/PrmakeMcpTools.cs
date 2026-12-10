@@ -307,6 +307,21 @@ public partial class PrmakeMcpTools(
         if (found is null)
             return Error($"Anexo '{reference}' nao encontrado. Anexos do card: " +
                          (all.Count == 0 ? "nenhum" : string.Join(", ", all.Select(a => $"#{a.Number} {a.Name}"))));
+        // 0128: evidência só no DevOps (grande demais) — devolve a leitura dela; sem leitura, manda ao leitor de evidências.
+        if (found.RemoteSize is { } remoteSize)
+        {
+            var evidence = (await plans.ListEvidenceAsync(card.Trim(), ct)).Items.FirstOrDefault(i => i.ArtifactId == found.Id);
+            if (evidence?.ReadingArtifactId is not { } readingId || evidence.PlanId is null)
+                return Error($"#{found.Number} {found.Name} ({EvidenceSize(remoteSize)}) fica so no DevOps e ainda nao tem leitura: levante o " +
+                             "subagente leitor-de-evidencias para ela (ele baixa o original e grava a leitura com prmake_evidence_reading).");
+            var reading = (await plans.GetCardArtifactsAsync(card.Trim(), ct)).First(a => a.Id == readingId);
+            var readingFile = await plans.GetArtifactFileAsync(reading.PlanId, reading.Id, ct);
+            return new CallToolResult
+            {
+                Content = [new TextContentBlock { Text = $"#{found.Number} {found.Name} ({EvidenceSize(remoteSize)}, so no DevOps) — leitura #{reading.Number}:" },
+                    new TextContentBlock { Text = Encoding.UTF8.GetString(readingFile.Data) }]
+            };
+        }
         var file = await plans.GetArtifactFileAsync(found.PlanId, found.Id, ct, markRead: true);
         var header = new TextContentBlock { Text = $"#{found.Number} {found.Name} ({found.ContentType}, {found.Size} bytes)" };
         if (found.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && !found.ContentType.Contains("svg"))
@@ -770,12 +785,48 @@ public partial class PrmakeMcpTools(
         var sb = new StringBuilder();
         if (result.Error is not null) sb.AppendLine($"ERRO: {result.Error}");
         if (result.SkipReason is not null) sb.AppendLine($"Seguindo sem as evidencias: {result.SkipReason}");
-        sb.AppendLine(result.Items.Count == 0 ? "Nenhuma evidencia no card (sem anexos nem imagens na descricao/discussion)." : $"{result.Items.Count} evidencia(s); {result.Unread} legivel(is) ainda nao aberta(s):");
+        sb.AppendLine(result.Items.Count == 0 ? "Nenhuma evidencia no card (sem anexos nem imagens na descricao/discussion)."
+            : $"{result.Items.Count} evidencia(s); {result.Unread} legivel(is) ainda nao aberta(s); {result.AwaitingReading} esperando o leitor de evidencias:");
         foreach (var i in result.Items)
             sb.AppendLine(i.Number is { } n
-                ? $"#{n} {i.Name} — {i.SourceDetail} · {(i.ReadAt is null ? (i.Readable ? "NAO ABERTA" : "abrir a mao (video/compactado)") : "aberta")}"
+                ? $"#{n} {i.Name} ({EvidenceSize(i.Size)}{(i.Remote ? ", so no DevOps" : "")}) — {i.SourceDetail} · {EvidenceState(i)}"
                 : $"(nao importada) {i.Name} — {i.Source}{(i.SourceDetail is null ? "" : $" ({i.SourceDetail})")}: {i.Error}");
+        if (result.AwaitingReading > 0)
+            sb.AppendLine("0128: as PRECISA DE LEITURA so abrem com o subagente leitor-de-evidencias (um por evidencia, em paralelo): ele baixa o " +
+                          "original (evidence/{n}/source), extrai tudo (quadros, texto da tela, audio, arquivos de dentro) e grava a leitura com " +
+                          "prmake_evidence_reading. Depois traga na analise o que cada leitura achou.");
         return sb.ToString().TrimEnd();
+    });
+
+    private static string EvidenceSize(long? bytes) => bytes switch
+    {
+        null => "tamanho ?",
+        >= 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
+        >= 1024 => $"{bytes / 1024.0:0} KB",
+        _ => $"{bytes} B"
+    };
+
+    private static string EvidenceState(CardEvidenceItem i) =>
+        i.ReadingNumber is { } r ? $"leitura #{r}"
+        : i.NeedsReading ? "PRECISA DE LEITURA (leitor-de-evidencias)"
+        : i.ReadAt is not null ? "aberta"
+        : "NAO ABERTA";
+
+    [McpServerTool(Name = "prmake_evidence_reading")]
+    [Description("0128: grava a LEITURA de uma evidencia do card (#n de prmake_evidence) — o texto completo que o leitor de evidencias " +
+                 "extraiu (video quadro a quadro com os tempos, texto da tela, audio, arquivos de dentro do compactado, log/HAR resumido). " +
+                 "Vira o arquivo '<evidencia>.leitura.md' do plano, ligado a evidencia, e a evidencia conta como aberta. Reenviar substitui. " +
+                 "Quem chama e o leitor-de-evidencias; a analise cita a leitura (#n) na secao Evidencias do card.")]
+    public Task<string> EvidenceReading(string card,
+        [Description("Numero da evidencia: '#7' ou '7'")] string evidence,
+        [Description("Leitura completa em markdown (sem limite pratico; nao resuma para caber)")] string text,
+        string? phase = null, CancellationToken ct = default) => Safe(async () =>
+    {
+        if (!int.TryParse(evidence.Trim().TrimStart('#'), out var number))
+            return $"ERRO: evidencia '{evidence}' invalida — use o #n de prmake_evidence.";
+        var planId = await PlanIdAsync(card, phase, ct);
+        var saved = await plans.SaveEvidenceReadingAsync(planId, number, text, await ActorAsync(ct), ct);
+        return $"Leitura da evidencia #{saved.Number} {saved.Name} gravada como #{saved.ReadingNumber} ({EvidenceSize(saved.ReadingSize)}).";
     });
 
     [McpServerTool(Name = "prmake_handoff")]

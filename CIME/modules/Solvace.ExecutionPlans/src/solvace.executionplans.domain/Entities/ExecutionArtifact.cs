@@ -46,6 +46,34 @@ public class ExecutionArtifact
 
     public bool IsEvidence => ExternalKey is not null;
 
+    /// <summary>
+    /// 0128: evidência guardada só no DevOps (passou do limite do arquivo ou do plano) — o PRMake não guarda o conteúdo
+    /// (fica vazio) e este é o tamanho do original. O leitor de evidências baixa direto (<c>evidence/{n}/source</c>).
+    /// </summary>
+    public long? RemoteSize { get; private set; }
+
+    public bool IsRemote => RemoteSize is not null;
+
+    /// <summary>0128: esta é a leitura (texto do leitor de evidências) da evidência com este id.</summary>
+    public Guid? ReadingOfId { get; private set; }
+
+    /// <summary>0128: evidência que fica no DevOps: conteúdo vazio, tamanho original guardado à parte.</summary>
+    public void MarkRemote(long? originalSize, string contentType, string? description, DateTimeOffset now)
+    {
+        SetContent([], contentType, null, description, now, isNew: true);
+        RemoteSize = Math.Max(0, originalSize ?? 0);
+    }
+
+    public void SetReadingOf(Guid evidenceId) => ReadingOfId = evidenceId;
+
+    /// <summary>0128: nome da leitura de uma evidência (<c>ev03-anexo-video.mp4.leitura.md</c>), dentro do limite.</summary>
+    public static string ReadingName(string evidenceName)
+    {
+        const string suffix = ".leitura.md";
+        var stem = evidenceName.Length + suffix.Length > MaxNameLength ? evidenceName[..(MaxNameLength - suffix.Length)] : evidenceName;
+        return stem + suffix;
+    }
+
     public void SetExternalKey(string key)
     {
         var k = key.Trim();

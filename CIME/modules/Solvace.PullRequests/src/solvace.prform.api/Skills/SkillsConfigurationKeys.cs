@@ -72,6 +72,10 @@ public static class SkillsConfigurationKeys
     public const string SituationPostToDevOps = "SituationPostToDevOps";
     /// <summary>0076: etapas da analisar-bug que só concluem com as evidências do card (DevOps) importadas e abertas (lista; vazio desliga).</summary>
     public const string EvidenceGateSteps = "EvidenceGateSteps";
+    /// <summary>0128: modelo do subagente leitor de evidências (vídeo, áudio, compactado, arquivo grande → texto).</summary>
+    public const string EvidenceReaderModel = "EvidenceReaderModel";
+    /// <summary>0128: quantos leitores de evidência a análise levanta ao mesmo tempo.</summary>
+    public const string EvidenceReaderParallel = "EvidenceReaderParallel";
     /// <summary>0078: assistente do card (sugestões que não travam: estimativa, horas, publicação) ligado (true/false).</summary>
     public const string AssistantEnabled = "AssistantEnabled";
     /// <summary>0078: etapas que sugerem lançar horas ao concluir (lista; "corrigir-*" = prefixo).</summary>

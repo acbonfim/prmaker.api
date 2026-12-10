@@ -69,6 +69,8 @@ public interface IExecutionPlanApplication
     Task<CardEvidenceResponse> ImportEvidenceAsync(Guid planId, ExecutionActor actor, CancellationToken cancellationToken);
     Task<CardEvidenceResponse> ListEvidenceAsync(string cardNumber, CancellationToken cancellationToken);
     Task<CardEvidenceResponse> SkipEvidenceAsync(Guid planId, string reason, ExecutionActor actor, CancellationToken cancellationToken);
+    Task<CardEvidenceItem> SaveEvidenceReadingAsync(Guid planId, int number, string text, ExecutionActor actor, CancellationToken cancellationToken);
+    Task<(string FileName, CardEvidenceStream Stream)> OpenEvidenceSourceAsync(string cardNumber, int number, CancellationToken cancellationToken);
     Task<string?> CheckEvidenceAsync(Guid planId, CancellationToken cancellationToken);
 
     // 0078 — assistente do card (sugestões que não travam) e publicação por card

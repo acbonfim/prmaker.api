@@ -31,6 +31,12 @@ public class SituationPostSettingsRequest
 }
 
 /// <summary>0076: seguir a análise sem as evidências do DevOps (o usuário autorizou).</summary>
+/// <summary>0128: leitura de uma evidência (texto completo do leitor de evidências, markdown).</summary>
+public class SaveEvidenceReadingRequest
+{
+    public string? Text { get; set; }
+}
+
 public class SkipExecutionEvidenceRequest
 {
     public string? Reason { get; set; }

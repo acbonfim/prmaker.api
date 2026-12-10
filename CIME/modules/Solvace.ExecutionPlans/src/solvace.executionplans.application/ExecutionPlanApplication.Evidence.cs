@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using solvace.executionplans.application.Contracts;
 using solvace.executionplans.domain.Entities;
@@ -48,25 +49,25 @@ public partial class ExecutionPlanApplication
             var key = $"devops:{evidence.Key}";
             if (stored.ContainsKey(key))
                 continue;
-            CardEvidenceFile file;
-            try
+            // 0128: maior que o limite (pelo tamanho que o DevOps informa ou no download) = fica só no DevOps: o PRMake
+            // registra a evidência (número, origem, tamanho) sem o conteúdo, e o leitor de evidências a transforma em texto.
+            CardEvidenceFile? file = null;
+            if (evidence.Size is not > ExecutionArtifact.MaxFileBytes)
             {
-                file = await _evidence.DownloadAsync(evidence, ExecutionArtifact.MaxFileBytes, cancellationToken);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                problems[evidence.Key] = ("error", e.Message);
-                continue;
-            }
-            if (file.TooLarge)
-            {
-                problems[evidence.Key] = ("too-large", $"maior que {ExecutionArtifact.MaxFileBytes / (1024 * 1024)} MB — abra no DevOps");
-                continue;
-            }
-            if (file.Data.Length == 0)
-            {
-                problems[evidence.Key] = ("error", "arquivo vazio");
-                continue;
+                try
+                {
+                    file = await _evidence.DownloadAsync(evidence, ExecutionArtifact.MaxFileBytes, cancellationToken);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    problems[evidence.Key] = ("error", e.Message);
+                    continue;
+                }
+                if (file is { TooLarge: false, Data.Length: 0 })
+                {
+                    problems[evidence.Key] = ("error", "arquivo vazio");
+                    continue;
+                }
             }
 
             var name = EvidenceName(nextNumber, evidence);
@@ -76,13 +77,15 @@ public partial class ExecutionPlanApplication
                 await MutateAsync(planId, async p =>
                 {
                     var now = DateTimeOffset.UtcNow;
-                    var others = await _repository.GetArtifactsSizeAsync(p.Id, null, cancellationToken);
-                    if (others + file.Data.LongLength > ExecutionArtifact.MaxPlanBytes)
-                        throw new DomainException($"os arquivos do plano passariam de {ExecutionArtifact.MaxPlanBytes / (1024 * 1024)} MB — abra no DevOps");
                     var artifact = new ExecutionArtifact(p.Id, name, null, actor.Name, now,
                         await _repository.GetMaxArtifactNumberAsync(p.CardNumber, cancellationToken) + 1);
                     artifact.SetExternalKey(key);
-                    artifact.SetContent(file.Data, ContentTypeFor(name, file.ContentType), null, EvidenceDescription(evidence), now, true);
+                    var others = file is { TooLarge: false } ? await _repository.GetArtifactsSizeAsync(p.Id, null, cancellationToken) : 0;
+                    if (file is { TooLarge: false } && others + file.Data.LongLength <= ExecutionArtifact.MaxPlanBytes)
+                        artifact.SetContent(file.Data, ContentTypeFor(name, file.ContentType), null, EvidenceDescription(evidence), now, true);
+                    else
+                        artifact.MarkRemote(file is { TooLarge: false } ? file.Data.LongLength : file?.Size ?? evidence.Size,
+                            ContentTypeFor(name, file?.ContentType ?? ""), RemoteDescription(evidence), now);
                     _repository.AddArtifact(artifact);
                     p.Touch(now, fromExecutor: actor.IsExecutor);
                     saved = artifact;
@@ -90,7 +93,7 @@ public partial class ExecutionPlanApplication
             }
             catch (DomainException e)
             {
-                problems[evidence.Key] = (e.Message.Contains("MB") ? "plan-limit" : "error", e.Message);
+                problems[evidence.Key] = ("error", e.Message);
                 continue;
             }
             stored[key] = saved!;
@@ -136,14 +139,26 @@ public partial class ExecutionPlanApplication
                 response.SkipReason ??= parent.EvidenceSkipReason;
             }
         }
-        response.Items = (await _repository.GetCardArtifactsAsync(card, cancellationToken))
+        var artifacts = await _repository.GetCardArtifactsAsync(card, cancellationToken);
+        // 0128: leitura mais recente de cada evidência (texto do leitor de evidências).
+        var readings = artifacts.Where(a => a.ReadingOfId is not null)
+            .GroupBy(a => a.ReadingOfId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.UpdatedAt ?? a.CreatedAt).First());
+        response.Items = artifacts
             .Where(a => a.ExternalKey is not null)
             .OrderBy(a => a.Number)
-            .Select(a => new CardEvidenceItem
+            .Select(a =>
             {
-                Number = a.Number, ArtifactId = a.Id, PlanId = a.PlanId, Name = a.Name, ContentType = a.ContentType, Size = a.Size,
-                Source = SourceOf(a.Name), SourceDetail = a.Description, At = a.CreatedAt, Status = "stored",
-                Readable = EvidenceFormats.IsReadable(a.Name, a.ContentType), ReadAt = a.ReadAt
+                var reading = readings.GetValueOrDefault(a.Id);
+                return new CardEvidenceItem
+                {
+                    Number = a.Number, ArtifactId = a.Id, PlanId = a.PlanId, Name = a.Name, ContentType = a.ContentType,
+                    Size = a.RemoteSize ?? a.Size, Source = SourceOf(a.Name), SourceDetail = a.Description, At = a.CreatedAt,
+                    Status = a.IsRemote ? "remote" : "stored", Remote = a.IsRemote,
+                    Readable = !a.IsRemote && EvidenceFormats.IsReadable(a.Name, a.ContentType),
+                    NeedsReading = NeedsReading(a), ReadAt = a.ReadAt,
+                    ReadingNumber = reading?.Number, ReadingArtifactId = reading?.Id, ReadingSize = reading?.Size
+                };
             })
             .ToList();
         return response;
@@ -171,14 +186,98 @@ public partial class ExecutionPlanApplication
                    (evidence.Error is null ? "" : $" — último erro: {evidence.Error}") +
                    $". Rode `prmake_evidence(card: \"{plan.CardNumber}\")` (script: `prmake-plan.sh evidencias {plan.CardNumber}`) e abra cada uma. " +
                    "Sem acesso ao DevOps, pergunte ao usuário e, com o ok dele, siga sem: `prmake_evidence(card, skip: \"motivo\")`.";
-        var unread = evidence.Items.Where(i => i.Readable && i.Number is not null && i.ReadAt is null).ToList();
-        if (unread.Count == 0)
+        var unread = evidence.Items.Where(i => i.Readable && !i.NeedsReading && i.Number is not null && i.ReadAt is null && i.ReadingNumber is null).ToList();
+        var awaiting = evidence.Items.Where(i => i.NeedsReading && i.Number is not null && i.ReadingNumber is null).ToList();
+        if (unread.Count == 0 && awaiting.Count == 0)
             return null;
-        return $"0076: a análise ainda não abriu {unread.Count} evidência(s) do card: " +
-               string.Join(", ", unread.Take(10).Select(i => $"#{i.Number} {i.Name}")) + (unread.Count > 10 ? $" (e mais {unread.Count - 10})" : "") +
-               ". Abra cada uma com `prmake_attachment(card, \"#n\")` (imagem volta como imagem; PDF/Office: `prmake-plan.sh attachment` + Read " +
-               "ou `evidence-text.py`) e diga na análise o que cada uma mostrou.";
+        static string List(List<CardEvidenceItem> items) =>
+            string.Join(", ", items.Take(10).Select(i => $"#{i.Number} {i.Name}")) + (items.Count > 10 ? $" (e mais {items.Count - 10})" : "");
+        var parts = new List<string>();
+        if (unread.Count > 0)
+            parts.Add($"0076: a análise ainda não abriu {unread.Count} evidência(s) do card: {List(unread)}. Abra cada uma com " +
+                      "`prmake_attachment(card, \"#n\")` (imagem volta como imagem; PDF/Office: `prmake-plan.sh attachment` + Read " +
+                      "ou `evidence-text.py`) e diga na análise o que cada uma mostrou.");
+        if (awaiting.Count > 0)
+            parts.Add($"0128: {awaiting.Count} evidência(s) só abrem com o leitor de evidências (vídeo, áudio, compactado ou grande demais, " +
+                      $"guardada só no DevOps): {List(awaiting)}. Levante o subagente `leitor-de-evidencias` (um por evidência) — ele baixa " +
+                      "o original, extrai tudo e grava a leitura com `prmake_evidence_reading` — e traga na análise o que cada leitura achou.");
+        return string.Join(" ", parts);
     }
+
+    /// <summary>0128: vídeo, áudio, compactado ou guardada só no DevOps — a análise precisa da leitura (texto).</summary>
+    internal static bool NeedsReading(ExecutionArtifact a) =>
+        a.IsRemote || EvidenceFormats.NeedsReader(a.Name, a.ContentType) || !EvidenceFormats.IsReadable(a.Name, a.ContentType);
+
+    /// <summary>
+    /// 0128: grava a leitura de uma evidência (texto do leitor de evidências) como arquivo do plano
+    /// (<c>&lt;evidência&gt;.leitura.md</c>, ligado à evidência). Reenviar substitui. A evidência passa a contar como aberta.
+    /// </summary>
+    public async Task<CardEvidenceItem> SaveEvidenceReadingAsync(Guid planId, int number, string text, ExecutionActor actor, CancellationToken cancellationToken)
+    {
+        var body = (text ?? "").Trim();
+        if (body.Length < 40)
+            throw new DomainException("Leitura vazia ou curta demais — mande o texto completo do leitor de evidências.");
+        var plan = await LoadAsync(planId, cancellationToken);
+        var evidence = (await _repository.GetCardArtifactsAsync(plan.CardNumber, cancellationToken))
+                           .FirstOrDefault(a => a.Number == number && a.ExternalKey is not null)
+                       ?? throw new ExecutionPlanNotFoundException($"Evidência #{number} não encontrada no card {plan.CardNumber} (rode prmake_evidence).");
+        var name = ExecutionArtifact.ReadingName(evidence.Name);
+        var data = Encoding.UTF8.GetBytes(body + "\n");
+        var description = $"Leitura da evidência #{evidence.Number} ({evidence.Name}) pelo leitor de evidências";
+        var after = await MutateAsync(planId, async p =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var existing = (await _repository.GetArtifactsAsync(p.Id, cancellationToken))
+                .FirstOrDefault(a => a.ReadingOfId == evidence.Id || a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                var tracked = await _repository.FindArtifactWithContentAsync(p.Id, existing.Id, cancellationToken)
+                              ?? throw new ExecutionPlanNotFoundException("Leitura não encontrada.");
+                tracked.SetReadingOf(evidence.Id);
+                tracked.SetContent(data, "text/markdown; charset=utf-8", null, description, now, false);
+            }
+            else
+            {
+                var artifact = new ExecutionArtifact(p.Id, name, ExecutionArtifactKind.Analysis, actor.Name, now,
+                    await _repository.GetMaxArtifactNumberAsync(p.CardNumber, cancellationToken) + 1);
+                artifact.SetReadingOf(evidence.Id);
+                artifact.SetContent(data, "text/markdown; charset=utf-8", null, description, now, true);
+                _repository.AddArtifact(artifact);
+            }
+            p.Touch(now, fromExecutor: actor.IsExecutor);
+        }, cancellationToken, actor);
+        await _repository.MarkArtifactReadAsync(evidence.Id, DateTimeOffset.UtcNow, cancellationToken);
+        await NotifyAsync(after, ExecutionPlanRealTimeEvents.Actions.Artifact, null, cancellationToken);
+        return (await ListEvidenceAsync(plan.CardNumber, cancellationToken)).Items.First(i => i.ArtifactId == evidence.Id);
+    }
+
+    /// <summary>
+    /// 0128: o original de uma evidência em streaming, sem limite — do banco (guardada) ou do DevOps (remota, com a
+    /// integração de quem chama). Não guarda nada.
+    /// </summary>
+    public async Task<(string FileName, CardEvidenceStream Stream)> OpenEvidenceSourceAsync(string cardNumber, int number, CancellationToken cancellationToken)
+    {
+        var card = cardNumber.Trim();
+        var evidence = (await _repository.GetCardArtifactsAsync(card, cancellationToken))
+                           .FirstOrDefault(a => a.Number == number && a.ExternalKey is not null)
+                       ?? throw new ExecutionPlanNotFoundException($"Evidência #{number} não encontrada no card {card}.");
+        var fileName = OriginalFileName(evidence.Name);
+        if (!evidence.IsRemote)
+        {
+            var data = await _repository.GetArtifactContentAsync(evidence.Id, cancellationToken) ?? [];
+            return (fileName, new CardEvidenceStream(new MemoryStream(data, writable: false), evidence.ContentType, data.LongLength));
+        }
+        if (_evidence is null)
+            throw new DomainException("Leitura das evidências do DevOps indisponível nesta instalação.");
+        var key = evidence.ExternalKey!.StartsWith("devops:", StringComparison.Ordinal) ? evidence.ExternalKey["devops:".Length..] : evidence.ExternalKey;
+        var source = (await _evidence.ListAsync(card, cancellationToken)).FirstOrDefault(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+                     ?? throw new ExecutionPlanNotFoundException($"A evidência #{number} não está mais no card do DevOps (removida ou editada).");
+        var stream = await _evidence.OpenAsync(source, cancellationToken);
+        return (source.FileName, stream);
+    }
+
+    /// <summary><c>ev03-anexo-video.mp4</c> → <c>anexo-video.mp4</c> (sem o número do PRMake).</summary>
+    internal static string OriginalFileName(string evidenceName) => Regex.Replace(evidenceName, "^ev\\d+-", "");
 
     private static string EvidenceName(int number, CardEvidence e) => $"ev{number:00}-{EvidenceOrigin(e)}-{EvidenceFile(e)}";
 
@@ -208,6 +307,10 @@ public partial class ExecutionPlanApplication
         };
         return string.IsNullOrWhiteSpace(e.Comment) ? text : $"{text}: {e.Comment.Trim()}";
     }
+
+    /// <summary>0128: descrição da evidência guardada só no DevOps.</summary>
+    internal static string RemoteDescription(CardEvidence e) =>
+        $"{EvidenceDescription(e)} — grande demais, fica só no DevOps (o leitor de evidências transforma em texto)";
 
     internal static string ContentTypeFor(string name, string declared) =>
         Path.GetExtension(name).ToLowerInvariant() switch

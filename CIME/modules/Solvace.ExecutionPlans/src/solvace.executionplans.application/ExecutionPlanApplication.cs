@@ -1026,7 +1026,8 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            foreach (var artifact in artifacts.OrderBy(a => a.Kind).ThenBy(a => a.Name))
+            // 0128: evidência guardada só no DevOps não tem conteúdo aqui (a leitura dela vai no zip).
+            foreach (var artifact in artifacts.Where(a => !a.IsRemote).OrderBy(a => a.Kind).ThenBy(a => a.Name))
             {
                 var data = await _repository.GetArtifactContentAsync(artifact.Id, cancellationToken) ?? [];
                 var entry = zip.CreateEntry($"{FolderOf(artifact.Kind)}/{artifact.Name}", CompressionLevel.Optimal);
