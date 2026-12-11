@@ -9,7 +9,7 @@ public partial class GitHubService
 {
     public async Task<string?> ApprovePullRequestAsync(string repository, int number, string? body, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
         var (owner, repo) = ResolveRepository(repository);
         using var review = await RestAsync(HttpMethod.Post, $"repos/{owner}/{repo}/pulls/{number}/reviews",
             new { @event = "APPROVE", body = string.IsNullOrWhiteSpace(body) ? "Aprovado pelo PRMake." : body.Trim() }, cancellationToken);
@@ -19,7 +19,7 @@ public partial class GitHubService
     /// <summary>Mescla (merge | squash | rebase). Devolve o sha do merge; o GitHub recusa (405/409) quando não pode.</summary>
     public async Task<string?> MergePullRequestAsync(string repository, int number, string? method, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
         var (owner, repo) = ResolveRepository(repository);
         var m = (method ?? "merge").Trim().ToLowerInvariant();
         if (m is not ("merge" or "squash" or "rebase")) m = "merge";

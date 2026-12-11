@@ -111,7 +111,7 @@ public partial class GitHubService
     /// </summary>
     public async Task SetAutoMergeAsync(string repository, int number, bool enabled, string? method, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
         var (owner, repo) = ResolveRepository(repository);
         string nodeId;
         using (var pr = await RestAsync(HttpMethod.Get, $"repos/{owner}/{repo}/pulls/{number}", null, cancellationToken))

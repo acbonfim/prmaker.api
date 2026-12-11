@@ -97,7 +97,7 @@ public partial class GitHubService
 
     public async Task<string?> ReplyToReviewCommentAsync(string repository, int number, long commentId, string body, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
         var (owner, repo) = ResolveRepository(repository);
         using var reply = await RestAsync(HttpMethod.Post, $"repos/{owner}/{repo}/pulls/{number}/comments/{commentId}/replies", new { body }, cancellationToken);
         return Str(reply.RootElement, "html_url");
@@ -105,7 +105,7 @@ public partial class GitHubService
 
     public async Task<string?> CommentOnPullRequestAsync(string repository, int number, string body, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
         var (owner, repo) = ResolveRepository(repository);
         using var comment = await RestAsync(HttpMethod.Post, $"repos/{owner}/{repo}/issues/{number}/comments", new { body }, cancellationToken);
         return Str(comment.RootElement, "html_url");
@@ -113,7 +113,7 @@ public partial class GitHubService
 
     public async Task RequestReviewAsync(string repository, int number, IReadOnlyCollection<string> reviewers, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
         var (owner, repo) = ResolveRepository(repository);
         var users = reviewers.Where(r => !string.IsNullOrWhiteSpace(r) && !r.StartsWith('@')).Select(r => r.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var teams = reviewers.Where(r => r.StartsWith('@') && r.Length > 1).Select(r => r[1..].Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
