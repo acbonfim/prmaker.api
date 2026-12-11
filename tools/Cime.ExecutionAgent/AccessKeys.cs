@@ -247,10 +247,20 @@ public static class ClaudeMcpKey
     public static async Task EnsureAsync(AgentConfig config, PrmakeClient client, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
+        // 0131: autorizado pelo navegador (ou o "Autorizar" está andando) — a chave da máquina não volta para o cabeçalho.
+        if (ClaudeMcp.Busy || config.McpAuth == ClaudeMcp.ModeOAuth) return;
         if (now < _nextTry || !JwtInfo.HasKid(config.Token) || !Due(config, now)) return;
         if (ClaudeLocator.Find(config) is not { } claude)
         {
             _nextTry = now.AddHours(1);
+            return;
+        }
+        // O cadastro pode ter virado OAuth por fora (CLI "prmake-agent claude connect", outra instalação): respeita.
+        var current = await ClaudeMcp.ReadAsync(ClaudeMcp.DefaultRunner(config), ct);
+        if (current.Mode == ClaudeMcp.ModeOAuth)
+        {
+            config.McpAuth = ClaudeMcp.ModeOAuth;
+            ConfigStore.Save(config);
             return;
         }
         AccessTokenResponse key;
@@ -273,6 +283,7 @@ public static class ClaudeMcpKey
         config.McpKeyId = key.Id;
         config.McpKeyIssuedAt = now;
         config.McpKeyExpiresAt = key.ExpiresAt;
+        config.McpAuth = ClaudeMcp.ModeHeader;
         ConfigStore.Save(config);
 
         var url = McpUrl(ConfigStore.ResolveApiBase(config));
