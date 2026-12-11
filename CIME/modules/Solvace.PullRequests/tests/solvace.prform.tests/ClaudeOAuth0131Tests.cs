@@ -85,6 +85,15 @@ public class ClaudeOAuth0131Tests
     }
 
     [Fact]
+    public void Generic_request_suggests_only_skills()
+    {
+        Assert.Equal(["skills"], ClaudeOAuth.SuggestedScopes(["full skills read base"]));
+        Assert.Equal(["skills"], ClaudeOAuth.SuggestedScopes(["full"]));
+        Assert.Equal(["skills"], ClaudeOAuth.SuggestedScopes(null));
+        Assert.Equal(["read"], ClaudeOAuth.SuggestedScopes(["read"]));
+    }
+
+    [Fact]
     public void Scopes_default_to_skills_and_accept_space_separated()
     {
         Assert.Equal(["skills"], ClaudeOAuth.NormalizeScopes(null));

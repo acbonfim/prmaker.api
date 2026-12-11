@@ -90,7 +90,19 @@ public sealed class ClaudeOAuth(AuthenticationContext db, AccessKeyTokens tokens
     public string CreateRequest(string clientId, string clientName, string redirectUri, string codeChallenge, string? state,
         IEnumerable<string>? scopes) =>
         SignedTicket.Create(Key("request"), new AuthorizeTicket(clientId, clientName, redirectUri, codeChallenge, state,
-            NormalizeScopes(scopes).ToList(), time.GetUtcNow().Add(RequestLifetime).ToUnixTimeSeconds(), SignedTicket.NewNonce()));
+            SuggestedScopes(scopes).ToList(), time.GetUtcNow().Add(RequestLifetime).ToUnixTimeSeconds(), SignedTicket.NewNonce()));
+
+    /// <summary>
+    /// O que a tela já traz marcado. O Claude Code pede tudo o que o servidor anuncia ("full skills read base") — isso não é
+    /// escolha de ninguém: pedido genérico (mais de uma permissão, ou "full") sugere só Skills e executor; a pessoa marca mais
+    /// na tela se quiser. Pedido de uma permissão específica (read, base, skills) vem marcado como pedido.
+    /// </summary>
+    public static IReadOnlyList<string> SuggestedScopes(IEnumerable<string>? requested)
+    {
+        var list = (requested ?? []).SelectMany(s => (s ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Select(s => s.Trim().ToLowerInvariant()).Where(AccessKeyScopes.IsValid).Distinct().ToList();
+        return list.Count == 1 && list[0] != AccessKeyScopes.Full ? list : DefaultScopes;
+    }
 
     public AuthorizeTicket ReadRequest(string? req) =>
         SignedTicket.Read<AuthorizeTicket>(Key("request"), req) is { } t && t.E >= time.GetUtcNow().ToUnixTimeSeconds()
