@@ -182,7 +182,9 @@ Params usuais: `card` (ou `cards`), `focus`.
    `card-resumo.txt`, `description.txt`, `criterios-aceite.txt` (US) e `discussion.txt`. Ja tratado na Bancada?
    `prmake_case_context(<card>)` e `prmake_work_items(<card>)` (analise, decisoes, itens) — use, nao refaca. Anexos e prints
    (descricao, Repro Steps, discussion): `prmake_devops_card_attachments(<card>)` → `prmake_devops_card_attachment(<card>, "#n")`
-   dos que mostram o problema — diga no entendimento o que cada print mostra.
+   dos que mostram o problema — diga no entendimento o que cada print mostra. PDF, video, audio, zip, anexo grande: a
+   ferramenta devolve o pedido para o subagente `leitor-de-evidencias` — chame-o (em paralelo) e use a leitura; Word/Excel/
+   PowerPoint ja voltam como texto. Nunca marque anexo como "nao lido" sem tentar o leitor.
 2. Base Solvace antes de codigo (perfil `management`: so a Base — regra 10): `prmake_base_search(card: <card>, ...)` com os termos do pedido → `prmake_base_get` das
    regras/casos de uso que importam → `prmake_base_impact` se a mudanca afeta outros modulos.
 3. Escreva `entendimento-<card>.md` (pt-BR, para quem nao e desenvolvedor):

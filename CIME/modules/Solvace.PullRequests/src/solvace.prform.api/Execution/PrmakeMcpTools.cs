@@ -326,16 +326,21 @@ public partial class PrmakeMcpTools(
         var header = new TextContentBlock { Text = $"#{found.Number} {found.Name} ({found.ContentType}, {found.Size} bytes)" };
         if (found.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && !found.ContentType.Contains("svg"))
             return new CallToolResult { Content = [header, ImageContentBlock.FromBytes(file.Data, found.ContentType)] };
-        if (LooksLikeText(found.ContentType, file.Data))
+        switch (AttachmentText.Classify(found.ContentType, found.Name, file.Data))
         {
-            var text = Encoding.UTF8.GetString(file.Data);
-            if (text.Length > 60_000) text = text[..60_000] + "\n... (cortado)";
-            return new CallToolResult { Content = [header, new TextContentBlock { Text = text }] };
+            case AttachmentText.Kind.Office when AttachmentText.Office(file.Data, found.Name) is { Length: > 0 } office:
+                return new CallToolResult { Content = [header, new TextContentBlock { Text = office.Length > 60_000 ? office[..60_000] + "\n... (cortado)" : office }] };
+            case AttachmentText.Kind.Text:
+                var text = Encoding.UTF8.GetString(file.Data);
+                if (text.Length > 60_000) text = text[..60_000] + "\n... (cortado)";
+                return new CallToolResult { Content = [header, new TextContentBlock { Text = text }] };
+            default:
+                return new CallToolResult
+                {
+                    Content = [header, new TextContentBlock { Text = $"PDF/video/audio/compactado/binario — nao se le como texto: levante o subagente " +
+                        $"leitor-de-evidencias para #{found.Number} (ele baixa e le o arquivo inteiro); nunca diga que nao da para ler sem ele." }]
+                };
         }
-        return new CallToolResult
-        {
-            Content = [header, new TextContentBlock { Text = "Arquivo binario: baixe com prmake-plan.sh attachment para abrir localmente." }]
-        };
     });
 
     [McpServerTool(Name = "prmake_timeline")]
@@ -1044,12 +1049,6 @@ public partial class PrmakeMcpTools(
         return all.LastOrDefault(a => string.Equals(a.Name, r, StringComparison.OrdinalIgnoreCase))
                ?? all.LastOrDefault(a => a.Name.Contains(r, StringComparison.OrdinalIgnoreCase));
     }
-
-    private static bool LooksLikeText(string contentType, byte[] data) =>
-        contentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("json", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("xml", StringComparison.OrdinalIgnoreCase)
-        || (data.Length < 2_000_000 && !data.Take(4096).Contains((byte)0));
 
     private static string? StripHtml(string? html) =>
         string.IsNullOrEmpty(html) ? html

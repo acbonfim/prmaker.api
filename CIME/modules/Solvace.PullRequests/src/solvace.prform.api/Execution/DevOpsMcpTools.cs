@@ -214,8 +214,9 @@ public partial class DevOpsMcpTools(IDevOpsDeskService devops, DevOpsDeskRunner 
     });
 
     [McpServerTool(Name = "prmake_devops_card_attachment", ReadOnly = true)]
-    [Description("Abre um anexo de um card do DevOps (lista em prmake_devops_card_attachments): imagem volta como imagem, texto como texto; " +
-                 "binario (zip, video, office) so avisa. reference = '#2', '2' ou o nome do arquivo.")]
+    [Description("Abre um anexo de um card do DevOps (lista em prmake_devops_card_attachments): imagem volta como imagem, texto como texto, " +
+                 "Word/Excel/PowerPoint viram texto; PDF, video, audio, zip e anexo grande voltam com o pedido pronto para o leitor de " +
+                 "evidencias (subagente leitor-de-evidencias) — chame-o, nunca diga que nao da para ler. reference = '#2', '2' ou o nome do arquivo.")]
     public Task<CallToolResult> CardAttachment(int id, [Description("'#2', '2' ou o nome (print.png)")] string reference, CancellationToken ct = default) => Safe(async () =>
     {
         var list = await devops.GetAttachmentsAsync(id, ct);
@@ -227,23 +228,51 @@ public partial class DevOpsMcpTools(IDevOpsDeskService devops, DevOpsDeskRunner 
                 Content = [new TextContentBlock { Text = $"Anexo '{reference}' nao encontrado no card #{id}. Anexos: " +
                     (list.Count == 0 ? "nenhum" : string.Join(", ", list.Select((a, i) => $"#{i + 1} {a.Name}"))) }]
             };
+        var number = list.ToList().IndexOf(found) + 1;
         var file = await devops.DownloadAttachmentAsync(Guid.Parse(found.Id), found.Name, MaxAttachmentBytes, ct);
-        var header = new TextContentBlock { Text = $"{found.Name} ({file.ContentType}, {(file.Size is { } s ? FormatSize(s) : "?")}) — {found.Source}{(found.SourceDetail is null ? "" : $" ({found.SourceDetail})")}" };
+        var size = file.Size ?? found.Size;
+        var header = new TextContentBlock { Text = $"{found.Name} ({file.ContentType}, {(size is { } s ? FormatSize(s) : "?")}) — {found.Source}{(found.SourceDetail is null ? "" : $" ({found.SourceDetail})")}" };
         if (file.TooLarge)
-            return new CallToolResult { Content = [header, new TextContentBlock { Text = "Anexo grande demais para abrir aqui (> 10 MB): peca para a pessoa abrir no DevOps." }] };
-        if (file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && !file.ContentType.Contains("svg", StringComparison.OrdinalIgnoreCase))
-            return new CallToolResult { Content = [header, ImageContentBlock.FromBytes(file.Data, file.ContentType)] };
-        if (LooksLikeText(file.ContentType, file.Data))
+            return Reader(header, id, number, found, size, "grande demais para abrir aqui (> 10 MB)");
+        switch (AttachmentText.Classify(file.ContentType, found.Name, file.Data))
         {
-            var text = System.Text.Encoding.UTF8.GetString(file.Data);
-            if (text.Length > 60_000) text = text[..60_000] + "\n... (cortado)";
-            return new CallToolResult { Content = [header, new TextContentBlock { Text = text }] };
+            case AttachmentText.Kind.Image:
+                return new CallToolResult { Content = [header, ImageContentBlock.FromBytes(file.Data, file.ContentType)] };
+            case AttachmentText.Kind.Office when AttachmentText.Office(file.Data, found.Name) is { } office:
+                return new CallToolResult { Content = [header, new TextContentBlock { Text = Cut(office.Length == 0 ? "(documento sem texto — so imagens? leia pelo leitor de evidencias)" : office, id, number) }] };
+            case AttachmentText.Kind.Text:
+                return new CallToolResult { Content = [header, new TextContentBlock { Text = Cut(System.Text.Encoding.UTF8.GetString(file.Data), id, number) }] };
+            default:
+                return Reader(header, id, number, found, size, "PDF/video/audio/compactado/binario — nao se le como texto");
         }
-        return new CallToolResult
-        {
-            Content = [header, new TextContentBlock { Text = "Arquivo binario (nao da para ler aqui): peca para a pessoa abrir no DevOps se o conteudo importar." }]
-        };
     });
+
+    /// <summary>Texto longo cortado, com o caminho para o resto (o leitor de evidências lê o arquivo inteiro).</summary>
+    private static string Cut(string text, int card, int number) =>
+        text.Length <= 60_000 ? text
+            : text[..60_000] + $"\n... (cortado em 60 mil caracteres — o arquivo inteiro: leitor de evidencias, ev.sh devops {card} '#{number}')";
+
+    /// <summary>
+    /// Anexo que o modelo não abre direto: o pedido pronto para o leitor de evidências (subagente), que baixa o original da
+    /// Mesa/DevOps na máquina e lê PDF, vídeo, áudio, zip e Office de qualquer tamanho.
+    /// </summary>
+    private static CallToolResult Reader(TextContentBlock header, int card, int number, DevOpsAttachmentInfo found, long? size, string why) => new()
+    {
+        Content =
+        [
+            header,
+            new TextContentBlock
+            {
+                Text = $"Anexo #{number}: {why}. LEIA PELO LEITOR DE EVIDENCIAS (nao diga que nao da para ler; so diga que nao leu se o leitor falhar, com o motivo):\n" +
+                       $"Agent(subagent_type: \"leitor-de-evidencias\", description: \"Ler anexo #{number} do card {card}\", prompt: \"Card {card} — anexo do DevOps " +
+                       $"#{number} {found.Name} ({(size is { } s ? FormatSize(s) : "?")}, {found.Source}). Card sem evidencia no plano: baixe com " +
+                       $"`bash ~/.claude/skills/leitor-de-evidencias/scripts/ev.sh devops {card} '#{number}'` e devolva a leitura completa na resposta " +
+                       "(sem prmake_evidence_reading). O que procurar: <a pergunta da pessoa>.\")\n" +
+                       "Sem o subagente (Agent type not found): subagent_type \"general-purpose\" com \"Voce e o leitor de evidencias do PRMake: leia " +
+                       "~/.claude/skills/leitor-de-evidencias/agents/leitor-de-evidencias.md e siga\" + o mesmo pedido."
+            }
+        ]
+    };
 
     /// <summary>Limite do anexo aberto pelo modelo.</summary>
     private const long MaxAttachmentBytes = 10L * 1024 * 1024;
@@ -258,12 +287,6 @@ public partial class DevOpsMcpTools(IDevOpsDeskService devops, DevOpsDeskRunner 
         return list.FirstOrDefault(a => string.Equals(a.Name, r, StringComparison.OrdinalIgnoreCase))
                ?? list.FirstOrDefault(a => a.Name.Contains(r, StringComparison.OrdinalIgnoreCase));
     }
-
-    private static bool LooksLikeText(string contentType, byte[] data) =>
-        contentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("json", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("xml", StringComparison.OrdinalIgnoreCase)
-        || (data.Length < 2_000_000 && !data.Take(4096).Contains((byte)0));
 
     private static string FormatSize(long bytes) =>
         bytes < 1024 ? $"{bytes} B"

@@ -7,6 +7,7 @@
 #   ev.sh doctor                               ferramentas desta maquina (ffmpeg, whisper, pdftoppm...) e como instalar
 #   ev.sh lista <card>                         evidencias do card (#n, tamanho, so no DevOps?, leitura?)
 #   ev.sh baixar <card> <n>                    baixa o original da evidencia #n → imprime o caminho (sem limite de tamanho)
+#   ev.sh devops <card> <#n|nome>              baixa um anexo direto do card no DevOps (card sem plano: Mesa, Mako)
 #   ev.sh sonda <arquivo>                      tipo real, tamanho, metadados (ffprobe), paginas — e o comando certo p/ ele
 #   ev.sh video <arquivo> [--max N] [--cena L] quadros (cenas + intervalo, tempo no nome), folhas 3x3, audio, indice
 #   ev.sh quadro <arquivo> <seg> [--recorte LxA+X+Y] [--inteiro]   um quadro em alta (zoom p/ ler texto pequeno)
@@ -61,6 +62,29 @@ token() {
 workdir() { # <card> <n>
   local d="$CARDS_ROOT/$1/evidencias/ev$2"
   mkdir -p "$d"; printf '%s' "$d"
+}
+
+# Baixa em streaming <url> para <pasta> (nome do Content-Disposition, senao <nome>) e imprime o caminho.
+fetch() { # <url> <pasta> <nome> <rotulo>
+  local DIR="$2" HDR="$2/.headers" CODE MSG NAME SIZE EXPECT
+  mkdir -p "$DIR"
+  CODE="$(curl -sS -L --max-time "${EV_DOWNLOAD_TIMEOUT:-1800}" -D "$HDR" -o "$DIR/.download" -w '%{http_code}' \
+    "$1" -H "x-api-key: $(token)")" || die "download falhou (rede) — tente de novo"
+  if [[ ! "$CODE" =~ ^2 ]]; then
+    MSG="$(jq -r '.error // .message // empty' "$DIR/.download" 2>/dev/null)"; rm -f "$DIR/.download"
+    die "HTTP $CODE ao baixar $4${MSG:+: $MSG}"
+  fi
+  NAME="$(sed -n 's/^[Cc]ontent-[Dd]isposition:.*filename\*=UTF-8'"''"'\([^;[:space:]]*\).*/\1/p' "$HDR" | tail -1)"
+  [[ -n "$NAME" ]] && NAME="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$NAME")"
+  [[ -n "$NAME" ]] || NAME="$(sed -n 's/^[Cc]ontent-[Dd]isposition:.*filename="\{0,1\}\([^";]*\)"\{0,1\}.*/\1/p' "$HDR" | tail -1 | tr -d '\r')"
+  [[ -n "$NAME" ]] || NAME="$3"
+  NAME="$(printf '%s' "$NAME" | tr '/\\:*?"<>|' '_________')"
+  mv -f "$DIR/.download" "$DIR/$NAME"
+  SIZE="$(wc -c < "$DIR/$NAME" | tr -d ' ')"
+  EXPECT="$(sed -n 's/^[Xx]-[Ss]ource-[Ss]ize: *\([0-9]*\).*/\1/p' "$HDR" | tail -1)"
+  [[ -n "$EXPECT" && "$EXPECT" != "$SIZE" ]] && echo "ATENCAO: baixou $SIZE bytes, o DevOps informou $EXPECT — pode estar incompleto (baixe de novo)"
+  echo "$DIR/$NAME"
+  echo "tamanho: $SIZE bytes · tipo: $(kind_of "$DIR/$NAME")" >&2
 }
 
 # Pasta de saida ao lado do arquivo (cada comando grava numa subpasta propria).
@@ -149,26 +173,27 @@ case "$CMD" in
 
   baixar)
     CARD="${1:?card}"; N="${2:?numero da evidencia (#n)}"; N="${N#\#}"
-    DIR="$(workdir "$CARD" "$N")/original"; mkdir -p "$DIR"
-    HDR="$DIR/.headers"
     # Streaming direto para o disco (sem limite); o PRMake busca no DevOps com a integracao de quem pediu.
-    CODE="$(curl -sS -L --max-time "${EV_DOWNLOAD_TIMEOUT:-1800}" -D "$HDR" -o "$DIR/.download" -w '%{http_code}' \
-      "$BASE/ExecutionPlan/card/$CARD/evidence/$N/source" -H "x-api-key: $(token)")" || die "download falhou (rede) — tente de novo"
-    if [[ ! "$CODE" =~ ^2 ]]; then
-      MSG="$(jq -r '.error // .message // empty' "$DIR/.download" 2>/dev/null)"; rm -f "$DIR/.download"
-      die "HTTP $CODE ao baixar a evidencia #$N${MSG:+: $MSG}"
+    fetch "$BASE/ExecutionPlan/card/$CARD/evidence/$N/source" "$(workdir "$CARD" "$N")/original" "evidencia-$N" "a evidencia #$N"
+    ;;
+
+  devops)
+    # Anexo direto do card no DevOps, sem plano (Mesa de gestao, Mako, especialista): #n = numero de
+    # prmake_devops_card_attachments (mesma ordem), ou o nome do arquivo.
+    CARD="${1:?card}"; REF="${2:?anexo (#n ou nome)}"
+    LIST="$(curl -sS --max-time 60 "$BASE/DevOps/workitems/$CARD/attachments" -H "x-api-key: $(token)")" || die "lista de anexos falhou (rede)"
+    printf '%s' "$LIST" | jq -e 'type == "array"' >/dev/null 2>&1 \
+      || die "lista de anexos do card $CARD: $(printf '%s' "$LIST" | jq -r '.error // .message // empty' 2>/dev/null || printf '%s' "$LIST" | head -c 200)"
+    N="${REF#\#}"
+    if [[ "$N" =~ ^[0-9]+$ ]]; then
+      ROW="$(printf '%s' "$LIST" | jq -c --argjson i "$N" '.[$i - 1] // empty')"
+    else
+      ROW="$(printf '%s' "$LIST" | jq -c --arg r "$REF" '(map(select(.name | ascii_downcase == ($r | ascii_downcase))) + map(select(.name | ascii_downcase | contains($r | ascii_downcase))))[0] // empty')"
+      N="$(printf '%s' "$LIST" | jq -r --arg id "$(printf '%s' "$ROW" | jq -r '.id // empty')" 'map(.id) | index($id) // 0 | . + 1')"
     fi
-    NAME="$(sed -n 's/^[Cc]ontent-[Dd]isposition:.*filename\*=UTF-8'"''"'\([^;[:space:]]*\).*/\1/p' "$HDR" | tail -1)"
-    [[ -n "$NAME" ]] && NAME="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$NAME")"
-    [[ -n "$NAME" ]] || NAME="$(sed -n 's/^[Cc]ontent-[Dd]isposition:.*filename="\{0,1\}\([^";]*\)"\{0,1\}.*/\1/p' "$HDR" | tail -1 | tr -d '\r')"
-    [[ -n "$NAME" ]] || NAME="evidencia-$N"
-    NAME="$(printf '%s' "$NAME" | tr '/\\:*?"<>|' '_________')"
-    mv -f "$DIR/.download" "$DIR/$NAME"
-    SIZE="$(wc -c < "$DIR/$NAME" | tr -d ' ')"
-    EXPECT="$(sed -n 's/^[Xx]-[Ss]ource-[Ss]ize: *\([0-9]*\).*/\1/p' "$HDR" | tail -1)"
-    [[ -n "$EXPECT" && "$EXPECT" != "$SIZE" ]] && echo "ATENCAO: baixou $SIZE bytes, o DevOps informou $EXPECT — pode estar incompleto (baixe de novo)"
-    echo "$DIR/$NAME"
-    echo "tamanho: $SIZE bytes · tipo: $(kind_of "$DIR/$NAME")" >&2
+    [[ -n "$ROW" ]] || die "anexo '$REF' nao encontrado no card $CARD — anexos: $(printf '%s' "$LIST" | jq -r 'to_entries | map("#\(.key + 1) \(.value.name)") | join(", ")')"
+    ID="$(printf '%s' "$ROW" | jq -r '.id')"
+    fetch "$BASE/DevOps/workitems/$CARD/attachments/$ID/source" "$(workdir "$CARD" "-devops$N")/original" "$(printf '%s' "$ROW" | jq -r '.name')" "o anexo #$N"
     ;;
 
   sonda)

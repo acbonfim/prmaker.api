@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using solvace.azure.application.Contract;
+using solvace.azure.application.Services;
 using solvace.azure.domain.Exceptions;
 using solvace.azure.domain.Models;
 using solvace.prform.Execution;
@@ -192,6 +193,38 @@ public class DevOpsController(IDevOpsDeskService devops, DevOpsDeskRunner runner
             disposition.SetHttpFileName(file.Name);
             Response.Headers.ContentDisposition = disposition.ToString();
             return File(file.Data, file.ContentType);
+        }
+        catch (DevOpsActionException e)
+        {
+            var code = e is DevOpsDeskException desk ? desk.Code : "devops_error";
+            return StatusCode(e.StatusCode, new { code, message = e.Message, error = e.Message });
+        }
+    }
+
+    /// <summary>
+    /// Original de um anexo do card em streaming, sem limite de tamanho — o leitor de evidências baixa por aqui o anexo de um
+    /// card sem plano (Mesa de gestão, Mako): PDF, Office, vídeo, zip. Só anexo que está no card.
+    /// </summary>
+    [HttpGet("workitems/{id:int}/attachments/{attachmentId:guid}/source")]
+    [CardAccess]
+    public async Task<IActionResult> AttachmentSource(int id, Guid attachmentId, [FromServices] IAzureService azure, CancellationToken ct)
+    {
+        try
+        {
+            var key = attachmentId.ToString();
+            var found = (await devops.GetAttachmentsAsync(id, ct)).FirstOrDefault(a => string.Equals(a.Id, key, StringComparison.OrdinalIgnoreCase));
+            if (found is null)
+                return NotFound(new { code = "not_found", message = $"Anexo não encontrado no card #{id}.", error = $"Anexo não encontrado no card #{id}." });
+            var file = await azure.OpenAttachmentAsync(found.Url, ct);
+            HttpContext.Response.RegisterForDispose(file);
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            if ((file.Size ?? found.Size) is { } size)
+                Response.Headers["X-Source-Size"] = size.ToString(CultureInfo.InvariantCulture);
+            var contentType = string.Equals(file.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase)
+                ? DevOpsDeskMapping.ContentTypeFromName(found.Name)
+                : file.ContentType;
+            // Sem Content-Length: resposta em partes (chunked), sem o limite de 32 MiB do Cloud Run.
+            return new FileStreamResult(file.Content, contentType) { FileDownloadName = found.Name, EnableRangeProcessing = false };
         }
         catch (DevOpsActionException e)
         {
