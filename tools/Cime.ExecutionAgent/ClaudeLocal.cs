@@ -71,6 +71,10 @@ public static class ClaudeMcp
         return await Shell.RunAsync(psi.FileName, psi.ArgumentList, timeout: timeout, ct: ct);
     };
 
+    /// <summary>0132: o mesmo, mas num terminal virtual (para os comandos de login, que recusam rodar sem terminal).</summary>
+    public static Runner TerminalRunner(AgentConfig config) => async (args, timeout, ct) =>
+        ClaudeLocator.Find(config) is { } claude ? await Shell.InTerminal(claude, args.ToList(), timeout, ct) : (-1, "Claude Code não encontrado");
+
     public static async Task<State> ReadAsync(Runner run, CancellationToken ct)
     {
         var (code, output) = await run(["mcp", "get", ServerName], TimeSpan.FromSeconds(30), ct);
@@ -88,7 +92,7 @@ public static class ClaudeMcp
 /// chave da máquina — o Claude Code nunca fica sem o PRMake. Só roda quando a pessoa pede (tela ou CLI).
 /// </summary>
 public sealed class ClaudeConnector(AgentConfig config, ClaudeMcp.Runner run,
-    Func<Guid?, CancellationToken, Task<AccessTokenResponse?>>? machineKey)
+    Func<Guid?, CancellationToken, Task<AccessTokenResponse?>>? machineKey, ClaudeMcp.Runner? loginRun = null)
 {
     public static readonly TimeSpan LoginTimeout = TimeSpan.FromMinutes(5);
 
@@ -113,7 +117,8 @@ public sealed class ClaudeConnector(AgentConfig config, ClaudeMcp.Runner run,
                 return await FailAsync(step, "Não consegui cadastrar o PRMake no Claude Code desta máquina.", ct);
 
             step(StepWaiting);
-            var (loginCode, loginOutput) = await run(["mcp", "login", ClaudeMcp.ServerName], LoginTimeout, ct);
+            // 0132: o login do Claude Code exige terminal — em produção roda num terminal virtual (o serviço não tem um).
+            var (loginCode, loginOutput) = await (loginRun ?? run)(["mcp", "login", ClaudeMcp.ServerName], LoginTimeout, ct);
             var state = await ClaudeMcp.ReadAsync(run, ct);
             if (state is { Mode: ClaudeMcp.ModeOAuth, Connected: true })
             {
@@ -201,7 +206,7 @@ public sealed class ClaudeConnector(AgentConfig config, ClaudeMcp.Runner run,
         Func<Guid?, CancellationToken, Task<AccessTokenResponse?>>? key = null;
         using var client = config.Token is { Length: > 0 } ? new PrmakeClient(ConfigStore.ResolveApiBase(config), config.Token) : null;
         if (client is not null) key = client.ClaudeKeyAsync;
-        var connector = new ClaudeConnector(config, run, key);
+        var connector = new ClaudeConnector(config, run, key, ClaudeMcp.TerminalRunner(config));
         var result = await connector.ConnectAsync(s => Console.WriteLine(s switch
         {
             StepRegistering => "cadastrando o PRMake no Claude Code…",
@@ -227,6 +232,8 @@ public sealed class ClaudeLocal(AgentConfig config, ClaudeMcp.Runner? runner = n
     public const string PurposeName = "claude";
 
     private readonly ClaudeMcp.Runner _run = runner ?? ClaudeMcp.DefaultRunner(config);
+    // Login no terminal virtual só na máquina real; com runner falso (testes) o login vai pelo mesmo runner.
+    private readonly ClaudeMcp.Runner _loginRun = runner ?? ClaudeMcp.TerminalRunner(config);
     private readonly Func<bool> _found = claudeFound ?? (() => ClaudeLocator.Find(config) is not null);
     private readonly object _gate = new();
     private Job? _job;
@@ -282,7 +289,7 @@ public sealed class ClaudeLocal(AgentConfig config, ClaudeMcp.Runner? runner = n
                 return LocalResponse.Error(409, "A autorização já está andando — confirme na página do PRMake que abriu.");
             var job = new Job();
             _job = job;
-            var connector = new ClaudeConnector(config, _run, machineKey);
+            var connector = new ClaudeConnector(config, _run, machineKey, _loginRun);
             job.Task = Task.Run(async () =>
             {
                 try
