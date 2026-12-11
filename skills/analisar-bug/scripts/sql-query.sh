@@ -17,5 +17,5 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 VENV="$DIR/../.venv/bin/python"
 [[ -x "$VENV" ]] || [[ ! -x "$DIR/../.venv/Scripts/python.exe" ]] || VENV="$DIR/../.venv/Scripts/python.exe"  # Windows
 export PYTHONUTF8=1
-[[ -x "$VENV" ]] || { echo "ERRO: venv nao encontrado em $VENV (recrie: bash ~/.claude/skills/.prmake/prmake-skills.sh update --force analisar-bug)" >&2; exit 1; }
+[[ -x "$VENV" ]] || { echo "ERRO[db-driver-missing]: falta o componente de banco desta máquina (ambiente Python da skill) — o PRMake instala pelo botão \"Instalar o componente de banco\" (ou: bash ~/.claude/skills/.prmake/prmake-skills.sh update --force analisar-bug)" >&2; exit 5; }
 exec "$VENV" "$DIR/sql-query.py" "$@"

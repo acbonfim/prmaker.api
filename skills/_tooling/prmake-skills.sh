@@ -268,7 +268,21 @@ run_setup() {
   [[ -n "$runcmd" ]] || return 0
   if [[ -n "$check" ]] && (cd "$dir" && bash -c "$check") >/dev/null 2>&1; then return 0; fi
   say "   preparando $1 (setup)…"
-  (cd "$dir" && bash -c "$runcmd") >"$TMP/setup-$1.log" 2>&1 || warn "setup de $1 falhou (veja: $runcmd)"
+  (cd "$dir" && bash -c "$runcmd") >"$TMP/setup-$1.log" 2>&1
+  [[ -z "$check" ]] && return 0
+  (cd "$dir" && bash -c "$check") >/dev/null 2>&1 && return 0
+  # 0134: o python3 da vez nem sempre monta o ambiente (ex.: Python 3.14 do Homebrew sem o pip no venv — "ensurepip"
+  # falha). Tenta os outros Pythons da máquina antes de desistir: um atalho "python3" na frente do PATH, ambiente do zero.
+  local py shim
+  for py in /usr/bin/python3 /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 \
+            /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3; do
+    [[ -x "$py" ]] || continue
+    shim="$TMP/py-$1"; mkdir -p "$shim"; ln -sf "$py" "$shim/python3"
+    rm -rf "$dir/.venv"
+    (cd "$dir" && PATH="$shim:$PATH" bash -c "$runcmd") >>"$TMP/setup-$1.log" 2>&1
+    if (cd "$dir" && bash -c "$check") >/dev/null 2>&1; then say "   $1: ambiente montado com $py"; return 0; fi
+  done
+  warn "setup de $1 falhou (veja: $runcmd)"
 }
 
 # Windows: o hook roda no shell padrão dos hooks do Claude Code (Git Bash; "shell": "powershell" nem sempre é

@@ -401,6 +401,19 @@ public sealed class SkillsStep(ISetupHost host, Func<CancellationToken, Task<str
         {
             ["PRMAKE_TOKEN"] = token, ["PRMAKE_AGENT"] = "0", ["PRMAKE_GITHUB"] = "0", ["PRMAKE_NO_PROMPT"] = "1"
         };
+        if (action == SkillsStepActions.DbDriver)
+        {
+            // 0134: só o ambiente Python da analisar-bug (o --force refaz o setup; o setup tenta outros Pythons da máquina).
+            var (dbCode, dbOutput) = await host.RunAsync(sh, [ToolPath, "update", "--quiet", "--force", "analisar-bug"], TimeSpan.FromMinutes(5), ct, env);
+            if (dbCode != 0) Log.Warn($"skills: componente de banco saiu com {dbCode}: {dbOutput.Split('\n').LastOrDefault()}");
+            var driverOk = host.FileExists(Path.Combine(Path.GetDirectoryName(MarkerSkill)!, ".venv", host.IsWindows ? "Scripts/python.exe" : "bin/python"))
+                && (await host.RunAsync(Path.Combine(Path.GetDirectoryName(MarkerSkill)!, ".venv", host.IsWindows ? "Scripts/python.exe" : "bin/python"),
+                    ["-c", "import pytds"], TimeSpan.FromSeconds(30), ct)).Code == 0;
+            return driverOk
+                ? new SetupCheck(SetupCheck.Ok, "Componente de banco instalado. Pode testar de novo.")
+                : new SetupCheck(SetupCheck.Error, FixCodes.Tag(FixCodes.DbDriverMissing,
+                    "Não consegui instalar o componente de banco nesta máquina. Tente de novo (detalhes no log do executor)."));
+        }
         var (code, output) = await host.RunAsync(sh, [ToolPath, "install", "--quiet"], TimeSpan.FromMinutes(15), ct, env);
         if (code != 0) Log.Warn($"skills: install saiu com {code}: {output.Split('\n').LastOrDefault()}");
         var after = await CheckAsync(ct);

@@ -19,10 +19,13 @@ public static partial class FixCodes
     public const string GhMissing = "gh-missing";
     public const string SkillsMissing = "skills-missing";
     public const string ReposMissing = "repos-missing";
+    /// <summary>0134: componente de banco (python-tds no ambiente da analisar-bug) ausente — o Testar de Meus acessos.</summary>
+    public const string DbDriverMissing = "db-driver-missing";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        AwsCliMissing, AwsCliSlow, AwsSsoExpired, AwsNoProfile, ClaudeMissing, ClaudeLogin, McpAuth, GhMissing, SkillsMissing, ReposMissing
+        AwsCliMissing, AwsCliSlow, AwsSsoExpired, AwsNoProfile, ClaudeMissing, ClaudeLogin, McpAuth, GhMissing, SkillsMissing, ReposMissing,
+        DbDriverMissing
     };
 
     [GeneratedRegex(@"^\[fix:([a-z0-9-]+)\]\s*")]
@@ -222,6 +225,7 @@ public static class FixCatalog
         FixCodes.McpAuth => ("mcp", McpStep.ActionConnect),
         FixCodes.GhMissing => ("deps", null),
         FixCodes.SkillsMissing => ("skills", null),
+        FixCodes.DbDriverMissing => ("skills", SkillsStepActions.DbDriver),
         FixCodes.ReposMissing => ("repos", null),
         _ => null
     };
@@ -317,4 +321,11 @@ public sealed class FixRunner(SetupEngine engine)
         w.WriteString("status", s.Status);
         if (s.Message is { } m) w.WriteString("message", m);
     }
+}
+
+/// <summary>0134: ações do passo das skills.</summary>
+public static class SkillsStepActions
+{
+    /// <summary>Refaz só o ambiente da analisar-bug (componente de banco) — <c>prmake-skills.sh update --force analisar-bug</c>.</summary>
+    public const string DbDriver = "db-driver";
 }
