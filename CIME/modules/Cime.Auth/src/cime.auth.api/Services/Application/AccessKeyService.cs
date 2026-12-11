@@ -37,7 +37,8 @@ public static class AccessKeyRules
     public const string Personal = "personal";
     public const string Job = "job";
     public static readonly string[] Scopes = ["full", "skills", "read", "base"];
-    public static readonly int[] DayOptions = [7, 30, 90];
+    // Até 1 ano (pedido de 2026-12-11): scripts e integrações que não dá para trocar todo mês.
+    public static readonly int[] DayOptions = [7, 30, 90, 180, 365];
 
     public static readonly IReadOnlyList<ScopeOption> ScopeOptions =
     [

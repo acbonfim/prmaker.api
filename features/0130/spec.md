@@ -41,7 +41,7 @@ para assinar binário).
 | Tipo | Validade | Renovação |
 |---|---|---|
 | `session` (web) | 12 h | renovada junto com o login da web (o refresh troca a chave); sair revoga |
-| `personal` | escolhida ao criar: 7, 30, 90 dias (padrão 30), máx. configurável (90) | não renova; avisa 7 dias antes |
+| `personal` | escolhida ao criar: 7, 30, 90, 180 ou 365 dias (padrão 30), máx. configurável (365) | não renova; avisa 7 dias antes |
 | `executor` | 30 dias | o executor renova sozinho quando faltar menos da metade; máquina desligada além da validade = parear de novo (0132) |
 | `job` | duração do pedido + margem (máx. 6 h) | não renova |
 | `claude` (0131) | acesso 1 h + renovação 30 dias | o Claude Code renova sozinho |

@@ -63,7 +63,7 @@ public class SecuritySettings
     public DateTimeOffset? LegacyKeysUntil { get; set; }
     public int SessionKeyHours { get; set; } = 12;
     public int PersonalKeyDefaultDays { get; set; } = 30;
-    public int PersonalKeyMaxDays { get; set; } = 90;
+    public int PersonalKeyMaxDays { get; set; } = 365;
     public int ExecutorKeyDays { get; set; } = 30;
     public int JobKeyMaxHours { get; set; } = 6;
     public DateTimeOffset? UpdatedAt { get; set; }
