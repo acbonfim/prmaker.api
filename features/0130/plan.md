@@ -12,7 +12,7 @@ achados de segurança aqui; merge automático de back+front no fim de cada featu
   "prmake:signing:k1") — nenhum segredo novo no deploy. Algoritmo HS512. Chave **sem `kid`** = antiga (assinada com o
   `Auth:Secret` cru). Código duplicado na auth (`Security/SigningKeys.cs`) porque ela não referencia o BuildingBlocks
   (o `watch` do deploy assume isso) — teste com vetor fixo nos dois lados.
-- **Claims novas**: header `kid`; `jti` (= `AccessKeys.Id`), `kk` (tipo), `scp` (permissões, separadas por espaço), `exp`,
+- **Claims novas**: header `kid`; `jti` (= `AccessKeys.Id`), `kk` (tipo), `ks` (permissões, separadas por espaço — `scp` seria remapeado pelo JwtSecurityTokenHandler), `exp`,
   `iat`; continuam `nameid`, `unique_name`, `ExternalId`, `Services`, `role`, `tokenType=x-api-key`.
 - **Tipos**: `session`, `personal`, `executor`, `job`, `claude` (0131) — conferidos no registro; `case`, `base` — sem
   registro (os guardas conferem o pedido ativo), mas com `exp` respeitado.

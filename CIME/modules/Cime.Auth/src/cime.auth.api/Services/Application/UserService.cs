@@ -31,6 +31,7 @@ public class UserService : IUserService
     private readonly IPasswordService _passService;
     private readonly IHttpContextAccessor _http;
     private readonly ILogger<UserService> _logger;
+    private readonly cliqx.auth.api.Services.Application.AccessKeyService _keys;
 
     public UserService(UserManager<User> UserManager
     , SignInManager<User> signInManager
@@ -39,8 +40,10 @@ public class UserService : IUserService
     , DefaultContext context,
 IPasswordService passService,
     IHttpContextAccessor http,
-    ILogger<UserService> logger)
+    ILogger<UserService> logger,
+    cliqx.auth.api.Services.Application.AccessKeyService keys)
     {
+        _keys = keys;
         _http = http;
         _logger = logger;
         _userManager = UserManager;
@@ -147,28 +150,15 @@ IPasswordService passService,
             .Select(x => new {x.Service.Name,x.Service.Description, x.UserId, x.Service.ExternalId})
                 .Where(x => x.UserId == userFound.Id).ToListAsync();
 
-        var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, userFound.Id.ToString()),
-                new Claim(ClaimTypes.Name, userFound.UserName),
-                new Claim("ExternalId", userFound.ExternalId.ToString())
-            };
-
-        foreach (var service in services)
-        {
-            claims.Add(new Claim("Services", service.ExternalId));
-        }
-
-        foreach (var role in roles)
-        {
-            claims.Add(new Claim(ClaimTypes.Role, role));
-        }
-
         var userToReturn = _mapper.Map<UserDto>(userFound);
+
+        // 0130: não existe mais api-key eterna — esta rota devolve a chave da sessão (validade curta, registrada).
+        var session = await IssueSessionKeyAsync(userFound);
 
         var retornoToken = new
         {
-            apiKey = TokenService.GenerateAccessToken(claims, true),
+            apiKey = session.Token,
+            apiKeyExpiresAt = session.ExpiresAt,
             user = userToReturn,
             roles = roles,
             services = services,
@@ -184,6 +174,10 @@ IPasswordService passService,
 
         return retorno;
     }
+
+    /// <summary>Chave da sessão (0130), com o IP e o navegador de quem entrou.</summary>
+    private Task<(string Token, DateTimeOffset ExpiresAt)> IssueSessionKeyAsync(User user) =>
+        _keys.IssueSessionAsync(user, ClientIp(_http.HttpContext), _http.HttpContext?.Request.Headers.UserAgent.ToString());
 
     public async Task<RetornoDto> LoginUser(UserLoginDto userLogin)
     {
@@ -315,6 +309,9 @@ IPasswordService passService,
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
 
+        // 0130: a chave da API principal (sessão) já vem no login — a tela não precisa pedir outra.
+        var session = await IssueSessionKeyAsync(userFound);
+
         return new RetornoDto
         {
             Success = true,
@@ -324,6 +321,8 @@ IPasswordService passService,
             {
                 accessToken = TokenService.GenerateAccessToken(claims),
                 refreshToken = TokenService.GenerateRefreshToken(claims),
+                apiKey = session.Token,
+                apiKeyExpiresAt = session.ExpiresAt,
                 user = userToReturn,
                 roles = roles
             }
@@ -418,12 +417,16 @@ IPasswordService passService,
 
             var newAccessToken = TokenService.GenerateAccessToken(principal.Claims);
             var newRefreshToken = TokenService.GenerateRefreshToken(principal.Claims);
+            // 0130: cada refresh traz uma chave de sessão nova (a anterior vence sozinha).
+            var session = await IssueSessionKeyAsync(userFound);
 
 
             var newToken = new TokenDto()
             {
                 AccessToken = newAccessToken,
-                RefreshToken = newRefreshToken
+                RefreshToken = newRefreshToken,
+                ApiKey = session.Token,
+                ApiKeyExpiresAt = session.ExpiresAt
             };
 
             retorno.Success = true;

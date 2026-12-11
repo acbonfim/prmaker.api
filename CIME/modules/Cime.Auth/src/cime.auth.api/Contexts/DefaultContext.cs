@@ -32,6 +32,12 @@ namespace ProSales.Repository.Contexts
         public DbSet<LoginEvent> LoginEvents { get; set; }
         /// <summary>Desafios das cerimônias de passkey, de uso único (0125).</summary>
         public DbSet<PasskeyChallenge> PasskeyChallenges { get; set; }
+        /// <summary>Chaves de acesso registradas (0130) — também lidas/gravadas pela API principal.</summary>
+        public DbSet<AccessKey> AccessKeys { get; set; }
+        /// <summary>Uso de chaves antigas (0130), gravado pela API principal.</summary>
+        public DbSet<LegacyKeyUsage> LegacyKeyUsages { get; set; }
+        /// <summary>Configurações de segurança das chaves (0130), uma linha.</summary>
+        public DbSet<SecuritySettings> SecuritySettings { get; set; }
 
         /// <summary>Schema do PostgreSQL com todas as tabelas da autenticação (feature 0014).</summary>
         public const string Schema = "auth";
@@ -111,6 +117,50 @@ namespace ProSales.Repository.Contexts
                 b.Property(x => x.Kind).IsRequired().HasMaxLength(PasskeyChallenge.MaxKindLength);
                 b.Property(x => x.State).IsRequired();
                 b.HasIndex(x => x.ExpiresAt);
+            });
+
+            // 0130: chaves de acesso. Tamanhos e índices iguais ao mapeamento da API principal (AuthenticationContext).
+            modelBuilder.Entity<AccessKey>(b =>
+            {
+                b.ToTable("AccessKeys");
+                b.HasKey(x => x.Id);
+                b.Property(x => x.Id).ValueGeneratedNever();
+                b.Property(x => x.UserName).IsRequired().HasMaxLength(256);
+                b.Property(x => x.Kind).IsRequired().HasMaxLength(20);
+                b.Property(x => x.Name).IsRequired().HasMaxLength(AccessKey.MaxNameLength);
+                b.Property(x => x.Scopes).IsRequired().HasMaxLength(100);
+                b.Property(x => x.CreatedIp).HasMaxLength(64);
+                b.Property(x => x.LastUsedIp).HasMaxLength(64);
+                b.Property(x => x.LastUsedOrigin).HasMaxLength(20);
+                b.Property(x => x.RevokedBy).HasMaxLength(256);
+                b.Property(x => x.RevokeReason).HasMaxLength(200);
+                b.Property(x => x.Machine).HasMaxLength(200);
+                b.HasIndex(x => new { x.UserId, x.Kind });
+                b.HasIndex(x => x.WorkerId);
+                b.HasIndex(x => x.RequestId);
+                b.HasIndex(x => x.ExpiresAt);
+            });
+
+            modelBuilder.Entity<LegacyKeyUsage>(b =>
+            {
+                b.ToTable("LegacyKeyUsages");
+                b.HasKey(x => x.Id);
+                b.Property(x => x.TokenHash).IsRequired().HasMaxLength(64);
+                b.Property(x => x.Kind).IsRequired().HasMaxLength(20);
+                b.Property(x => x.Origin).IsRequired().HasMaxLength(20);
+                b.Property(x => x.UserName).HasMaxLength(256);
+                b.Property(x => x.LastIp).HasMaxLength(64);
+                b.Property(x => x.UserAgent).HasMaxLength(300);
+                b.HasIndex(x => new { x.TokenHash, x.Origin }).IsUnique();
+                b.HasIndex(x => x.LastSeenAt);
+            });
+
+            modelBuilder.Entity<SecuritySettings>(b =>
+            {
+                b.ToTable("SecuritySettings");
+                b.HasKey(x => x.Id);
+                b.Property(x => x.Id).ValueGeneratedNever();
+                b.Property(x => x.UpdatedBy).HasMaxLength(256);
             });
 
             modelBuilder.Entity<UserService>(us =>

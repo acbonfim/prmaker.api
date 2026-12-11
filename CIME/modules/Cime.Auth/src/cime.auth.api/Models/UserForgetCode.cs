@@ -11,4 +11,6 @@ public class UserForgetCode
     public int UserId { get; set; }
     public string ForgetCode { get; set; }
     public DateTime ExpirationDate { get; set; } = DateTime.Now.AddMinutes(30);
+    /// <summary>Tentativas erradas (0130): chegou a <c>PasswordService.MaxCodeAttempts</c>, o código é apagado.</summary>
+    public int Attempts { get; set; }
 }

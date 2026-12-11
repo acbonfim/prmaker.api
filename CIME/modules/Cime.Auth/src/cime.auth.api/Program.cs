@@ -27,6 +27,9 @@ builder.Configuration.AddJsonFile(secretsFile, optional: true, reloadOnChange: f
 
 // Chaves dos tokens vêm da configuração (0016); falha no startup se faltarem.
 Settings.Configure(builder.Configuration);
+// 0130: chaveiro (kid) para o token da web e as chaves de acesso; sem configuração nova, k1 derivada do Auth:Secret.
+SigningKeys.Configure(builder.Configuration);
+InternalCalls.Configure(builder.Configuration);
 
 // PostgreSQL (feature 0014), tabelas no schema "auth". A chave é nova de propósito: a versão
 // anterior (SQL Server) lia "DefaultConnection", então as duas convivem durante a virada/rollback.
@@ -112,10 +115,20 @@ builder.Services.AddAuthentication(
                     opt.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuerSigningKey = true,
-                        IssuerSigningKey = new SymmetricSecurityKey(Encoding.ASCII
-                        .GetBytes(Settings.Secret)),
+                        // 0130: pelo kid do cabeçalho (chaveiro); sem kid = token antigo, assinado com o Auth:Secret cru.
+                        IssuerSigningKeyResolver = (_, _, kid, _) => SigningKeys.Resolve(kid),
                         ValidateIssuer = false,
                         ValidateAudience = false
+                    };
+                    // Só o token da web (Bearer) entra aqui; chave de acesso (x-api-key) é da API principal.
+                    opt.Events = new JwtBearerEvents
+                    {
+                        OnTokenValidated = ctx =>
+                        {
+                            if (ctx.Principal?.FindFirst("tokenType")?.Value == "x-api-key")
+                                ctx.Fail("Chave de acesso não vale como login da web.");
+                            return Task.CompletedTask;
+                        }
                     };
                 });
 
@@ -140,6 +153,25 @@ builder.Services.AddMvc(options =>
         options.Filters.Add(new AuthorizeFilter(policy));
     }).AddNewtonsoftJson(opt => opt.SerializerSettings.ReferenceLoopHandling = Newtonsoft.Json.ReferenceLoopHandling.Ignore);
 
+// 0130: limite por IP nas rotas anônimas sensíveis (login, código de senha, primeiro acesso) — atrás do proxy do
+// Cloud Run o IP é o último salto do X-Forwarded-For (UserService.ClientIp).
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(AuthRateLimits.Sensitive, http => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        ProAuth.Services.Application.UserService.ClientIp(http) ?? "?",
+        _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+        {
+            PermitLimit = AuthRateLimits.SensitivePerWindow, Window = AuthRateLimits.Window, QueueLimit = 0
+        }));
+    o.AddPolicy(AuthRateLimits.Login, http => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        ProAuth.Services.Application.UserService.ClientIp(http) ?? "?",
+        _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+        {
+            PermitLimit = AuthRateLimits.LoginPerWindow, Window = AuthRateLimits.Window, QueueLimit = 0
+        }));
+});
+
 var app = builder.Build();
 
 
@@ -159,6 +191,8 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
 }
+
+app.UseRateLimiter();
 
 app.UseAuthorization();
 
