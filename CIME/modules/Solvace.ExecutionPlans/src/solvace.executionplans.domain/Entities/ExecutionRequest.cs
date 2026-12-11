@@ -395,12 +395,13 @@ public class ExecutionRequest
         return changed;
     }
 
-    private void ClearActivity()
+    /// <summary>Tira a atividade atual. <paramref name="keepRecent"/>: o pedido terminou — o histórico fica para a sessão mostrar depois.</summary>
+    private void ClearActivity(bool keepRecent = false)
     {
         CurrentActivity = null;
         CurrentActivityTool = null;
         CurrentActivityAt = null;
-        RecentActivities = null;
+        if (!keepRecent) RecentActivities = null;
     }
 
     public const int MaxModelLength = 100;
@@ -533,7 +534,7 @@ public class ExecutionRequest
         FinishedReason = reason;
         FinishedBy = actor;
         FinishedAt = now;
-        ClearActivity();
+        ClearActivity(keepRecent: true);
         LeaseUntil = null;
         NotBefore = null;
         WaitReason = null;

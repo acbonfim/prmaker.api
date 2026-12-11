@@ -251,6 +251,17 @@ public class WorkItemRepository(ExecutionPlanContext context) : IWorkItemReposit
         return rows.Where(r => ExecutionRequestKind.IsWorkItem(r.Kind)).FirstOrDefault() ?? rows.FirstOrDefault();
     }
 
+    public Task<string?> GetLastRecentActivitiesAsync(Guid workItemId, string cardNumber, Guid? planId, CancellationToken cancellationToken)
+    {
+        var query = context.Requests.AsNoTracking().Where(r => !ActiveStatuses.Contains(r.Status) && r.RecentActivities != null);
+        query = planId is { } pid
+            ? query.Where(r => r.WorkItemId == workItemId
+                               || (r.WorkItemId == null && r.CardNumber == cardNumber && MainKinds.Contains(r.Kind)
+                                   && (r.PlanId == pid || r.PlanId == null)))
+            : query.Where(r => r.WorkItemId == workItemId);
+        return query.OrderByDescending(r => r.FinishedAt ?? r.UpdatedAt).Select(r => r.RecentActivities).FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<List<(string CardNumber, long Number, string Status)>> GetPlanItemHeadsAsync(Guid planId, CancellationToken cancellationToken) =>
         (await context.WorkItems.AsNoTracking()
             .Where(i => i.PlanId == planId)

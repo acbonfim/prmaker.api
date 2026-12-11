@@ -206,6 +206,29 @@ public class WorkItemAnalysisLiveTests
     }
 
     [Fact]
+    public void Finished_request_keeps_its_history_and_the_session_shows_it_after_the_claude_stops()
+    {
+        var owner = Guid.NewGuid();
+        var worker = new ExecutionWorker(owner, "Bruno", null, "mac-bruno", "macOS", Now.AddDays(-1));
+        var request = new ExecutionRequest("77434", ExecutionRequestKind.Analyze, ExecutionRequestSource.Button, owner, "Bruno", owner, "Bruno",
+            null, null, null, null, false, Now.AddMinutes(-5));
+        request.Claim(worker, Now.AddMinutes(-4));
+        var current = new ExecutionActivity { Label = "Lendo o card", Tool = "Read", At = Now.AddSeconds(-5) };
+        request.RecordActivity(worker.Id, current, [current, new ExecutionActivity { Label = "PRMake: base impact", Tool = "mcp", At = Now.AddSeconds(-30) }]);
+
+        request.Complete(worker.Id, 0, "Pergunta ao usuário", Now);
+
+        Assert.Null(request.CurrentActivity);
+        Assert.Equal(2, ExecutionActivity.Parse(request.RecentActivities).Count);
+
+        // Sem pedido rodando: a sessão mostra a última rodada, sem "Agora".
+        var live = WorkItemLive.Build(Head(WorkItemStatus.Waiting), null, null, [], [], Now, previousActivities: request.RecentActivities);
+        Assert.Null(live.Request);
+        Assert.Null(live.Activity);
+        Assert.Equal(["Lendo o card", "PRMake: base impact"], live.Recent.Select(r => r.Label));
+    }
+
+    [Fact]
     public void Queued_request_keeps_the_wait_code()
     {
         var live = WorkItemLive.Build(Head(WorkItemStatus.Queued), Request(ExecutionRequestStatus.Queued), "offline", [], [], Now);
