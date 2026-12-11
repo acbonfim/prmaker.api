@@ -94,7 +94,38 @@ public static class Paths
 
     public static string OsDescription => $"{RuntimeInformation.OSDescription.Trim()} ({Rid})";
 
-    public static string HostName => Environment.MachineName.Split('.')[0];
+    /// <summary>
+    /// Nome da máquina (chave do executor no PRMake junto com o dono). 0132: quando o sistema devolve um IP (macOS sem nome
+    /// na rede: "192.168.1.109" → "192"), máquinas diferentes colidiam — usa o LocalHostName do macOS ou o nome inteiro.
+    /// </summary>
+    public static string HostName => _hostName.Value;
+
+    private static readonly Lazy<string> _hostName = new(() => ResolveHostName(Environment.MachineName, LocalHostName));
+
+    public static string ResolveHostName(string machineName, Func<string?> localHostName)
+    {
+        var first = machineName.Split('.')[0];
+        if (first.Length > 0 && !first.All(char.IsDigit)) return first;
+        return localHostName() is { Length: > 0 } local ? local : machineName;
+    }
+
+    private static string? LocalHostName()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/sbin/scutil", "--get LocalHostName")
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false });
+            if (p is null) return null;
+            var output = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit(3000);
+            return p.ExitCode == 0 && output.Length > 0 ? output : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 }
 
 public static class Agent

@@ -431,4 +431,12 @@ public class Setup0132Tests : IDisposable
         public void Advance(TimeSpan by) => _now += by;
         public override DateTimeOffset GetUtcNow() => _now;
     }
+
+    [Theory]
+    [InlineData("MacBook-Pro.local", "x", "MacBook-Pro")]
+    [InlineData("192.168.1.109", "MacBook-Pro", "MacBook-Pro")]
+    [InlineData("192.168.1.109", null, "192.168.1.109")]
+    [InlineData("DESKTOP-AB12", null, "DESKTOP-AB12")]
+    public void Host_name_never_collapses_to_an_ip_prefix(string machine, string? local, string expected) =>
+        Assert.Equal(expected, Paths.ResolveHostName(machine, () => local));
 }
