@@ -853,18 +853,19 @@ public class MakoApplication(
         {
             var (title, icon) = FindingTitle(task, f);
             var widget = f.Widget is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(f.Widget, WidgetJson);
-            // Versão nova do achado (ex.: mexida nova no card em que te mencionaram) = novidade — volta para a frente, não lida.
+            // Versão nova do achado (ex.: outra menção a você no mesmo card) = novidade — volta para a frente, não lida.
             var revised = f.Revision is { Length: > 0 } rev && task.MarkSeen($"{f.Signature}@{rev}");
             if (existing.TryGetValue(f.Signature, out var item))
             {
                 if (item.DismissedAt is not null) continue;
                 var wasResolved = item.ResolvedAt is not null;
                 item.Refresh(title, f.Detail, icon, f.Card, f.Link, widget, f.Action ?? item.Action, f.Priority);
-                if (wasResolved || revised || item.DueForBump(now))
+                if (ShouldBump(item, f, revised, now))
                 {
                     item.Bump(now);
                     back++;
                 }
+                else if (wasResolved) item.Reopen();
                 continue;
             }
             task.MarkSeen(f.Signature);
@@ -897,6 +898,16 @@ public class MakoApplication(
 
     private static readonly JsonSerializerOptions WidgetJson = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// O item que já está no feed volta para a frente? Revisão nova (e mais nova que a última volta) sempre; situação (SLA, parado,
+    /// PR) também quando foi resolvida ou passou o tempo da prioridade; acontecimento (menção, resposta, retorno) só pela revisão.
+    /// </summary>
+    public static bool ShouldBump(MakoFeedItem item, MakoFinding f, bool revised, DateTimeOffset now)
+    {
+        if (revised && (f.At is not { } at || at > item.BumpedAt)) return true;
+        return !f.Event && (item.ResolvedAt is not null || item.DueForBump(now));
+    }
+
     /// <summary>Título e ícone de um achado pelo monitor.</summary>
     public static (string Title, string Icon) FindingTitle(MakoTask task, MakoFinding f) => task.TemplateKey switch
     {
@@ -906,6 +917,7 @@ public class MakoApplication(
         MakoCatalog.WaitsTemplate => ($"Você está travado {f.Title} — {(EpicKey.IsEpic(f.Card) ? "épico " + f.Card : "card " + f.Card)}", "pending_actions"),
         MakoCatalog.StaleTemplate => ($"Parado: #{f.Card} {f.Title}", "hourglass_bottom"),
         MakoCatalog.MentionsTemplate => ($"Te mencionaram no #{f.Card}: {f.Title}", "alternate_email"),
+        MakoCatalog.SlaTemplate when f.Signature.StartsWith("return:", StringComparison.Ordinal) => ($"Card de retorno: #{f.Card} {f.Title}", "assignment_return"),
         MakoCatalog.SlaTemplate => ($"SLA em risco: #{f.Card} {f.Title}", "timer"),
         MakoCatalog.PrReviewTemplate => ($"PR para revisar: {f.Title}", "rate_review"),
         _ => ($"#{f.Card} {f.Title}", "notifications")

@@ -85,6 +85,12 @@ public interface IDevOpsDeskService
     /// <summary>Ajustes 3 da 0099: discussion do card, mais novos primeiro (até <paramref name="top"/>, máx. 200), sem os excluídos.</summary>
     Task<DevOpsCommentsResponse> GetCommentsAsync(int id, int top = 200, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Mako: a pessoa dona do token (PAT) da integração — id da identidade (o mesmo das menções <c>data-vss-mention</c>), nome e login.
+    /// null quando o DevOps não responde.
+    /// </summary>
+    Task<DevOpsPersonInfo?> GetMeAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Ajustes 3 da 0099: anexos do card e imagens/arquivos colados nos campos e na discussion (leitor das evidências da 0076).</summary>
     Task<IReadOnlyList<DevOpsAttachmentInfo>> GetAttachmentsAsync(int id, CancellationToken cancellationToken = default);
 

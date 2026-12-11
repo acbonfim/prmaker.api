@@ -113,9 +113,15 @@ public sealed record MakoUsageCount(string Name, int Count);
 /// 0123: achado de um monitor (servidor, sem IA). Assinatura = o que torna o achado único (o mesmo achado não vira outro item:
 /// o existente volta para a frente). <paramref name="Widget"/>: cartão próprio (ex.: o PR com repositório/número/destino).
 /// </summary>
-/// <param name="Revision">Versão do achado (ex.: última mexida no card). Mudou → é novidade: o item volta para a frente, não lido.</param>
+/// <param name="Revision">Versão do achado (ex.: o comentário da menção). Mudou → é novidade: o item volta para a frente, não lido.</param>
+/// <param name="At">Quando a versão aconteceu: revisão mais antiga que a última volta do item não traz o item de novo.</param>
+/// <param name="Event">
+/// Acontecimento (menção, resposta, card de retorno), não situação: entra uma vez e só volta com revisão nova — nunca pelo
+/// tempo da prioridade.
+/// </param>
 public sealed record MakoFinding(string Signature, string Card, string Title, string? Detail, int Priority = MakoPriority.Normal,
-    object? Widget = null, string? Link = null, string? Action = null, string? Revision = null);
+    object? Widget = null, string? Link = null, string? Action = null, string? Revision = null, DateTimeOffset? At = null,
+    bool Event = false);
 
 /// <summary>0123: o feed — "Em destaque" (o que importa agora) e o resto pela ordem de entrada/volta.</summary>
 public sealed class MakoFeedResponse
