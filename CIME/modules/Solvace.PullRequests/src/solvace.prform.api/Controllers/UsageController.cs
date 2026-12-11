@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using solvace.prform.domain.Entities.Usage;
 using solvace.prform.Infra.Contexts;
+using solvace.prform.Usage;
 
 namespace solvace.prform.Controllers;
 
@@ -14,12 +15,15 @@ namespace solvace.prform.Controllers;
 /// Dados de uso (0079). O navegador manda os passos do usuário em lote (<c>batch</c>: telas, cliques, ações, erros) — uma
 /// requisição curta a cada poucos minutos, nada quando a aba está parada. A presença ao vivo NÃO passa por aqui: fica no
 /// hub (relay), sem custo no Cloud Run. As leituras (admin) são sob demanda e agregam no banco.
+/// 0135: "online" e "último acesso" são só interação real na tela (<see cref="UsageSession.LastInputAt"/>); o uso por fora
+/// (executor, MCP, skills, API) fica em <see cref="ExternalUsage"/> e aparece separado (<c>external</c>).
 /// </summary>
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]")]
 [Authorize]
-public class UsageController(DefaultContext db, AuthenticationContext auth, ILogger<UsageController> logger) : ControllerBase
+public class UsageController(DefaultContext db, AuthenticationContext auth, ExternalUsageMeter externalMeter, ILogger<UsageController> logger)
+    : ControllerBase
 {
     private const int MaxEventsPerBatch = 500;
     private const int RetentionDays = 180;
@@ -80,7 +84,8 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
         var c = s.Client;
         session.Report(now, ClientAddress.From(HttpContext), Request.Headers.UserAgent.ToString(), c?.Browser, c?.Os, c?.Device,
             c?.ScreenSize, c?.Language, c?.TimeZone, c?.AppVersion, s.Screen, s.Route, s.ForegroundMs, s.BackgroundMs, s.AwayMs, s.Ended,
-            events.Count(e => e.Kind == "view"), events.Count(e => ActionKinds.Contains(e.Kind)), events.Count);
+            events.Count(e => e.Kind == "view"), events.Count(e => ActionKinds.Contains(e.Kind)), events.Count,
+            Clamp(s.LastInputAt, now.AddDays(-2), now));
         db.UsageEvents.AddRange(events);
         await db.SaveChangesAsync(ct);
     }
@@ -96,7 +101,10 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
             var limit = DateTimeOffset.UtcNow.AddDays(-RetentionDays);
             var events = await db.UsageEvents.Where(e => e.At < limit).ExecuteDeleteAsync(ct);
             var sessions = await db.UsageSessions.Where(x => x.LastSeenAt < limit).ExecuteDeleteAsync(ct);
-            if (events + sessions > 0) logger.LogInformation("Uso: {Events} eventos e {Sessions} sessões com mais de {Days} dias apagados", events, sessions, RetentionDays);
+            var external = await db.ExternalUsages.Where(x => x.LastAt < limit).ExecuteDeleteAsync(ct);
+            if (events + sessions + external > 0)
+                logger.LogInformation("Uso: {Events} eventos, {Sessions} sessões e {External} linhas de uso por fora com mais de {Days} dias apagados",
+                    events, sessions, external, RetentionDays);
         }
         catch (Exception e)
         {
@@ -132,8 +140,8 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
         var sessions = await sessionsQuery
             .OrderByDescending(x => x.LastSeenAt)
             .Take(MaxSessionsInSummary)
-            .Select(x => new SessionRow(x.UserExternalId, x.UserName, x.StartedAt, x.LastSeenAt, x.ForegroundMs, x.BackgroundMs, x.AwayMs,
-                x.Browser, x.Os, x.Device))
+            .Select(x => new SessionRow(x.UserExternalId, x.UserName, x.StartedAt, x.LastSeenAt, x.LastInputAt, x.ForegroundMs, x.BackgroundMs,
+                x.AwayMs, x.Browser, x.Os, x.Device))
             .ToListAsync(cancellationToken);
 
         var screens = await events.Where(e => e.Kind == "view")
@@ -172,10 +180,11 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
             var local = Local(h.Hour);
             if (dayIndex.TryGetValue(local.Date, out var acc))
             {
-                if (h.User is { } id) acc.Users.Add(id);
+                // 0135: ativo = interagiu na tela (tela, clique, ação); erro/leitura lenta de aba parada não conta.
+                if (h.User is { } id && h.IsReal) acc.Users.Add(id);
                 acc.Views += h.Views; acc.Actions += h.Actions; acc.Clicks += h.Clicks; acc.Errors += h.Errors; acc.Events += h.Total;
             }
-            heat[(int)local.DayOfWeek, local.Hour]++;
+            if (h.IsReal) heat[(int)local.DayOfWeek, local.Hour]++;
             heatEvents[(int)local.DayOfWeek, local.Hour] += h.Total;
         }
         foreach (var s in sessions)
@@ -211,11 +220,12 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
                 actions = ev.Sum(h => h.Actions),
                 clicks = ev.Sum(h => h.Clicks),
                 errors = ev.Sum(h => h.Errors),
-                lastSeenAt = ss.Count > 0 ? ss.Max(x => x.LastSeenAt) : (DateTimeOffset?)null
+                lastSeenAt = ss.Count > 0 ? ss.Max(x => x.RealLastAt) : (DateTimeOffset?)null
             };
         }).OrderByDescending(x => x.foregroundMs).ThenByDescending(x => x.views).ToList();
 
-        var activeUsers = hourly.Where(h => h.User is not null).Select(h => h.User).Concat(sessions.Select(x => x.User))
+        var activeUsers = hourly.Where(h => h.User is not null && h.IsReal).Select(h => h.User)
+            .Concat(sessions.Where(x => x.ForegroundMs > 0).Select(x => x.User))
             .Where(x => x is not null).Distinct().Count();
         var durations = sessions.Select(x => Math.Min((x.LastSeenAt - x.StartedAt).TotalMinutes, 24 * 60)).ToList();
 
@@ -358,16 +368,24 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
         return Ok(new { items, total, page, size });
     }
 
-    /// <summary>Último acesso de cada usuário (para os cartões da gestão mostrarem "visto há…" de quem está offline).</summary>
+    /// <summary>
+    /// Último acesso de cada usuário (para os cartões da gestão mostrarem "visto há…" de quem está offline). 0135:
+    /// <c>lastSeenAt</c> é a última interação real na tela; o uso por fora vem à parte (<c>lastExternalAt</c>/<c>lastExternalChannel</c>)
+    /// e não conta como acesso.
+    /// </summary>
     [HttpGet("last-seen")]
     [Authorize(Roles = "admin")]
     public async Task<IActionResult> LastSeen(CancellationToken cancellationToken)
     {
         var seen = await db.UsageSessions.AsNoTracking().Where(x => x.UserExternalId != null)
             .GroupBy(x => x.UserExternalId)
-            .Select(g => g.OrderByDescending(x => x.LastSeenAt)
-                .Select(x => new { x.UserExternalId, x.LastSeenAt, x.LastScreen, x.Ip }).First())
+            .Select(g => g.OrderByDescending(x => x.LastInputAt ?? x.LastSeenAt)
+                .Select(x => new { x.UserExternalId, LastSeenAt = x.LastInputAt ?? x.LastSeenAt, x.LastScreen, x.Ip }).First())
             .ToListAsync(cancellationToken);
+        var external = await db.ExternalUsages.AsNoTracking().Where(x => x.UserExternalId != Guid.Empty)
+            .GroupBy(x => x.UserExternalId)
+            .Select(g => g.OrderByDescending(x => x.LastAt).Select(x => new { x.UserExternalId, x.LastAt, x.Channel }).First())
+            .ToDictionaryAsync(x => x.UserExternalId, cancellationToken);
         var logins = new Dictionary<Guid, DateTime>();
         try
         {
@@ -380,17 +398,20 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
         {
             logger.LogWarning(e, "Não li auth.LoginEvents");
         }
-        var ids = seen.Select(x => x.UserExternalId!.Value).Union(logins.Keys);
+        var ids = seen.Select(x => x.UserExternalId!.Value).Union(logins.Keys).Union(external.Keys);
         return Ok(ids.Select(id =>
         {
             var s = seen.FirstOrDefault(x => x.UserExternalId == id);
+            var ext = external.GetValueOrDefault(id);
             return new
             {
                 userExternalId = id,
                 lastSeenAt = s?.LastSeenAt,
                 lastScreen = s?.LastScreen,
                 lastIp = s?.Ip,
-                lastLoginAt = logins.TryGetValue(id, out var at) ? AsUtc(at) : (DateTime?)null
+                lastLoginAt = logins.TryGetValue(id, out var at) ? AsUtc(at) : (DateTime?)null,
+                lastExternalAt = ext?.LastAt,
+                lastExternalChannel = ext?.Channel
             };
         }));
     }
@@ -430,11 +451,13 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
         {
             logger.LogWarning(e, "Não li auth.LoginEvents");
         }
+        var external = await ExternalOfUserAsync(externalId, since, cancellationToken);
         return Ok(new
         {
             logins,
             sessions = sessions.Select(SessionView),
             events,
+            external,
             totals = new
             {
                 sessions = totals?.sessions ?? 0,
@@ -448,7 +471,181 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
         });
     }
 
+    /// <summary>
+    /// 0135: uso por fora da tela no período — executor, Claude pelo MCP, skills e API/scripts. Indicadores, por dia, por
+    /// canal, por pessoa (com os canais), áreas mais chamadas, quem está usando por fora agora (15 min) e as linhas recentes.
+    /// </summary>
+    [HttpGet("external")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> External([FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, [FromQuery] Guid? user,
+        [FromQuery] string? channel, [FromQuery] int tzOffsetMinutes = -180, CancellationToken cancellationToken = default)
+    {
+        await FlushExternalAsync(cancellationToken);
+        var (start, end) = Range(from, to);
+        var offset = TimeSpan.FromMinutes(Math.Clamp(tzOffsetMinutes, -14 * 60, 14 * 60));
+        // A linha é da hora: entra se a hora tocou o período.
+        var hourStart = ExternalUsageMeter.HourOf(start);
+        var rows = db.ExternalUsages.AsNoTracking().Where(x => x.Hour >= hourStart && x.Hour <= end);
+        if (user is { } u) rows = rows.Where(x => x.UserExternalId == u);
+        if (!string.IsNullOrWhiteSpace(channel)) rows = rows.Where(x => x.Channel == channel);
+
+        var perUserChannel = await rows
+            .GroupBy(x => new { x.UserExternalId, x.Channel })
+            .Select(g => new
+            {
+                g.Key.UserExternalId, g.Key.Channel, Requests = g.Sum(x => x.Requests), Errors = g.Sum(x => x.Errors),
+                TotalMs = g.Sum(x => x.TotalMs), LastAt = g.Max(x => x.LastAt)
+            })
+            .ToListAsync(cancellationToken);
+        var lastRows = await rows
+            .GroupBy(x => x.UserExternalId)
+            .Select(g => g.OrderByDescending(x => x.LastAt)
+                .Select(x => new { x.UserExternalId, x.UserName, x.Area, x.Channel, x.LastUserAgent, x.LastIp }).First())
+            .ToDictionaryAsync(x => x.UserExternalId, cancellationToken);
+        var areas = await rows
+            .GroupBy(x => new { x.Channel, x.Area })
+            .Select(g => new
+            {
+                channel = g.Key.Channel, area = g.Key.Area, requests = g.Sum(x => x.Requests), errors = g.Sum(x => x.Errors),
+                users = g.Select(x => x.UserExternalId).Distinct().Count(), totalMs = g.Sum(x => x.TotalMs), lastAt = g.Max(x => x.LastAt)
+            })
+            .OrderByDescending(x => x.requests).Take(40)
+            .ToListAsync(cancellationToken);
+        var hourly = await rows
+            .GroupBy(x => new { x.Hour, x.UserExternalId })
+            .Select(g => new { g.Key.Hour, g.Key.UserExternalId, Requests = g.Sum(x => x.Requests), Errors = g.Sum(x => x.Errors) })
+            .ToListAsync(cancellationToken);
+        var recent = await rows.OrderByDescending(x => x.LastAt).Take(60)
+            .Select(x => new
+            {
+                x.Id, x.Hour, x.UserExternalId, x.UserName, x.Channel, x.KeyKind, x.Area, x.Requests, x.Errors, x.TotalMs, x.FirstAt,
+                x.LastAt, x.LastPath, x.LastStatus, x.LastUserAgent, x.LastIp
+            })
+            .ToListAsync(cancellationToken);
+
+        var nowLimit = DateTimeOffset.UtcNow.AddMinutes(-ExternalNowMinutes);
+        var nowQuery = db.ExternalUsages.AsNoTracking().Where(x => x.LastAt >= nowLimit);
+        if (user is { } nu) nowQuery = nowQuery.Where(x => x.UserExternalId == nu);
+        var now = await nowQuery
+            .GroupBy(x => new { x.UserExternalId, x.Channel })
+            .Select(g => new
+            {
+                userExternalId = g.Key.UserExternalId, channel = g.Key.Channel,
+                userName = g.OrderByDescending(x => x.LastAt).Select(x => x.UserName).First(),
+                area = g.OrderByDescending(x => x.LastAt).Select(x => x.Area).First(),
+                requests = g.Sum(x => x.Requests), lastAt = g.Max(x => x.LastAt)
+            })
+            .OrderByDescending(x => x.lastAt)
+            .ToListAsync(cancellationToken);
+
+        DateTime Local(DateTimeOffset at) => at.UtcDateTime + offset;
+        var days = new SortedDictionary<DateTime, (int Requests, int Errors, HashSet<Guid> Users)>();
+        for (var d = Local(start).Date; d <= Local(end).Date; d = d.AddDays(1)) days[d] = (0, 0, []);
+        foreach (var h in hourly)
+        {
+            var key = Local(h.Hour).Date;
+            if (!days.TryGetValue(key, out var acc)) continue;
+            acc.Users.Add(h.UserExternalId);
+            days[key] = (acc.Requests + h.Requests, acc.Errors + h.Errors, acc.Users);
+        }
+
+        var users = perUserChannel.GroupBy(x => x.UserExternalId).Select(g =>
+        {
+            var last = lastRows.GetValueOrDefault(g.Key);
+            return new
+            {
+                userExternalId = g.Key == Guid.Empty ? (Guid?)null : g.Key,
+                userName = last?.UserName ?? "",
+                requests = g.Sum(x => x.Requests),
+                errors = g.Sum(x => x.Errors),
+                lastAt = g.Max(x => x.LastAt),
+                lastArea = last?.Area,
+                lastChannel = last?.Channel,
+                lastUserAgent = last?.LastUserAgent,
+                lastIp = last?.LastIp,
+                channels = g.OrderByDescending(x => x.Requests)
+                    .Select(x => new { channel = x.Channel, requests = x.Requests, errors = x.Errors, lastAt = x.LastAt })
+            };
+        }).OrderByDescending(x => x.lastAt).ToList();
+
+        var channels = perUserChannel.GroupBy(x => x.Channel).Select(g => new
+        {
+            channel = g.Key, requests = g.Sum(x => x.Requests), errors = g.Sum(x => x.Errors), users = g.Select(x => x.UserExternalId).Distinct().Count(),
+            avgMs = g.Sum(x => x.Requests) > 0 ? (double)g.Sum(x => x.TotalMs) / g.Sum(x => x.Requests) : 0, lastAt = g.Max(x => x.LastAt)
+        }).OrderByDescending(x => x.requests).ToList();
+
+        return Ok(new
+        {
+            from = start,
+            to = end,
+            kpis = new
+            {
+                users = users.Count,
+                requests = users.Sum(x => x.requests),
+                errors = users.Sum(x => x.errors),
+                channels = channels.Count,
+                activeNow = now.Select(x => x.userExternalId).Distinct().Count()
+            },
+            days = days.Select(d => new { day = d.Key.ToString("yyyy-MM-dd"), requests = d.Value.Requests, errors = d.Value.Errors, users = d.Value.Users.Count }),
+            channels,
+            users,
+            areas,
+            now,
+            recent
+        });
+    }
+
     // ---------------------------------------------------------------- apoio
+
+    /// <summary>Por fora "agora" = alguma chamada nos últimos minutos.</summary>
+    private const int ExternalNowMinutes = 15;
+
+    /// <summary>O que esta instância somou e ainda não gravou entra antes da leitura (falha não impede a leitura).</summary>
+    private async Task FlushExternalAsync(CancellationToken ct)
+    {
+        try
+        {
+            await externalMeter.FlushAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Não gravei o uso por fora pendente antes da leitura");
+        }
+    }
+
+    /// <summary>0135: uso por fora de uma pessoa (canais, áreas e linhas recentes) desde <paramref name="since"/>.</summary>
+    private async Task<object> ExternalOfUserAsync(Guid externalId, DateTimeOffset since, CancellationToken ct)
+    {
+        try
+        {
+            await FlushExternalAsync(ct);
+            var rows = db.ExternalUsages.AsNoTracking().Where(x => x.UserExternalId == externalId && x.LastAt >= since);
+            var channels = await rows.GroupBy(x => x.Channel)
+                .Select(g => new { channel = g.Key, requests = g.Sum(x => x.Requests), errors = g.Sum(x => x.Errors), lastAt = g.Max(x => x.LastAt) })
+                .OrderByDescending(x => x.lastAt)
+                .ToListAsync(ct);
+            var recent = await rows.OrderByDescending(x => x.LastAt).Take(60)
+                .Select(x => new
+                {
+                    x.Id, x.Hour, x.Channel, x.KeyKind, x.Area, x.Requests, x.Errors, x.TotalMs, x.FirstAt, x.LastAt, x.LastPath,
+                    x.LastStatus, x.LastUserAgent, x.LastIp
+                })
+                .ToListAsync(ct);
+            return new
+            {
+                totals = new { requests = channels.Sum(x => x.requests), errors = channels.Sum(x => x.errors) },
+                lastAt = channels.Count > 0 ? channels.Max(x => x.lastAt) : (DateTimeOffset?)null,
+                channels,
+                recent
+            };
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // A tabela ainda não existe (migração não rodou): seção vazia, não erro.
+            logger.LogWarning(e, "Não li o uso por fora de {User}", externalId);
+            return new { totals = new { requests = 0, errors = 0 }, lastAt = (DateTimeOffset?)null, channels = Array.Empty<object>(), recent = Array.Empty<object>() };
+        }
+    }
 
     private IQueryable<LoginEventRecord> LoginsQuery(DateTimeOffset start, DateTimeOffset end, Guid? user)
     {
@@ -476,7 +673,7 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
 
     private static object SessionView(UsageSession x) => new
     {
-        x.Id, x.UserExternalId, x.UserName, x.StartedAt, x.LastSeenAt, x.EndedAt, x.Ip, x.UserAgent, x.Browser, x.Os, x.Device,
+        x.Id, x.UserExternalId, x.UserName, x.StartedAt, x.LastSeenAt, x.LastInputAt, x.EndedAt, x.Ip, x.UserAgent, x.Browser, x.Os, x.Device,
         x.ScreenSize, x.Language, x.TimeZone, x.AppVersion, x.LastScreen, x.LastRoute, x.ForegroundMs, x.BackgroundMs, x.AwayMs,
         x.Views, x.Actions, x.Events
     };
@@ -523,11 +720,18 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
 
     private sealed record HourRow(DateTime Day, int HourOfDay, Guid? User, int Total, int Views, int Actions, int Clicks, int Errors)
     {
+        /// <summary>0135: a hora teve interação real (tela, clique, ação), não só erro/leitura lenta de aba parada.</summary>
+        public bool IsReal => Views + Actions + Clicks > 0;
+
         /// <summary>Início da hora em UTC (o banco agrupa por dia/hora em UTC).</summary>
         public DateTimeOffset Hour => new(DateTime.SpecifyKind(Day.Date.AddHours(HourOfDay), DateTimeKind.Utc));
     }
-    private sealed record SessionRow(Guid? User, string UserName, DateTimeOffset StartedAt, DateTimeOffset LastSeenAt, long ForegroundMs,
-        long BackgroundMs, long AwayMs, string? Browser, string? Os, string? Device);
+    private sealed record SessionRow(Guid? User, string UserName, DateTimeOffset StartedAt, DateTimeOffset LastSeenAt, DateTimeOffset? LastInputAt,
+        long ForegroundMs, long BackgroundMs, long AwayMs, string? Browser, string? Os, string? Device)
+    {
+        /// <summary>0135: última interação real; sessões anteriores à 0135 só têm o último lote.</summary>
+        public DateTimeOffset RealLastAt => LastInputAt ?? LastSeenAt;
+    }
     private sealed record LoginRow(DateTime At, bool Success, Guid? UserExternalId, string UserName);
 
     private sealed class DayAcc
@@ -539,8 +743,9 @@ public class UsageController(DefaultContext db, AuthenticationContext auth, ILog
 
 public record UsageClientDto(string? Browser, string? Os, string? Device, string? ScreenSize, string? Language, string? TimeZone, string? AppVersion);
 
+/// <param name="LastInputAt">0135: última interação real na aba (clique, tecla, rolagem, mouse).</param>
 public record UsageSessionDto(Guid Id, DateTimeOffset? StartedAt, string? Screen, string? Route, long ForegroundMs, long BackgroundMs,
-    long AwayMs, bool Ended, UsageClientDto? Client);
+    long AwayMs, bool Ended, UsageClientDto? Client, DateTimeOffset? LastInputAt = null);
 
 public record UsageEventDto(DateTimeOffset? At, string? Kind, string? Screen, string? Route, string? Card, string? Name, string? Detail,
     int? DurationMs, int? Status);

@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Cime.BuildingBlocks.Security.AccessKeys;
 using ModelContextProtocol.Server;
@@ -42,7 +41,7 @@ public sealed partial class AccessKeyScopeMiddleware(RequestDelegate next)
         string? tool = null;
         var isMcp = context.Request.Path.StartsWithSegments("/mcp");
         if (isMcp && HttpMethods.IsPost(method))
-            (_, tool) = await McpCallAsync(context);
+            (_, tool) = await McpRequestInfo.ReadAsync(context);
 
         if (scopes.Any(scope => Allows(scope, method, path, isMcp, tool)))
         {
@@ -69,30 +68,6 @@ public sealed partial class AccessKeyScopeMiddleware(RequestDelegate next)
     };
 
     private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
-
-    /// <summary>Método e ferramenta do JSON-RPC do MCP (o corpo volta para o endpoint ler).</summary>
-    private static async Task<(string? Method, string? Tool)> McpCallAsync(HttpContext context)
-    {
-        context.Request.EnableBuffering();
-        try
-        {
-            using var doc = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
-            var root = doc.RootElement;
-            var rpcMethod = root.TryGetProperty("method", out var m) ? m.GetString() : null;
-            string? tool = null;
-            if (rpcMethod == "tools/call" && root.TryGetProperty("params", out var p) && p.TryGetProperty("name", out var n))
-                tool = n.GetString() ?? string.Empty;
-            return (rpcMethod, tool);
-        }
-        catch (JsonException)
-        {
-            return (null, null);
-        }
-        finally
-        {
-            context.Request.Body.Position = 0;
-        }
-    }
 
     /// <summary>Ferramentas marcadas <c>ReadOnly = true</c> em qualquer classe de ferramentas do MCP deste assembly.</summary>
     private static IReadOnlySet<string> FindReadOnlyTools() =>

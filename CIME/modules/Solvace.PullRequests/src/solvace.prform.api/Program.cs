@@ -96,6 +96,10 @@ builder.Services.AddScoped<solvace.prform.Translation.ITranslationUsageStore, so
 builder.Services.AddSingleton<solvace.prform.Translation.TranslationUsageMeter>();
 builder.Services.AddSingleton<solvace.prform.Translation.ITranslationUsageMeter>(sp => sp.GetRequiredService<solvace.prform.Translation.TranslationUsageMeter>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<solvace.prform.Translation.TranslationUsageMeter>());
+// 0135: uso por fora da tela (executor, MCP, skills, API) — somado em memória, gravado por hora a cada minuto.
+builder.Services.AddScoped<solvace.prform.Usage.IExternalUsageStore, solvace.prform.Usage.ExternalUsageStore>();
+builder.Services.AddSingleton<solvace.prform.Usage.ExternalUsageMeter>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<solvace.prform.Usage.ExternalUsageMeter>());
 builder.Services.AddHttpClient(solvace.prform.Translation.TranslationService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
 // 0099 (ajustes 2): acompanhamento do épico (PRs, DevOps, AWS em lote) e perfil de quem pede (papéis do schema auth).
 builder.Services.AddScoped<solvace.prform.Execution.EpicMonitorService>();
@@ -317,6 +321,8 @@ app.UseHttpsRedirection()
     .UseSwaggerConfig(projectName!)
     .UseCors("CorsPolicy")
     .UseMiddleware<ExceptionHandlerMiddleware>()
+    // 0135: uso por fora da tela (executor, MCP, skills, API), separado do uso real em tela.
+    .UseMiddleware<solvace.prform.Usage.ExternalUsageMiddleware>()
     // 0130: o que cada permissão da chave libera (skills, somente leitura, Base).
     .UseMiddleware<solvace.prform.Security.AccessKeyScopeMiddleware>()
     // 0039: credencial do executor só na fila/plano/skills/MCP e revogável na hora.

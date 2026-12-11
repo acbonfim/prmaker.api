@@ -23,6 +23,7 @@ public class DefaultContext(DbContextOptions<DefaultContext> options) : DbContex
     /// <summary>Dados de uso (0079): abas abertas e os passos do usuário.</summary>
     public DbSet<UsageSession> UsageSessions { get; set; }
     public DbSet<UsageEvent> UsageEvents { get; set; }
+    public DbSet<ExternalUsage> ExternalUsages { get; set; }
     /// <summary>Histórico das alterações das chaves de plugin (0086).</summary>
     public DbSet<PluginSettingChange> PluginSettingChanges { get; set; }
     /// <summary>Gasto do tradutor por mês (0120).</summary>
@@ -98,6 +99,22 @@ public class DefaultContext(DbContextOptions<DefaultContext> options) : DbContex
             b.HasIndex(x => x.At);
             b.HasIndex(x => new { x.UserExternalId, x.At });
             b.HasIndex(x => new { x.SessionId, x.At });
+        });
+        // 0135: uso por fora da tela (executor, MCP, skills, API) — por hora, somado com upsert (ExternalUsageStore).
+        modelBuilder.Entity<ExternalUsage>(b =>
+        {
+            b.ToTable("ExternalUsage");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserName).IsRequired().HasMaxLength(UsageSession.MaxUserNameLength);
+            b.Property(x => x.Channel).IsRequired().HasMaxLength(ExternalUsage.MaxChannelLength);
+            b.Property(x => x.KeyKind).IsRequired().HasMaxLength(ExternalUsage.MaxKeyKindLength);
+            b.Property(x => x.Area).IsRequired().HasMaxLength(ExternalUsage.MaxAreaLength);
+            b.Property(x => x.LastPath).HasMaxLength(ExternalUsage.MaxPathLength);
+            b.Property(x => x.LastUserAgent).HasMaxLength(ExternalUsage.MaxUserAgentLength);
+            b.Property(x => x.LastIp).HasMaxLength(UsageSession.MaxIpLength);
+            b.HasIndex(x => new { x.Hour, x.UserExternalId, x.Channel, x.KeyKind, x.Area }).IsUnique();
+            b.HasIndex(x => new { x.UserExternalId, x.LastAt });
+            b.HasIndex(x => x.LastAt);
         });
 
         // 0074: promoção de PRs em lote (release/hotfix) — um lote tem N itens (card × repositório × destino).
