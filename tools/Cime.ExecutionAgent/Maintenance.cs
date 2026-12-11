@@ -36,7 +36,7 @@ public static class Doctor
             var psi = ClaudeLocator.StartInfo(claude, ["auth", "status"]);
             var (code, output) = await Shell.RunAsync(psi.FileName, psi.ArgumentList, timeout: TimeSpan.FromSeconds(20), ct: ct);
             var loggedOut = output.Contains("not logged", StringComparison.OrdinalIgnoreCase) || output.Contains("no auth", StringComparison.OrdinalIgnoreCase);
-            Add("Login do Claude Code", code == 0 && !loggedOut, code == 0 && !loggedOut ? "ok" : "rode 'claude' no terminal e faça login (/login)", warning: code != 0 && !loggedOut);
+            Add("Login do Claude Code", code == 0 && !loggedOut, code == 0 && !loggedOut ? "ok" : "entre com a sua conta do Claude: Primeiros passos → Entrar no Claude (ou rode 'claude auth login')", warning: code != 0 && !loggedOut);
 
             // 0131: ok só autorizado pelo navegador (sem chave em arquivo); com a chave da máquina ou sem cadastro, aviso.
             var mcp = await ClaudeMcp.ReadAsync(ClaudeMcp.DefaultRunner(config), ct);

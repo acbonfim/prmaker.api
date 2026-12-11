@@ -20,6 +20,8 @@ public class ExecutionPlanContext : DbContext
     public DbSet<ExecutionNote> Notes { get; set; }
     public DbSet<ExecutionRequest> Requests { get; set; }
     public DbSet<ExecutionWorker> Workers { get; set; }
+    /// <summary>0132: conexão de máquina nova pelo Permitir.</summary>
+    public DbSet<ExecutionPairing> Pairings { get; set; }
     public DbSet<ExecutionUserSettings> UserSettings { get; set; }
     public DbSet<ExecutionCodeRef> CodeRefs { get; set; }
     public DbSet<ExecutionSuggestion> Suggestions { get; set; }
@@ -930,6 +932,25 @@ public class ExecutionPlanContext : DbContext
             entity.Ignore(e => e.DoctorPending);
 
             entity.HasIndex(e => new { e.OwnerUserId, e.Host });
+        });
+
+        modelBuilder.Entity<ExecutionPairing>(entity =>
+        {
+            entity.ToTable("ExecutionPairings");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.UserCode).IsRequired().HasMaxLength(9);
+            entity.Property(e => e.DeviceSecretHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.Host).IsRequired().HasMaxLength(ExecutionPairing.MaxNameLength);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(ExecutionPairing.MaxNameLength);
+            entity.Property(e => e.Os).HasMaxLength(100);
+            entity.Property(e => e.Arch).HasMaxLength(50);
+            entity.Property(e => e.AgentVersion).HasMaxLength(50);
+            entity.Property(e => e.Ip).HasMaxLength(64);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.ApprovedByName).HasMaxLength(200);
+            entity.HasIndex(e => e.UserCode).IsUnique();
+            entity.HasIndex(e => e.CreatedAt);
         });
 
         modelBuilder.Entity<ExecutionUserSettings>(entity =>

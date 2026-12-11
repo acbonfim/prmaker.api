@@ -33,6 +33,20 @@ public class ExecutionAgentCatalog : IExecutionAgentInfo
     }
 
     public IEnumerable<string> Available() => Rids.Where(r => BinaryPath(r) is not null);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _hashes = new();
+
+    /// <summary>0132: sha256 (hex) do binário publicado — o instalador confere antes de rodar.</summary>
+    public string? Sha256(string rid)
+    {
+        var path = BinaryPath(rid);
+        if (path is null) return null;
+        return _hashes.GetOrAdd(rid, _ =>
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+        });
+    }
 }
 
 /// <summary>

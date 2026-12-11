@@ -94,7 +94,38 @@ public static class Paths
 
     public static string OsDescription => $"{RuntimeInformation.OSDescription.Trim()} ({Rid})";
 
-    public static string HostName => Environment.MachineName.Split('.')[0];
+    /// <summary>
+    /// Nome da máquina (chave do executor no PRMake junto com o dono). 0132: quando o sistema devolve um IP (macOS sem nome
+    /// na rede: "192.168.1.109" → "192"), máquinas diferentes colidiam — usa o LocalHostName do macOS ou o nome inteiro.
+    /// </summary>
+    public static string HostName => _hostName.Value;
+
+    private static readonly Lazy<string> _hostName = new(() => ResolveHostName(Environment.MachineName, LocalHostName));
+
+    public static string ResolveHostName(string machineName, Func<string?> localHostName)
+    {
+        var first = machineName.Split('.')[0];
+        if (first.Length > 0 && !first.All(char.IsDigit)) return first;
+        return localHostName() is { Length: > 0 } local ? local : machineName;
+    }
+
+    private static string? LocalHostName()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/sbin/scutil", "--get LocalHostName")
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false });
+            if (p is null) return null;
+            var output = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit(3000);
+            return p.ExitCode == 0 && output.Length > 0 ? output : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 }
 
 public static class Agent
@@ -427,6 +458,13 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
         (await PostAsync("ExecutionWorker/local-token", new LocalTokenRequest { Purpose = purpose }, AgentJson.Default.LocalTokenRequest,
             AgentJson.Default.LocalTokenResponse, ct))!;
 
+    /// <summary>0132: texto de uma rota (ex.: a ferramenta das skills, <c>Skills/tool</c>); null = não veio.</summary>
+    public async Task<string?> GetTextAsync(string path, CancellationToken ct)
+    {
+        using var response = await _http.GetAsync(path, ct);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(ct) : null;
+    }
+
     /// <summary>GET simples devolvendo o status (para o doctor).</summary>
     public async Task<HttpStatusCode> ProbeAsync(string path, CancellationToken ct)
     {
@@ -541,6 +579,25 @@ public static class Shell
     }
 
     /// <summary>Executável no PATH (com as extensões do Windows).</summary>
+    /// <summary>
+    /// 0132: arquivo que dá para rodar — atalho (symlink) quebrado não conta. Ex.: /usr/local/bin/claude apontando para uma
+    /// versão do Claude Code que o app Claude já apagou: o executor escolhia esse e o Claude Code "não respondia".
+    /// </summary>
+    public static bool IsUsableFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return false;
+            var info = new FileInfo(path);
+            if (info.LinkTarget is null) return true;
+            return info.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true };
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public static string? Which(string name)
     {
         var exts = Paths.IsWindows ? new[] { ".exe", ".cmd", ".bat", "" } : new[] { "" };
@@ -550,7 +607,7 @@ public static class Shell
             foreach (var ext in exts)
             {
                 var candidate = Path.Combine(dir.Trim(), name + ext);
-                if (File.Exists(candidate)) return candidate;
+                if (IsUsableFile(candidate)) return candidate;
             }
         }
         return null;
