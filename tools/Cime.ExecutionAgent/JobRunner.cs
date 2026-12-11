@@ -821,13 +821,13 @@ public static class ClaudeLocator
 {
     public static string? Find(AgentConfig config)
     {
-        if (config.ClaudePath is { Length: > 0 } configured && File.Exists(configured)) return configured;
+        if (config.ClaudePath is { Length: > 0 } configured && Shell.IsUsableFile(configured)) return configured;
         if (Shell.Which("claude") is { } inPath) return inPath;
         var home = Paths.Home;
         string[] candidates = Paths.IsWindows
             ? [Path.Combine(home, ".local", "bin", "claude.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "claude.cmd")]
             : [Path.Combine(home, ".local", "bin", "claude"), Path.Combine(home, ".claude", "local", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"];
-        return candidates.FirstOrDefault(File.Exists);
+        return candidates.FirstOrDefault(Shell.IsUsableFile);
     }
 
     /// <summary>Claude instalado pelo npm no Windows é um .cmd: roda pelo cmd.</summary>

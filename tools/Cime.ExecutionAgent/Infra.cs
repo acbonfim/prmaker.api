@@ -579,6 +579,25 @@ public static class Shell
     }
 
     /// <summary>Executável no PATH (com as extensões do Windows).</summary>
+    /// <summary>
+    /// 0132: arquivo que dá para rodar — atalho (symlink) quebrado não conta. Ex.: /usr/local/bin/claude apontando para uma
+    /// versão do Claude Code que o app Claude já apagou: o executor escolhia esse e o Claude Code "não respondia".
+    /// </summary>
+    public static bool IsUsableFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return false;
+            var info = new FileInfo(path);
+            if (info.LinkTarget is null) return true;
+            return info.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true };
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public static string? Which(string name)
     {
         var exts = Paths.IsWindows ? new[] { ".exe", ".cmd", ".bat", "" } : new[] { "" };
@@ -588,7 +607,7 @@ public static class Shell
             foreach (var ext in exts)
             {
                 var candidate = Path.Combine(dir.Trim(), name + ext);
-                if (File.Exists(candidate)) return candidate;
+                if (IsUsableFile(candidate)) return candidate;
             }
         }
         return null;

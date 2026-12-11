@@ -439,4 +439,21 @@ public class Setup0132Tests : IDisposable
     [InlineData("DESKTOP-AB12", null, "DESKTOP-AB12")]
     public void Host_name_never_collapses_to_an_ip_prefix(string machine, string? local, string expected) =>
         Assert.Equal(expected, Paths.ResolveHostName(machine, () => local));
+
+    [Fact]
+    public void Broken_symlink_is_not_a_usable_tool()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("which-").FullName;
+        var real = Path.Combine(dir, "real");
+        File.WriteAllText(real, "#!/bin/sh\n");
+        var good = Path.Combine(dir, "good");
+        var broken = Path.Combine(dir, "broken");
+        File.CreateSymbolicLink(good, real);
+        File.CreateSymbolicLink(broken, Path.Combine(dir, "sumiu"));
+        Assert.True(Shell.IsUsableFile(real));
+        Assert.True(Shell.IsUsableFile(good));
+        Assert.False(Shell.IsUsableFile(broken));
+        Assert.False(Shell.IsUsableFile(Path.Combine(dir, "nada")));
+    }
 }
