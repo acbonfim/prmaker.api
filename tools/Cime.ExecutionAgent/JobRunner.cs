@@ -126,7 +126,8 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
             await FinishAsync(new FinishRequest
             {
                 Outcome = "failed", Retryable = false,
-                Error = "Claude Code não encontrado nesta máquina (instale e faça login, ou configure claudePath no executor)"
+                Error = FixCodes.Tag(FixCodes.ClaudeMissing,
+                    "O Claude Code não está instalado nesta máquina — o PRMake instala pelo botão Instalar o Claude Code")
             });
             return;
         }
@@ -478,8 +479,18 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         // Login expirado/sem login não se resolve sozinho: não adianta tentar de novo.
         var retryable = !(error.Contains("login", StringComparison.OrdinalIgnoreCase) || error.Contains("auth", StringComparison.OrdinalIgnoreCase)
                           || error.Contains("credit", StringComparison.OrdinalIgnoreCase));
+        // 0134: sem login no Claude → a tela mostra o botão Entrar no Claude.
+        if (IsClaudeLoggedOut(error))
+            error = FixCodes.Tag(FixCodes.ClaudeLogin, "O Claude Code desta máquina está sem login — clique em Entrar no Claude. (" + error + ")");
         return With(finish, "failed", null, error, retryable);
     }
+
+    /// <summary>0134: o Claude Code recusou por falta de login (sem conta, token vencido).</summary>
+    public static bool IsClaudeLoggedOut(string? error) =>
+        error is not null && (error.Contains("not logged in", StringComparison.OrdinalIgnoreCase)
+                              || error.Contains("Please run /login", StringComparison.OrdinalIgnoreCase)
+                              || error.Contains("Invalid API key", StringComparison.OrdinalIgnoreCase)
+                              || error.Contains("OAuth token has expired", StringComparison.OrdinalIgnoreCase));
 
     private static FinishRequest With(FinishRequest f, string outcome, string? reason, string? error, bool retryable)
     {

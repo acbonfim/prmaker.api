@@ -118,8 +118,11 @@ public sealed class AwsDeployRunner(AgentConfig config, PrmakeClient client)
         if (code == 0)
             return new AwsRefreshReport { Status = "done" };
         var tail = output.Trim();
-        var error = tail.Split('\n').LastOrDefault(l => l.Contains("ERRO", StringComparison.Ordinal)) ?? tail;
-        return Failed(code == -2 ? $"A coleta passou de {Timeout.TotalMinutes:0} min." : error.Length <= 400 ? error : "…" + error[^400..]);
+        // 0134: "ERRO[código]: texto" do script vira "[fix:código] texto" (a aba AWS mostra o botão da correção).
+        var error = FixCodes.FromScriptOutput(tail) ?? tail;
+        return Failed(code == -2 ? $"A coleta passou de {Timeout.TotalMinutes:0} min."
+            : error.Length <= 400 ? error
+            : error.StartsWith("[fix:", StringComparison.Ordinal) ? error[..400] + "…" : "…" + error[^400..]);
     }
 
     private static DateTimeOffset _lastSkillUpdate = DateTimeOffset.MinValue;

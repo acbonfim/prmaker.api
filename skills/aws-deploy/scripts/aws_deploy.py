@@ -182,9 +182,11 @@ class Aws:
             self.failed.append(f"{service} {command}: tempo esgotado")
             return None
         except FileNotFoundError:
-            sys.exit("ERRO: CLI da AWS (aws) não encontrada nesta máquina")
+            fail("aws-cli-missing", MSG_CLI_MISSING)
         if p.returncode != 0:
             err = (p.stderr or "").strip()
+            if SSO_EXPIRED.search(err):
+                fail("aws-sso-expired", sso_expired_message(self.profile))
             if DENIED.search(err):
                 self.denied.add(service)
             elif not re.search(r"NotFound|does not exist|ResourceNotFound", err):
@@ -196,22 +198,61 @@ class Aws:
             return None
 
 
+# 0134: falhas com código — o executor mostra a correção certa na tela ("[fix:<código>]" + botão).
+MSG_CLI_MISSING = "a CLI da AWS (aws) não está instalada nesta máquina — o PRMake instala pelo botão Instalar a CLI da AWS"
+SSO_EXPIRED = re.compile(r"Token has expired|UnauthorizedSSOToken|SSO session .*(expired|invalid)|sso.*expired|"
+                         r"Error loading SSO Token|refresh failed", re.I)
+CLI_TIMEOUT = int(os.environ.get("PRMAKE_AWS_CLI_TIMEOUT", "60"))
+
+
+def fail(code, text):
+    """Encerra com a mensagem que o executor reconhece: ERRO[código]: texto (a tela troca pelo botão da correção)."""
+    sys.exit(f"ERRO[{code}]: {text}")
+
+
+def sso_expired_message(profile):
+    who = f" (perfil {profile})" if profile else ""
+    return f"o login da AWS{who} venceu — clique em Entrar na AWS (abre o navegador)"
+
+
+def run_cli(args):
+    """CLI da AWS com 60 s e uma nova tentativa (máquina ocupada não vira "não encontrada")."""
+    last = None
+    for attempt in range(2):
+        try:
+            return subprocess.run(["aws", *args], capture_output=True, text=True, timeout=CLI_TIMEOUT)
+        except FileNotFoundError:
+            fail("aws-cli-missing", MSG_CLI_MISSING)
+        except subprocess.TimeoutExpired as e:
+            last = e
+            time.sleep(2)
+    fail("aws-cli-slow", f"a CLI da AWS não respondeu em {CLI_TIMEOUT} s (duas tentativas) — a máquina pode estar "
+                         f"ocupada; clique em Tentar de novo")
+    raise last  # nunca chega aqui
+
+
 def pick_profile():
     """AWS_PROFILE > perfil cuja conta é a da Solvace > padrão."""
     if os.environ.get("AWS_PROFILE"):
         return os.environ["AWS_PROFILE"]
-    try:
-        out = subprocess.run(["aws", "configure", "list-profiles"], capture_output=True, text=True, timeout=30).stdout
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        sys.exit("ERRO: CLI da AWS (aws) não encontrada nesta máquina — instale e configure (aws configure)")
+    out = run_cli(["configure", "list-profiles"]).stdout
     profiles = [p.strip() for p in out.splitlines() if p.strip()]
     profiles.sort(key=lambda p: p != "default")
+    expired = []
     for p in profiles:
-        r = subprocess.run(["aws", "sts", "get-caller-identity", "--profile", p, "--output", "json"],
-                           capture_output=True, text=True, timeout=30)
-        if r.returncode == 0 and json.loads(r.stdout).get("Account") == ACCOUNT:
-            return p
-    sys.exit(f"ERRO: nenhum perfil da CLI da AWS com acesso à conta {ACCOUNT} (aws configure list-profiles)")
+        r = run_cli(["sts", "get-caller-identity", "--profile", p, "--output", "json"])
+        if r.returncode == 0:
+            try:
+                if json.loads(r.stdout).get("Account") == ACCOUNT:
+                    return p
+            except json.JSONDecodeError:
+                pass
+        elif SSO_EXPIRED.search(r.stderr or ""):
+            expired.append(p)
+    if expired:
+        fail("aws-sso-expired", sso_expired_message(expired[0]))
+    fail("aws-no-profile", f"nenhum perfil da CLI da AWS desta máquina tem acesso à conta da Solvace ({ACCOUNT}) — "
+                           f"peça o acesso a essa conta ou entre com o SSO da AWS")
 
 
 def pmap(fn, items, workers=12):
