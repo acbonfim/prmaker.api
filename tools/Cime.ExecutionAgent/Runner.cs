@@ -67,7 +67,8 @@ public sealed class Runner(AgentConfig config)
             // 0110: + "Repositórios" (clonar agora, atualizar o gerenciado, escolher entre dois clones).
             // 0121: + "Preparar esta máquina" no painel da VPN.
             new LiveView(config, new LocalChannel([new GitHubLocal(client), new CredentialsLocal(apiBase: ConfigStore.ResolveApiBase(config)),
-                new ReposLocal(client), new VpnLocal(config.WorkerId)], client, config.Name)).RunAsync(stopping),
+                new ReposLocal(client), new VpnLocal(config.WorkerId),
+                new ClaudeLocal(config, machineKey: client.ClaudeKeyAsync)], client, config.Name)).RunAsync(stopping),
             Every(() => ReportInterval(_state), () => ReportAsync(client, stopping), stopping),
             Every(DoctorEvery, () => DoctorAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(5)),
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),

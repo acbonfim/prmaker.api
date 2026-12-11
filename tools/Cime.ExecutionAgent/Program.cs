@@ -12,6 +12,7 @@ using Cime.ExecutionAgent;
 //   github [status|connect]                              0110: o instalador conecta o GitHub do PRMake pelo gh desta máquina
 //   vpn [setup|status|connect|disconnect|remove]         0121: VPN pela barra do topo (prepara o motor uma vez)
 //   token [--json]                                       0130: chave curta da pessoa para as skills (no lugar do prmake-token.txt)
+//   claude [status|connect]                              0131: MCP do PRMake no Claude Code pelo login no navegador (Permitir)
 //   version
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -32,6 +33,10 @@ try
         // 0130: chave curta da pessoa para as skills (pedida com a credencial do executor, guardada até perto de vencer).
         case "token":
             return await UserTokens.CliAsync(args);
+
+        // 0131: autorizar o Claude Code desta máquina no PRMake (abre a página do Permitir) — o mesmo botão da tela.
+        case "claude":
+            return await ClaudeConnector.CliAsync(args);
 
         // 0110: repositórios gerenciados (clone parcial em ~/.prmake/repos), credential helper deles e GitHub pelo gh.
         case "repos":

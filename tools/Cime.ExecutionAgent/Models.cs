@@ -29,6 +29,11 @@ public sealed class AgentConfig
     public Guid? McpKeyId { get; set; }
     public DateTimeOffset? McpKeyIssuedAt { get; set; }
     public DateTimeOffset? McpKeyExpiresAt { get; set; }
+    /// <summary>
+    /// 0131: como o MCP do PRMake está no Claude Code desta máquina — <c>header</c> (chave da máquina, 0130) ou <c>oauth</c>
+    /// (a pessoa autorizou pelo navegador; a chave da máquina deixa de ser renovada e vence sozinha).
+    /// </summary>
+    public string? McpAuth { get; set; }
 }
 
 public sealed class RegisterRequest
