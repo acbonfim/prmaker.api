@@ -916,7 +916,8 @@ repos_scan() { # [--quiet]
     > "$TMP/map.json" || return 1
   jq --argjson m "$(repos_missing_json "$TMP/rules.tsv" < "$TMP/map.json")" '.missing = $m' "$TMP/map.json" | repos_write || return 1
   [[ $timed_out -eq 1 ]] && warn "a busca passou de ${limit}s e parou — gravei o que achei (PRMAKE_REPOS_SCAN_TIMEOUT aumenta; PRMAKE_REPOS_ROOTS limita as pastas)"
-  [[ $quiet -eq 1 ]] || { repos_show; [[ -t 0 && -t 1 ]] && repos_interactive; }
+  # 0132: PRMAKE_NO_PROMPT=1 (o executor prepara a máquina sem terminal) nunca pergunta.
+  [[ $quiet -eq 1 ]] || { repos_show; [[ "${PRMAKE_NO_PROMPT:-0}" != 1 && -t 0 && -t 1 ]] && repos_interactive; }
   return 0
 }
 
