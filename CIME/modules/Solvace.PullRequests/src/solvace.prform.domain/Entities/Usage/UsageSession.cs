@@ -17,7 +17,13 @@ public class UsageSession
     public Guid? UserExternalId { get; private set; }
     public string UserName { get; private set; } = string.Empty;
     public DateTimeOffset StartedAt { get; private set; }
+    /// <summary>Último lote recebido da aba (inclui abas paradas que só mandaram chamadas automáticas).</summary>
     public DateTimeOffset LastSeenAt { get; private set; }
+    /// <summary>
+    /// 0135: última interação REAL na tela (clique, tecla, rolagem, mouse) informada pela aba — é o "último acesso".
+    /// Null nas sessões anteriores à 0135.
+    /// </summary>
+    public DateTimeOffset? LastInputAt { get; private set; }
     /// <summary>Quando a aba avisou que fechou (pagehide/logout); null enquanto aberta ou se fechou sem avisar.</summary>
     public DateTimeOffset? EndedAt { get; private set; }
     public string? Ip { get; private set; }
@@ -51,9 +57,15 @@ public class UsageSession
 
     public void Report(DateTimeOffset now, string? ip, string? userAgent, string? browser, string? os, string? device, string? screenSize,
         string? language, string? timeZone, string? appVersion, string? screen, string? route, long foregroundMs, long backgroundMs,
-        long awayMs, bool ended, int views, int actions, int events)
+        long awayMs, bool ended, int views, int actions, int events, DateTimeOffset? lastInputAt = null)
     {
         if (now > LastSeenAt) LastSeenAt = now;
+        // A aba manda a hora da última interação; nunca no futuro, nunca antes do início, só avança.
+        if (lastInputAt is { } input)
+        {
+            var at = input > now ? now : input < StartedAt ? StartedAt : input;
+            if (LastInputAt is null || at > LastInputAt) LastInputAt = at;
+        }
         Ip = UsageText.Cut(ip, MaxIpLength) ?? Ip;
         UserAgent = UsageText.Cut(userAgent, MaxUserAgentLength) ?? UserAgent;
         Browser = UsageText.Cut(browser, MaxShortLength) ?? Browser;
