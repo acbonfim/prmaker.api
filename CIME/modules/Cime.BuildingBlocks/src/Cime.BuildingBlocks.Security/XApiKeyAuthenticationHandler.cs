@@ -22,6 +22,7 @@ namespace Cime.BuildingBlocks.Security
         private readonly SigningKeyRing _ring;
         // 0130: a auth fecha "usuário ativo" e "acesso a serviço" para quem não manda este cabeçalho.
         private readonly string? _internalKey;
+        private readonly string? _issuer;
         private readonly string _urlAuth;
         private readonly string[] _servicesAllowed;
         private readonly bool _verifyOnlineUserServices;
@@ -40,6 +41,7 @@ namespace Cime.BuildingBlocks.Security
             var authSection = configuration.GetSection("Auth");
             _ring = SigningKeyRing.FromConfiguration(configuration);
             _internalKey = string.IsNullOrEmpty(authSection["Secret"]) ? null : InternalKey(authSection["Secret"]!);
+            _issuer = configuration["OAuth:Issuer"];
             _urlAuth = authSection["UrlBase"]!;
             var servicesAllowed = authSection.GetSection("ServicesAllowed").Get<string[]>();
             _servicesAllowed = servicesAllowed ?? Array.Empty<string>();
@@ -53,17 +55,32 @@ namespace Cime.BuildingBlocks.Security
             _realTimeHubPath = configuration.GetSection("RealTime")["HubPath"] ?? "/ws";
         }
 
-        protected override async Task<Task> HandleChallengeAsync(AuthenticationProperties properties)
+        private const string RejectionKey = "xapikey.rejection";
+
+        /// <summary>
+        /// A recusa é escrita aqui (no desafio da autorização), nunca durante a autenticação: escrever a resposta dentro do
+        /// AuthenticateAsync deixava o RequestTimingMiddleware estourar ("response has already started") e o corpo do 401 chegava
+        /// cortado (0131 — o Claude Code lê esse 401 para achar o login).
+        /// </summary>
+        protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
         {
-
-            if (Response.StatusCode != 200)
+            if (Response.HasStarted) return;
+            var (status, error, message) = Context.Items.TryGetValue(RejectionKey, out var r) && r is ValueTuple<int, string, string> t
+                ? t
+                : (401, "missing", "Informe a chave de acesso (cabeçalho x-api-key).");
+            Response.StatusCode = status;
+            if (status == 401)
             {
-                return Task.CompletedTask;
+                // 0131: no MCP o 401 diz onde está o servidor de autorização (o Claude Code abre o login no navegador).
+                var metadata = Request.Path.StartsWithSegments("/mcp")
+                    ? $", resource_metadata=\"{PublicBase()}/.well-known/oauth-protected-resource/mcp\""
+                    : string.Empty;
+                Response.Headers.WWWAuthenticate = error == "missing"
+                    ? $"Bearer realm=\"PRMake\"{metadata}"
+                    : $"Bearer error=\"invalid_token\", error_description=\"{error}\"{metadata}";
             }
-
-
-            await base.HandleForbiddenAsync(properties);
-            return Task.CompletedTask;
+            Response.ContentType = "application/json; charset=utf-8";
+            await Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new { error, message }));
         }
 
 
@@ -88,10 +105,13 @@ namespace Cime.BuildingBlocks.Security
             if (Context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() != null)
                 return AuthenticateResult.NoResult();
 
-            if (!Request.Headers.TryGetValue("x-api-key", out var apiKeyValues) || string.IsNullOrWhiteSpace(apiKeyValues))
+            // 0131: o Claude Code manda o acesso do OAuth em "Authorization: Bearer" (só vale chave nova, com kid; o token da
+            // web que o navegador também manda nesse cabeçalho é recusado adiante pelo tipo). x-api-key tem prioridade.
+            string? apiKey = Request.Headers.TryGetValue("x-api-key", out var apiKeyValues) && !string.IsNullOrWhiteSpace(apiKeyValues)
+                ? apiKeyValues.ToString().Trim()
+                : BearerOf(Request);
+            if (string.IsNullOrEmpty(apiKey))
                 return await Reject(401, "missing", "Informe a chave de acesso (cabeçalho x-api-key).");
-
-            string apiKey = apiKeyValues.ToString().Trim();
 
             // 0130: chave nova (kid no cabeçalho) = chaveiro + validade + registro; sem kid = chave antiga (Auth:Secret cru),
             // aceita até a data de corte e com o uso registrado.
@@ -107,6 +127,8 @@ namespace Cime.BuildingBlocks.Security
 
             var kid = raw.Header.Kid;
             var legacy = string.IsNullOrEmpty(kid);
+            if (legacy && !Request.Headers.ContainsKey("x-api-key"))
+                return await Reject(401, "invalid", "Chave de acesso inválida.");
             var signingKey = legacy ? _ring.LegacyKey : _ring.Find(kid);
             if (signingKey is null)
                 return await Reject(401, legacy ? "legacy_disabled" : "invalid",
@@ -155,18 +177,14 @@ namespace Cime.BuildingBlocks.Security
 
                     if (!await IsUserInService(services))
                     {
-                        Response.StatusCode = 403;
-                        Response.WriteAsync("Forbidden: User not have access to service").Wait();
-                        return AuthenticateResult.Fail("User not have access to service");
+                        return await Reject(403, "service", "Seu usuário não tem acesso ao PRMake.");
                     }
                 }
                 else
                 {
                     if (!await HasAccessToServices(Convert.ToInt32(userId.Value)))
                     {
-                        Response.StatusCode = 403;
-                        Response.WriteAsync("Forbidden: User not have access to service").Wait();
-                        return AuthenticateResult.Fail("User not have access to service");
+                        return await Reject(403, "service", "Seu usuário não tem acesso ao PRMake.");
                     }
                 }
 
@@ -176,9 +194,7 @@ namespace Cime.BuildingBlocks.Security
 
                     if (!await IsUserActive(username))
                     {
-                        Response.StatusCode = 403;
-                        Response.WriteAsync("Forbidden: User is inactive").Wait();
-                        return AuthenticateResult.Fail("User is inactive");
+                        return await Reject(403, "inactive", "Seu usuário está desativado.");
                     }
                 }
 
@@ -253,21 +269,29 @@ namespace Cime.BuildingBlocks.Security
             return null;
         }
 
-        /// <summary>Recusa com JSON <c>{error, message}</c> e <c>WWW-Authenticate</c> (401) — o front e o executor leem o motivo.</summary>
-        private async Task<AuthenticateResult> Reject(int status, string error, string message)
+        /// <summary>Recusa com JSON <c>{error, message}</c> (escrita no desafio) — o front e o executor leem o motivo.</summary>
+        private Task<AuthenticateResult> Reject(int status, string error, string message)
         {
-            if (!Response.HasStarted)
-            {
-                Response.StatusCode = status;
-                if (status == 401)
-                    Response.Headers.WWWAuthenticate = $"Bearer error=\"invalid_token\", error_description=\"{error}\"";
-                Response.ContentType = "application/json; charset=utf-8";
-                await Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new { error, message }));
-            }
-            return AuthenticateResult.Fail(error);
+            Context.Items[RejectionKey] = (status, error, message);
+            return Task.FromResult(AuthenticateResult.Fail(error));
         }
 
+        /// <summary>Token do cabeçalho Authorization: Bearer (null sem ele).</summary>
+        private static string? BearerOf(HttpRequest request)
+        {
+            var value = request.Headers.Authorization.ToString();
+            return value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) && value.Length > 7 ? value[7..].Trim() : null;
+        }
 
+        /// <summary>Endereço público da API (OAuth:Issuer, ou o host da requisição com https fora do localhost).</summary>
+        private string PublicBase()
+        {
+            if (!string.IsNullOrWhiteSpace(_issuer)) return _issuer!.Trim().TrimEnd('/');
+            var host = Request.Host.Value ?? "localhost";
+            var scheme = host.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) || host.StartsWith("127.0.0.1", StringComparison.Ordinal)
+                ? Request.Scheme : "https";
+            return $"{scheme}://{host}";
+        }
 
         public const string InternalKeyHeader = "X-Internal-Key";
 

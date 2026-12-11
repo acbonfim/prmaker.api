@@ -9,6 +9,18 @@ namespace Cime.ExecutionAgent;
 /// </summary>
 public static class Doctor
 {
+    public const string McpPendingMessage = "Falta autorizar o Claude Code desta máquina no PRMake (botão Autorizar na tela)";
+
+    /// <summary>0131: situação do MCP do PRMake para o doctor.</summary>
+    public static (bool Ok, string Message) McpDoctor(ClaudeMcp.State state) => state switch
+    {
+        { Mode: ClaudeMcp.ModeOAuth, Connected: true } => (true, "Claude Code autorizado no PRMake"),
+        { Mode: ClaudeMcp.ModeOAuth } => (false, McpPendingMessage),
+        { Mode: ClaudeMcp.ModeHeader, Connected: true } => (false, McpPendingMessage),
+        { Mode: ClaudeMcp.ModeHeader } => (false, "O PRMake não respondeu ao Claude Code desta máquina — " + McpPendingMessage.ToLowerInvariant()),
+        _ => (false, "PRMake não cadastrado no Claude Code desta máquina — " + McpPendingMessage.ToLowerInvariant())
+    };
+
     public static async Task<List<DoctorCheck>> RunChecksAsync(AgentConfig config, PrmakeClient? client, CancellationToken ct)
     {
         var checks = new List<DoctorCheck>();
@@ -26,9 +38,10 @@ public static class Doctor
             var loggedOut = output.Contains("not logged", StringComparison.OrdinalIgnoreCase) || output.Contains("no auth", StringComparison.OrdinalIgnoreCase);
             Add("Login do Claude Code", code == 0 && !loggedOut, code == 0 && !loggedOut ? "ok" : "rode 'claude' no terminal e faça login (/login)", warning: code != 0 && !loggedOut);
 
-            var mcp = ClaudeLocator.StartInfo(claude, ["mcp", "get", "prmake"]);
-            var (mcpCode, _) = await Shell.RunAsync(mcp.FileName, mcp.ArgumentList, timeout: TimeSpan.FromSeconds(20), ct: ct);
-            Add("MCP do PRMake", mcpCode == 0, mcpCode == 0 ? "registrado" : "não registrado — rode: bash ~/.claude/skills/.prmake/prmake-skills.sh mcp", warning: true);
+            // 0131: ok só autorizado pelo navegador (sem chave em arquivo); com a chave da máquina ou sem cadastro, aviso.
+            var mcp = await ClaudeMcp.ReadAsync(ClaudeMcp.DefaultRunner(config), ct);
+            var (mcpOk, mcpMessage) = McpDoctor(mcp);
+            Add("MCP do PRMake", mcpOk, mcpMessage, warning: true);
         }
 
         var skill = Path.Combine(Paths.ClaudeHome, "skills", "analisar-bug", "SKILL.md");

@@ -26,6 +26,12 @@ public class AccessKeyRecord
     public Guid? WorkerId { get; set; }
     public Guid? RequestId { get; set; }
     public string? Machine { get; set; }
+    /// <summary>0131: autorização do Claude Code (OAuth) — cliente, geração da renovação (a anterior vale 2 min depois de
+    /// trocar), quando renovou e as claims da pessoa no consentimento (para emitir o acesso sem outro login).</summary>
+    public string? ClientId { get; set; }
+    public int RefreshGeneration { get; set; }
+    public DateTimeOffset? RefreshedAt { get; set; }
+    public string? ClaimsJson { get; set; }
 }
 
 /// <summary>0130: uso de chave antiga — tabela <c>auth.LegacyKeyUsages</c> (gravada por upsert em SQL).</summary>

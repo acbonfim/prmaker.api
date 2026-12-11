@@ -199,7 +199,10 @@ public class AccessKeys0130Tests
             new SystemClock(), Config);
 #pragma warning restore CS0618
         await handler.InitializeAsync(new AuthenticationScheme("XApiKey", null, typeof(XApiKeyAuthenticationHandler)), http);
-        return (await handler.AuthenticateAsync(), http);
+        var result = await handler.AuthenticateAsync();
+        // Como o ASP.NET: autenticação falhou → a autorização desafia, e a recusa é escrita no desafio (0131).
+        if (!result.Succeeded) await handler.ChallengeAsync(null);
+        return (result, http);
     }
 
     private sealed class StaticOptions : IOptionsMonitor<AuthenticationSchemeOptions>
