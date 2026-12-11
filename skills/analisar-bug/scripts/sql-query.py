@@ -40,6 +40,17 @@ NO_CREDS_HINT = ("o usuario cadastra em PRMake -> Meus acessos -> Bancos (nesta 
                  "nem pelo PRMake) ou no terminal DELE: bash ~/.claude/skills/.prmake/prmake-skills.sh db-credentials")
 
 
+
+def need_pytds():
+    """0134: sem o python-tds no ambiente da skill → código de correção (a tela oferece "Instalar o componente de banco")."""
+    try:
+        import pytds
+        return pytds
+    except ImportError:
+        print("ERRO[db-driver-missing]: falta o componente de banco desta máquina (python-tds) — "
+              "o PRMake instala pelo botão \"Instalar o componente de banco\".", file=sys.stderr)
+        sys.exit(5)
+
 def load_creds():
     for p in CREDS_PATHS:
         if p and os.path.isfile(p):
@@ -59,7 +70,7 @@ def connection_problem(e):
 
 
 def ping(creds, srv, database):
-    import pytds
+    pytds = need_pytds()
     host = srv["hosts"][0]
     port = int(creds.get("port", 1433))
     try:
@@ -154,7 +165,7 @@ def main():
 
     assert_readonly(sql)
 
-    import pytds
+    pytds = need_pytds()
 
     creds = load_creds()
     srv = resolve_server(creds, args.host)

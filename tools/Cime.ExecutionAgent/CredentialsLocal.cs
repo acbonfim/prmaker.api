@@ -244,8 +244,10 @@ public sealed partial class CredentialsLocal : ILocalFeature
             3 => Result("auth", "Login recusado pelo SQL Server — confira o usuário e a senha.", detail),
             4 => Result("missing", "As skills não acharam este acesso no arquivo — salve de novo.", detail),
             -2 => Result("network", $"O teste passou de {DatabaseTestTimeout.TotalSeconds:0} s sem resposta — a VPN está ligada?"),
-            _ when output.Contains("venv nao encontrado", StringComparison.OrdinalIgnoreCase) =>
-                Result("unavailable", "A skill analisar-bug está sem o ambiente Python — rode: bash ~/.claude/skills/.prmake/prmake-skills.sh update --force analisar-bug", detail),
+            // 0134: componente de banco ausente → a tela mostra "Instalar o componente de banco".
+            _ when output.Contains("db-driver-missing", StringComparison.Ordinal) || output.Contains("No module named 'pytds'", StringComparison.Ordinal)
+                    || output.Contains("venv nao encontrado", StringComparison.OrdinalIgnoreCase) =>
+                Result("unavailable", FixCodes.Tag(FixCodes.DbDriverMissing, "Falta o componente de banco desta máquina."), detail),
             _ => Result("error", "O teste não terminou bem.", detail)
         };
     }

@@ -7,7 +7,7 @@
 #   aws.sh index [--full] [--seed-dir <pasta>]   só o índice de pipelines do PRMake (novas/alteradas/removidas)
 #   aws.sh show <card>                           o retrato gravado no PRMake, resumido
 # Perfil: AWS_PROFILE ou o perfil da CLI com acesso à conta da Solvace (PRMAKE_AWS_ACCOUNT, padrão 367983645102).
-# Exit: 0 ok · 1 erro (sem CLI/perfil/token, PRMake fora).
+# Exit: 0 ok · 1 erro (sem CLI/perfil/token, PRMake fora). Erros com correção: ERRO[aws-cli-missing|aws-cli-slow|aws-sso-expired|aws-no-profile].
 set -uo pipefail
 # Windows/Git Bash (0035): jq sem CRLF e python3 de verdade, mesmo sem os atalhos de ~/bin no PATH.
 case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
@@ -21,7 +21,8 @@ case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
 esac
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-command -v aws >/dev/null 2>&1 || { echo "ERRO: CLI da AWS (aws) não encontrada nesta máquina — instale e rode 'aws configure'" >&2; exit 1; }
+# 0134: código da correção (o executor mostra o botão Instalar a CLI da AWS).
+command -v aws >/dev/null 2>&1 || { echo "ERRO[aws-cli-missing]: a CLI da AWS (aws) não está instalada nesta máquina — o PRMake instala pelo botão Instalar a CLI da AWS" >&2; exit 1; }
 [[ $# -ge 1 ]] || { sed -n '2,11p' "$0" >&2; exit 1; }
 export PYTHONUNBUFFERED=1
 python3 "$DIR/aws_deploy.py" "$@"

@@ -29,23 +29,28 @@ public static class Doctor
 
         var claude = ClaudeLocator.Find(config);
         var version = claude is null ? null : await ClaudeLocator.VersionAsync(config);
-        Add("Claude Code", version is not null, version ?? (claude is null ? "não encontrado no PATH (instale: https://claude.com/claude-code)" : $"não respondeu ({claude})"));
+        // 0134: mensagens com o código da correção ("[fix:…]") — a tela troca pelo botão (os NOMES das checagens não mudam).
+        Add("Claude Code", version is not null, version ?? FixCodes.Tag(FixCodes.ClaudeMissing, claude is null
+            ? "não instalado nesta máquina — o PRMake instala pelo botão Instalar o Claude Code"
+            : $"não respondeu ({claude}) — o PRMake reinstala pelo botão Instalar o Claude Code"));
 
         if (claude is not null)
         {
             var psi = ClaudeLocator.StartInfo(claude, ["auth", "status"]);
             var (code, output) = await Shell.RunAsync(psi.FileName, psi.ArgumentList, timeout: TimeSpan.FromSeconds(20), ct: ct);
             var loggedOut = output.Contains("not logged", StringComparison.OrdinalIgnoreCase) || output.Contains("no auth", StringComparison.OrdinalIgnoreCase);
-            Add("Login do Claude Code", code == 0 && !loggedOut, code == 0 && !loggedOut ? "ok" : "entre com a sua conta do Claude: Primeiros passos → Entrar no Claude (ou rode 'claude auth login')", warning: code != 0 && !loggedOut);
+            Add("Login do Claude Code", code == 0 && !loggedOut, code == 0 && !loggedOut ? "ok"
+                : FixCodes.Tag(FixCodes.ClaudeLogin, "entre com a sua conta do Claude pelo botão Entrar no Claude"), warning: code != 0 && !loggedOut);
 
             // 0131: ok só autorizado pelo navegador (sem chave em arquivo); com a chave da máquina ou sem cadastro, aviso.
             var mcp = await ClaudeMcp.ReadAsync(ClaudeMcp.DefaultRunner(config), ct);
             var (mcpOk, mcpMessage) = McpDoctor(mcp);
-            Add("MCP do PRMake", mcpOk, mcpMessage, warning: true);
+            Add("MCP do PRMake", mcpOk, mcpOk ? mcpMessage : FixCodes.Tag(FixCodes.McpAuth, mcpMessage), warning: true);
         }
 
         var skill = Path.Combine(Paths.ClaudeHome, "skills", "analisar-bug", "SKILL.md");
-        Add("Skills do PRMake", File.Exists(skill), File.Exists(skill) ? $"analisar-bug {Runner.SkillsVersion() ?? "?"}" : "não instaladas — use o comando da tela Skills do PRMake");
+        Add("Skills do PRMake", File.Exists(skill), File.Exists(skill) ? $"analisar-bug {Runner.SkillsVersion() ?? "?"}"
+            : FixCodes.Tag(FixCodes.SkillsMissing, "não instaladas — o PRMake instala pelo botão Reinstalar as skills"));
 
         // 0130: a chave das skills vem do executor (curta, com validade); o arquivo antigo só vale enquanto existir.
         // O nome da checagem continua "api-key do usuário" (a tela procura por ele).
@@ -89,7 +94,7 @@ public static class Doctor
         Add("Workspace", Directory.Exists(workspace), workspace);
         // 0048: os repositórios vêm do mapa da máquina (prmake-skills.sh repos), não de caminho fixo.
         var (mapOk, mapMessage) = RepoMap.DoctorLine(RepoMap.Load());
-        Add("Mapa de repositórios", mapOk, mapMessage, warning: true);
+        Add("Mapa de repositórios", mapOk, mapOk ? mapMessage : FixCodes.Tag(FixCodes.ReposMissing, mapMessage), warning: true);
         foreach (var (name, value) in new[] { ("EDV_SOLVACE_DIR", Environment.GetEnvironmentVariable("EDV_SOLVACE_DIR")), ("REVAMP_DIR", Environment.GetEnvironmentVariable("REVAMP_DIR")) })
             if (value is { Length: > 0 } && !Directory.Exists(value))
                 Add(name, false, $"a variável aponta para uma pasta que não existe: {value}", warning: true);
@@ -107,7 +112,8 @@ public static class Doctor
 
         // 0100: aba AWS da Bancada — a coleta das esteiras usa a CLI da AWS desta máquina (só leitura).
         var aws = Shell.Which("aws");
-        Add("CLI da AWS (aba AWS)", aws is not null, aws ?? "não encontrada no PATH — sem ela a aba AWS não coleta nesta máquina", warning: true);
+        Add("CLI da AWS (aba AWS)", aws is not null, aws ?? FixCodes.Tag(FixCodes.AwsCliMissing,
+            "não instalada — sem ela a aba AWS não coleta nesta máquina; o PRMake instala pelo botão Instalar a CLI da AWS"), warning: true);
         if (!File.Exists(AwsDeployRunner.Script))
             Add("Skill aws-deploy", false, "não instalada — rode: bash ~/.claude/skills/.prmake/prmake-skills.sh update aws-deploy", warning: true);
 

@@ -19,6 +19,8 @@ public interface ISetupStep
     string Id { get; }
     string Label { get; }
     bool Automatic { get; }
+    /// <summary>0134: passo opcional (ex.: CLI da AWS, só a aba AWS usa) — não impede a máquina pronta.</summary>
+    bool Optional => false;
     Task<SetupCheck> CheckAsync(CancellationToken ct);
     /// <param name="action">A ação que a tela mandou (ex.: <c>claude-login</c>); null = o que o passo faz sozinho.</param>
     Task<SetupCheck> RunAsync(string? action, CancellationToken ct);
@@ -399,6 +401,19 @@ public sealed class SkillsStep(ISetupHost host, Func<CancellationToken, Task<str
         {
             ["PRMAKE_TOKEN"] = token, ["PRMAKE_AGENT"] = "0", ["PRMAKE_GITHUB"] = "0", ["PRMAKE_NO_PROMPT"] = "1"
         };
+        if (action == SkillsStepActions.DbDriver)
+        {
+            // 0134: só o ambiente Python da analisar-bug (o --force refaz o setup; o setup tenta outros Pythons da máquina).
+            var (dbCode, dbOutput) = await host.RunAsync(sh, [ToolPath, "update", "--quiet", "--force", "analisar-bug"], TimeSpan.FromMinutes(5), ct, env);
+            if (dbCode != 0) Log.Warn($"skills: componente de banco saiu com {dbCode}: {dbOutput.Split('\n').LastOrDefault()}");
+            var driverOk = host.FileExists(Path.Combine(Path.GetDirectoryName(MarkerSkill)!, ".venv", host.IsWindows ? "Scripts/python.exe" : "bin/python"))
+                && (await host.RunAsync(Path.Combine(Path.GetDirectoryName(MarkerSkill)!, ".venv", host.IsWindows ? "Scripts/python.exe" : "bin/python"),
+                    ["-c", "import pytds"], TimeSpan.FromSeconds(30), ct)).Code == 0;
+            return driverOk
+                ? new SetupCheck(SetupCheck.Ok, "Componente de banco instalado. Pode testar de novo.")
+                : new SetupCheck(SetupCheck.Error, FixCodes.Tag(FixCodes.DbDriverMissing,
+                    "Não consegui instalar o componente de banco nesta máquina. Tente de novo (detalhes no log do executor)."));
+        }
         var (code, output) = await host.RunAsync(sh, [ToolPath, "install", "--quiet"], TimeSpan.FromMinutes(15), ct, env);
         if (code != 0) Log.Warn($"skills: install saiu com {code}: {output.Split('\n').LastOrDefault()}");
         var after = await CheckAsync(ct);
@@ -482,14 +497,14 @@ public sealed class SetupEngine(IReadOnlyList<ISetupStep> steps)
     public bool Running { get { lock (_gate) return _running; } }
     public Task? Current { get { lock (_gate) return _task; } }
 
-    public sealed record StepView(string Id, string Label, SetupCheck Check);
+    public sealed record StepView(string Id, string Label, SetupCheck Check, bool Optional = false);
 
     public IReadOnlyList<StepView> Snapshot()
     {
         lock (_gate)
             return steps.Select(s => new StepView(s.Id, s.Label,
                 _current == s.Id ? new SetupCheck(SetupCheck.Running, _state.GetValueOrDefault(s.Id)?.Message ?? "Fazendo…")
-                : _state.GetValueOrDefault(s.Id) ?? new SetupCheck(SetupCheck.Pending))).ToList();
+                : _state.GetValueOrDefault(s.Id) ?? new SetupCheck(SetupCheck.Pending), s.Optional)).ToList();
     }
 
     /// <summary>Confere todos os passos (fora de uma execução; no máximo a cada 15 s, a não ser forçado).</summary>
@@ -635,7 +650,8 @@ public sealed class SetupEngine(IReadOnlyList<ISetupStep> steps)
             new ClaudeLoginStep(host, Claude),
             new SkillsStep(host, Token, Tool, Bash),
             new McpStep(Claude, run, ct => new ClaudeConnector(config, run, client.ClaudeKeyAsync, ClaudeMcp.TerminalRunner(config)).ConnectAsync(_ => { }, ct)),
-            new ReposStep(host, Bash)
+            new ReposStep(host, Bash),
+            new AwsCliStep(host)
         ]);
     }
 }
@@ -648,17 +664,51 @@ public sealed class SetupEngine(IReadOnlyList<ISetupStep> steps)
 /// Claude, Autorizar, ferramentas da Apple). 409 se já houver uma execução andando.</item>
 /// </list>
 /// </summary>
-public sealed class SetupLocal(SetupEngine engine) : ILocalFeature
+public sealed class SetupLocal(SetupEngine engine, FixRunner? fixes = null) : ILocalFeature
 {
     public const string PurposeName = "setup";
     public string Purpose => PurposeName;
+
+    private readonly FixRunner _fixes = fixes ?? new FixRunner(engine);
 
     public async Task<LocalResponse> HandleAsync(LocalRequest request, CancellationToken ct) => (request.Method, request.Action) switch
     {
         ("GET", "status") => await StatusAsync(ct),
         ("POST", "run") => Run(request.Body),
+        // 0134: correção sugerida — aplica pelo código e acompanha.
+        ("POST", "fix") => Fix(request.Body),
+        ("GET", var a) when a.StartsWith("fix/", StringComparison.Ordinal) => FixState(a[4..]),
         _ => LocalResponse.Error(404, "ação desconhecida")
     };
+
+    private LocalResponse Fix(string body)
+    {
+        string? code = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("code", out var c)
+                && c.ValueKind == JsonValueKind.String)
+                code = c.GetString();
+        }
+        catch (JsonException)
+        {
+            return LocalResponse.Error(400, "corpo inválido");
+        }
+        if (string.IsNullOrWhiteSpace(code)) return LocalResponse.Error(400, "informe o código da correção");
+        if (!_fixes.TryStart(code, out var error))
+            return error == "desconhecido"
+                ? LocalResponse.Error(404, "este executor não conhece esta correção — atualize o executor")
+                : LocalResponse.Error(409, "outra correção ou a preparação já está andando — espere terminar");
+        return LocalResponse.Json(200, w => w.WriteBoolean("started", true));
+    }
+
+    private LocalResponse FixState(string code)
+    {
+        if (FixCatalog.Resolve(code) is null) return LocalResponse.Error(404, "correção desconhecida");
+        var state = _fixes.State(code);
+        return LocalResponse.Json(200, w => FixRunner.Write(w, state));
+    }
 
     private async Task<LocalResponse> StatusAsync(CancellationToken ct)
     {
@@ -677,6 +727,7 @@ public sealed class SetupLocal(SetupEngine engine) : ILocalFeature
                 w.WriteString("status", s.Check.Status);
                 if (s.Check.Message is { } m) w.WriteString("message", m);
                 if (s.Check.Action is { } a) w.WriteString("action", a);
+                if (s.Optional) w.WriteBoolean("optional", true);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
