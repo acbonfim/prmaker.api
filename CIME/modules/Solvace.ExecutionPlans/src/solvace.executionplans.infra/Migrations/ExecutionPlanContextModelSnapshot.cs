@@ -2492,6 +2492,10 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<DateTimeOffset?>("FeedSeenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("GitHubLogin")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTimeOffset?>("IntroducedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2499,6 +2503,13 @@ namespace solvace.executionplans.infra.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Roles")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("SweptAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

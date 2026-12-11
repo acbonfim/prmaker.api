@@ -22,6 +22,11 @@ builder.Services.AddRealTimePresence();
 builder.Services.Configure<RealTimeOptions>(builder.Configuration.GetSection(RealTimeOptions.SectionName));
 builder.Services.AddSingleton<PubSubRelayStatus>();
 builder.Services.AddHostedService<PubSubRelayListener>();
+// 0133: vigia do Mako (GitHub/DevOps a cada minuto, sem custo) — acorda a API só quando algo mudou.
+builder.Services.Configure<MakoWatchOptions>(builder.Configuration.GetSection(MakoWatchOptions.SectionName));
+builder.Services.AddHttpClient(nameof(MakoWatcher));
+builder.Services.AddSingleton<MakoWatchStatus>();
+builder.Services.AddHostedService<MakoWatcher>();
 
 if (requireToken)
 {
@@ -73,7 +78,8 @@ var hub = app.MapHub<RealTimeHub>(options.HubPath);
 if (requireToken)
     hub.RequireAuthorization();
 
-app.MapGet("/health", (PubSubRelayStatus pubSub) => Results.Ok(new { status = "ok", time = DateTime.UtcNow, pubSub = pubSub.Snapshot() }));
+app.MapGet("/health", (PubSubRelayStatus pubSub, MakoWatchStatus mako) =>
+    Results.Ok(new { status = "ok", time = DateTime.UtcNow, pubSub = pubSub.Snapshot(), makoWatch = mako.Snapshot() }));
 
 app.MapPost("/publish", (HttpRequest request, RelayPublishMessage message, IHubContext<RealTimeHub> hubContext, ILogger<RealTimeHub> logger) =>
 {

@@ -48,6 +48,8 @@ public class MakoController(MakoApplication mako, IServiceProvider services, sol
             {
                 await mako.RunDueMonitorsAsync(actor, services.GetRequiredService<IMakoRadar>(), ct);
                 await mako.ReleaseDueAsync(ct);
+                // 0133: reunião que já passou sai do destaque (o vigia do relay faz o mesmo sem a tela aberta).
+                await mako.ResolvePastRemindersAsync(actor.UserId, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

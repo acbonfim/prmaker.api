@@ -152,6 +152,40 @@ public class MakoProfile
     /// <summary>Último aviso de "cards que você trata" gerado (um por dia).</summary>
     public DateTimeOffset? CardsDigestAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+    /// <summary>
+    /// 0133: papéis da pessoa no último acesso (separados por vírgula) — a varredura do servidor roda os monitores com a identidade
+    /// dela sem a tela aberta.
+    /// </summary>
+    public string? Roles { get; private set; }
+    /// <summary>0133: login do GitHub da pessoa (aprendido pelo token dela) — liga os PRs abertos direto no GitHub a quem abriu.</summary>
+    public string? GitHubLogin { get; private set; }
+    /// <summary>0133: última varredura do servidor (vigia do relay) desta pessoa.</summary>
+    public DateTimeOffset? SweptAt { get; private set; }
+
+    public IReadOnlyList<string> RoleList() =>
+        (Roles ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    /// <summary>Guarda os papéis do acesso atual; devolve true quando mudou.</summary>
+    public bool SetRoles(IEnumerable<string> roles, DateTimeOffset now)
+    {
+        var joined = string.Join(',', roles.Select(r => r.Trim().ToLowerInvariant()).Where(r => r.Length > 0).Distinct().OrderBy(r => r));
+        var value = joined.Length == 0 ? null : joined.Length <= 200 ? joined : joined[..200];
+        if (value == Roles) return false;
+        Roles = value;
+        UpdatedAt = now;
+        return true;
+    }
+
+    public bool SetGitHubLogin(string? login, DateTimeOffset now)
+    {
+        var value = string.IsNullOrWhiteSpace(login) ? null : login.Trim().Length <= 100 ? login.Trim() : login.Trim()[..100];
+        if (value is null || string.Equals(value, GitHubLogin, StringComparison.Ordinal)) return false;
+        GitHubLogin = value;
+        UpdatedAt = now;
+        return true;
+    }
+
+    public void Swept(DateTimeOffset now) => SweptAt = now;
 
     protected MakoProfile() { }
 
@@ -661,10 +695,12 @@ public class MakoTaskOptions
     public string? BoardLane { get; set; }
     public string? BoardColumn { get; set; }
     public List<string>? Tags { get; set; }
+    /// <summary>0133: PRs para revisar — só destes repositórios ("dono/nome" ou "nome"; vazio = os repositórios do time).</summary>
+    public List<string>? Repos { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsEmpty => (PrAuthors is null || PrAuthors.Count == 0) && AreaPath is null && BoardLane is null && BoardColumn is null
-                           && (Tags is null || Tags.Count == 0);
+                           && (Tags is null || Tags.Count == 0) && (Repos is null || Repos.Count == 0);
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasCardFilters => AreaPath is not null || BoardLane is not null || BoardColumn is not null || Tags is { Count: > 0 };
@@ -674,9 +710,11 @@ public class MakoTaskOptions
         static string? Text(string? v, int max) => string.IsNullOrWhiteSpace(v) ? null : v.Trim().Length <= max ? v.Trim() : v.Trim()[..max];
         var tags = (Tags ?? []).Select(t => Text(t, 100)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
         var authors = (PrAuthors ?? []).Where(a => a != Guid.Empty).Distinct().Take(200).ToList();
+        var repos = (Repos ?? []).Select(r => Text(r, 200)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList();
         return new MakoTaskOptions
         {
             PrAuthors = authors.Count == 0 ? null : authors,
+            Repos = repos.Count == 0 ? null : repos,
             AreaPath = Text(AreaPath, 400),
             BoardLane = Text(BoardLane, 200),
             BoardColumn = Text(BoardColumn, 200),
@@ -693,6 +731,7 @@ public class MakoTaskOptions
         if (BoardColumn is not null) parts.Add($"coluna {BoardColumn}");
         if (Tags is { Count: > 0 }) parts.Add($"tags {string.Join(", ", Tags)}");
         if (PrAuthors is { Count: > 0 }) parts.Add($"{PrAuthors.Count} autor(es) de PR");
+        if (Repos is { Count: > 0 }) parts.Add($"repositórios {string.Join(", ", Repos)}");
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 }

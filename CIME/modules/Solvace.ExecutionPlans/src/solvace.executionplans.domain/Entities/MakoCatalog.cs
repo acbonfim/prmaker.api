@@ -117,6 +117,15 @@ public static class MakoCatalog
     /// <summary>Monitores "em tempo real": rodam a cada tique da tela (no máximo a cada <see cref="RealtimeInterval"/>), uma consulta só.</summary>
     public static readonly TimeSpan RealtimeInterval = TimeSpan.FromMinutes(2);
 
+    /// <summary>0133: com o vigia do relay (PR mudou), o monitor de PRs roda de novo depois de no mínimo isto.</summary>
+    public static readonly TimeSpan WatchMinInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>0133: cards mudaram no DevOps — os monitores de acontecimento de card rodam de novo depois de no mínimo isto.</summary>
+    public static readonly TimeSpan CardWatchInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>0133: monitores que respondem a card mexido (menção, resposta no Waiting, card novo sem dono).</summary>
+    public static bool IsCardEventMonitor(string? templateKey) => templateKey is MentionsTemplate or WaitingTemplate or UnassignedTemplate;
+
     /// <summary>PR aberto há mais que isto sem revisão sobe para urgente.</summary>
     public static readonly TimeSpan PrReviewUrgentAfter = TimeSpan.FromHours(24);
 

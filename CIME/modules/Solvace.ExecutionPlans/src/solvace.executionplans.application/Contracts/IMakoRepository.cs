@@ -59,6 +59,18 @@ public interface IMakoRepository
     /// <summary>0124: pedidos da conversa do Mako (consumo) desde a data — de uma pessoa ou de todas.</summary>
     Task<List<MakoUsageRow>> GetUsageAsync(Guid? userId, DateTimeOffset since, CancellationToken cancellationToken);
 
+    // ── 0133: varredura do servidor (vigia do relay) ──────────────────────────────────────────
+    /// <summary>Quem tem algum monitor ligado e não foi varrido desde <paramref name="cutoff"/> (os mais antigos primeiro).</summary>
+    Task<List<MakoProfile>> GetSweepCandidatesAsync(DateTimeOffset cutoff, int take, CancellationToken cancellationToken);
+    /// <summary>Marca a varredura da pessoa se ninguém marcou desde <paramref name="cutoff"/> (duas instâncias não varrem a mesma pessoa).</summary>
+    Task<bool> ClaimSweepAsync(Guid userId, DateTimeOffset cutoff, DateTimeOffset now, CancellationToken cancellationToken);
+    /// <summary>Login do GitHub de cada pessoa que já usou o Mako (para ligar o PR aberto direto no GitHub a quem abriu).</summary>
+    Task<Dictionary<Guid, string>> GetGitHubLoginsAsync(CancellationToken cancellationToken);
+    /// <summary>Monitores ligados de um modelo (de todo mundo).</summary>
+    Task<List<MakoTask>> GetEnabledTasksOfTemplateAsync(string templateKey, CancellationToken cancellationToken);
+    /// <summary>Lembretes com cartão ainda valendo (para resolver os que já passaram).</summary>
+    Task<List<MakoFeedItem>> GetOpenRemindersAsync(Guid userId, CancellationToken cancellationToken);
+
     Task SaveChangesAsync(CancellationToken cancellationToken);
     void ClearTracking();
 }

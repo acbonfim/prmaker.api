@@ -47,6 +47,7 @@ public class MakoApplication(
         if (profile is null)
         {
             profile = new MakoProfile(actor.UserId, actor.Name, now);
+            profile.SetRoles(actor.Roles, now);
             repo.AddProfile(profile);
             try { await repo.SaveChangesAsync(ct); }
             catch (ExecutionPlanConcurrencyException) { repo.ClearTracking(); profile = await repo.GetProfileAsync(actor.UserId, ct) ?? profile; }
@@ -56,10 +57,14 @@ public class MakoApplication(
                 profile = await repo.GetProfileAsync(actor.UserId, ct) ?? throw new DomainException("Não consegui preparar o Mako — tente de novo.");
             }
         }
-        else if (!string.IsNullOrWhiteSpace(actor.Name) && profile.Name != actor.Name)
+        else
         {
-            profile.Rename(actor.Name, now);
-            await repo.SaveChangesAsync(ct);
+            var renamed = !string.IsNullOrWhiteSpace(actor.Name) && profile.Name != actor.Name;
+            if (renamed) profile.Rename(actor.Name, now);
+            // 0133: os papéis ficam guardados para a varredura do servidor rodar os monitores com a identidade da pessoa.
+            var changed = renamed;
+            if (actor.Roles.Count > 0) changed |= profile.SetRoles(actor.Roles, now);
+            if (changed) await repo.SaveChangesAsync(ct);
         }
         if (profile.IntroducedAt is null)
         {
@@ -763,22 +768,23 @@ public class MakoApplication(
     }
 
     /// <summary>
-    /// Monitores devidos da pessoa que chamou (tela aberta → integrações dela): roda o radar e só avisa no feed o que é
-    /// novo. Monitores "em tempo real" rodam a cada tique da tela; os outros, pela agenda.
+    /// Monitores devidos da pessoa (tela aberta, ou a varredura do servidor com a identidade dela): roda o radar e só avisa no
+    /// feed o que é novo. Pela agenda de cada um e, com <paramref name="wake"/> (o vigia do relay viu mudança), na hora: PRs quando
+    /// os repositórios mudaram, os monitores de card quando cards mudaram. Sem <paramref name="wake"/> (tique da tela), os
+    /// monitores "em tempo real" seguem o intervalo deles.
     /// </summary>
-    public async Task<int> RunDueMonitorsAsync(MakoActor actor, IMakoRadar radar, CancellationToken ct)
+    public async Task<int> RunDueMonitorsAsync(MakoActor actor, IMakoRadar radar, CancellationToken ct, MakoWake? wake = null)
     {
         var now = DateTimeOffset.UtcNow;
         var tasks = await repo.GetTasksAsync(actor.UserId, ct);
-        var due = tasks.Where(t => t.Kind == MakoValues.TaskKind.Monitor && t.Enabled && t.ActiveRequestId is null
-                                   && (t.IsDue(now) || (MakoCatalog.IsRealtimeMonitor(t.TemplateKey) && (t.LastRunAt is null || now - t.LastRunAt >= MakoCatalog.RealtimeInterval))))
-            .OrderBy(t => t.NextRunAt).Take(4).ToList();
+        var due = tasks.Where(t => t.Kind == MakoValues.TaskKind.Monitor && t.Enabled && t.ActiveRequestId is null && ShouldRun(t, now, wake))
+            .OrderBy(t => t.NextRunAt).Take(6).ToList();
         var found = 0;
         foreach (var task in due)
         {
             try
             {
-                found += (await RunMonitorAsync(task, radar, "schedule", ct)).Findings;
+                found += (await RunMonitorAsync(task, radar, wake is null ? "schedule" : "watch", ct)).Findings;
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -786,6 +792,72 @@ public class MakoApplication(
             }
         }
         return found;
+    }
+
+    /// <summary>O monitor roda agora? Pela agenda sempre; pelo vigia (PRs/cards mudaram) ou pelo intervalo do tempo real.</summary>
+    public static bool ShouldRun(MakoTask t, DateTimeOffset now, MakoWake? wake)
+    {
+        if (t.IsDue(now)) return true;
+        var since = t.LastRunAt is { } last ? now - last : TimeSpan.MaxValue;
+        if (MakoCatalog.IsRealtimeMonitor(t.TemplateKey))
+            return wake is null ? since >= MakoCatalog.RealtimeInterval : wake.Prs && since >= MakoCatalog.WatchMinInterval;
+        return wake is { Cards: true } && MakoCatalog.IsCardEventMonitor(t.TemplateKey) && since >= MakoCatalog.CardWatchInterval;
+    }
+
+    /// <summary>
+    /// 0133: lembrete com hora (reunião) que já passou deixa de valer — sai do destaque e desce no feed (resolvido). Vale a hora
+    /// do fim, ou 1 h depois do início.
+    /// </summary>
+    public async Task<int> ResolvePastRemindersAsync(Guid userId, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var resolved = 0;
+        foreach (var item in await repo.GetOpenRemindersAsync(userId, ct))
+        {
+            if (CountdownEnd(item.WidgetJson) is not { } end || end > now) continue;
+            item.Resolve(now);
+            resolved++;
+        }
+        if (resolved > 0)
+        {
+            await repo.SaveChangesAsync(ct);
+            await NotifyAsync(userId, "feed", ct);
+        }
+        return resolved;
+    }
+
+    /// <summary>Fim do compromisso do cartão (<c>end</c>, ou <c>at</c> + 1 h); null = não é cartão com hora.</summary>
+    public static DateTimeOffset? CountdownEnd(string? widgetJson)
+    {
+        if (string.IsNullOrEmpty(widgetJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(widgetJson);
+            var w = doc.RootElement;
+            if (w.ValueKind != JsonValueKind.Object || !w.TryGetProperty("type", out var type) || type.GetString() != "countdown") return null;
+            static DateTimeOffset? Read(JsonElement w, string name) =>
+                w.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(v.GetString(),
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+            var at = Read(w, "at");
+            var end = Read(w, "end");
+            return end is { } e && at is { } a && e > a ? e : at?.AddHours(1);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>0133: filtros do monitor "PRs para revisar" da pessoa (autores, repositórios) — a caixa de PRs da barra segue os mesmos.</summary>
+    public async Task<MakoTaskOptions> PrOptionsAsync(Guid userId, CancellationToken ct) =>
+        (await repo.GetTasksAsync(userId, ct)).Where(t => t.TemplateKey == MakoCatalog.PrReviewTemplate)
+        .OrderByDescending(t => t.Enabled).Select(t => t.Options()).FirstOrDefault() ?? new MakoTaskOptions();
+
+    /// <summary>0133: a caixa de PRs mudou (aprovou, mesclou, auto-merge) — a barra do topo relê.</summary>
+    public Task NotifyPrsAsync(Guid userId, CancellationToken ct) => NotifyAsync(userId, "prs", ct);
+
+    /// <summary>0133: login do GitHub da pessoa (aprendido pela varredura com o token dela).</summary>
+    public async Task SetGitHubLoginAsync(Guid userId, string? login, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(login) || await repo.GetProfileAsync(userId, ct) is not { } profile) return;
+        if (profile.SetGitHubLogin(login, DateTimeOffset.UtcNow)) await repo.SaveChangesAsync(ct);
     }
 
     private async Task<MakoTaskRunResponse> RunMonitorAsync(MakoTask task, IMakoRadar radar, string trigger, CancellationToken ct)
@@ -1290,7 +1362,8 @@ public class MakoApplication(
         {
             var mins = Math.Max(1, (int)Math.Round((e.Start - now).TotalMinutes));
             var daily = e.Title.Contains("daily", StringComparison.OrdinalIgnoreCase) || e.Title.Contains("stand", StringComparison.OrdinalIgnoreCase);
-            await PostFeedQuietAsync(userId, MakoValues.FeedKind.Reminder, $"Em {mins} min: {e.Title}",
+            // 0133: o título é o compromisso — a tela mostra "em N min / começou há…" ao vivo (o texto fixo envelhecia).
+            await PostFeedQuietAsync(userId, MakoValues.FeedKind.Reminder, e.Title,
                 $"{MakoAgenda.When(e, now)}{(string.IsNullOrWhiteSpace(e.Location) ? string.Empty : " · " + e.Location)}.", daily ? "groups" : "alarm",
                 MakoPriority.High, $"agenda:lembrete:{e.Id}", ct, CountdownWidget(e),
                 daily ? "Monte a minha fala da daily: o que fiz ontem, o que faço hoje e onde estou travado, em 3 tópicos." : null);
@@ -1299,7 +1372,8 @@ public class MakoApplication(
     }
 
     private static JsonElement CountdownWidget(MakoAgendaEvent e) =>
-        JsonSerializer.SerializeToElement(new { type = "countdown", at = e.Start, title = e.Title, subtitle = e.Location ?? e.Calendar });
+        JsonSerializer.SerializeToElement(new { type = "countdown", at = e.Start, end = e.End > e.Start ? e.End : (DateTimeOffset?)null, title = e.Title,
+            subtitle = e.Location ?? e.Calendar });
 
     /// <summary>Publica no feed sem derrubar quem chamou (assinatura repetida/dispensada = ignora).</summary>
     private async Task PostFeedQuietAsync(Guid userId, string kind, string title, string? body, string icon, int priority, string signature,
@@ -1390,6 +1464,9 @@ public sealed class MakoTaskInput
 }
 
 /// <summary>0123: radar dos monitores (servidor, sem IA) — no host, com as integrações da pessoa.</summary>
+/// <summary>0133: o que o vigia do relay viu mudar (PRs abertos nos repositórios do time; cards do DevOps).</summary>
+public sealed record MakoWake(bool Prs, bool Cards);
+
 public interface IMakoRadar
 {
     Task<IReadOnlyList<MakoFinding>> ScanAsync(MakoTask task, CancellationToken cancellationToken);
