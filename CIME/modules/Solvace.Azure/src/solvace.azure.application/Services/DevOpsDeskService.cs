@@ -780,6 +780,28 @@ public class DevOpsDeskService(IHttpClientFactory httpClientFactory, IPluginConf
         return DevOpsDeskMapping.ParseComments(doc.RootElement);
     }
 
+    public async Task<DevOpsPersonInfo?> GetMeAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureConfigAsync(cancellationToken);
+        // Por token: duas pessoas da mesma organização não dividem a resposta.
+        var pat = Config.GetConfigurationValue("PersonalAccessToken") ?? string.Empty;
+        var key = OrgCacheKey("me|" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(pat)))[..16]);
+        if (Cache.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < OrgUsersCacheFor && hit.Value is DevOpsPersonInfo cached)
+            return cached;
+        try
+        {
+            using var doc = await GetAsync($"{OrganizationUrl}/_apis/connectionData", "O DevOps não disse quem é o dono do token", cancellationToken);
+            var me = DevOpsDeskMapping.ParseConnectionUser(doc.RootElement);
+            if (me is not null) Cache[key] = (DateTime.UtcNow, me);
+            return me;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogInformation(e, "Mako: connectionData indisponível");
+            return null;
+        }
+    }
+
     public async Task<IReadOnlyList<DevOpsAttachmentInfo>> GetAttachmentsAsync(int id, CancellationToken cancellationToken = default)
     {
         if (id <= 0) throw DevOpsDeskException.Invalid("Informe o id do card.");

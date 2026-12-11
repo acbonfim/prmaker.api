@@ -30,6 +30,9 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
     public const int MaxPrs = 20;
     /// <summary>SLA: cards lidos um a um (o SLA é calculado no card) — no máximo estes.</summary>
     public const int MaxSlaCards = 15;
+    /// <summary>Menções: discussion lida card a card (quem chamou e quando) — no máximo estes cards, os últimos comentários de cada.</summary>
+    public const int MaxMentionCards = 15;
+    public const int MentionComments = 30;
 
     public async Task<IReadOnlyList<MakoFinding>> ScanAsync(MakoTask task, CancellationToken ct)
     {
@@ -40,6 +43,7 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
                 MakoCatalog.PrReviewTemplate => await PullRequestsAsync(task.UserId, task.Options().PrAuthors, ct),
                 MakoCatalog.SlaTemplate => await SlaAsync(task.Options(), ct),
                 MakoCatalog.WaitsTemplate => await WaitsAsync(task.UserId, ct),
+                MakoCatalog.MentionsTemplate => await MentionsAsync(task.Options(), ct),
                 { } key when MakoCatalog.MonitorWiql(key, task.Options()) is { } wiql => await QueryAsync(key, wiql, ct),
                 _ => []
             };
@@ -70,7 +74,8 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
                     management ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state), Action: $"Me ajude com o card #{id} que chegou sem dono: quem deveria assumir?"),
                 MakoCatalog.WaitingTemplate when Replied(i.Fields, changed, stateSince) => new MakoFinding($"waiting-reply:{id}:{changed?.ToUnixTimeSeconds()}", id, title,
                     $"{by ?? "Alguém"} mexeu {Ago(changed)} · {state}", MakoPriority.High, CardWidget(i, state),
-                    Action: $"O card #{id} estava esperando informação e {by ?? "alguém"} respondeu — resuma o que chegou e o que eu faço agora."),
+                    Action: $"O card #{id} estava esperando informação e {by ?? "alguém"} respondeu — resuma o que chegou e o que eu faço agora.",
+                    At: changed, Event: true),
                 MakoCatalog.WaitingTemplate => new MakoFinding($"waiting:{id}:{stateSince?.ToUnixTimeSeconds()}", id, title,
                     $"Segue aguardando retorno do cliente desde {Local(stateSince)} ({Days(stateSince)} dias)",
                     Days(stateSince) >= 3 ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state),
@@ -79,13 +84,81 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
                     $"Em {state} desde {stateSince?.ToString("dd/MM", CultureInfo.InvariantCulture) ?? "?"} ({Days(stateSince)} dias)",
                     Days(stateSince) >= 2 * MakoCatalog.StaleDays ? MakoPriority.High : MakoPriority.Normal, CardWidget(i, state),
                     Action: $"O card #{id} está parado em {state} há {Days(stateSince)} dias. O que falta para andar?"),
-                // Menção é para chamar atenção: prioridade alta, e cada mexida nova no card (Revision) traz o item de volta, não lido.
-                MakoCatalog.MentionsTemplate => new MakoFinding($"mention:{id}", id, title, $"Última mexida {Ago(changed)} por {by ?? "?"}",
-                    MakoPriority.High, CardWidget(i, state), Action: $"Me mencionaram no card #{id}. O que pediram e o que eu respondo?",
-                    Revision: changed?.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
                 _ => new MakoFinding($"{key}:{id}", id, title, state, MakoPriority.Normal, CardWidget(i, state))
             };
         }).ToList();
+    }
+
+    /// <summary>
+    /// Menções a você: a data é a do comentário que te chamou (não a última mexida no card — o board, a esteira ou outra pessoa mexer
+    /// não é menção nova). Revisão = o comentário: outra menção no mesmo card traz o item de volta; menção antiga não vira aviso.
+    /// </summary>
+    private async Task<IReadOnlyList<MakoFinding>> MentionsAsync(MakoTaskOptions options, CancellationToken ct)
+    {
+        var result = await devops.QueryAsync(new DevOpsQueryRequest
+        {
+            Wiql = MakoCatalog.MonitorWiql(MakoCatalog.MentionsTemplate, options), Fields = MakoCatalog.MonitorFields.ToList(), Top = MaxMentionCards
+        }, ct);
+        if (result.Items.Count == 0) return [];
+        var me = await devops.GetMeAsync(ct);
+        var since = DateTimeOffset.UtcNow.AddDays(-MakoCatalog.MentionDays);
+        var findings = new List<MakoFinding>();
+        foreach (var i in result.Items.Take(MaxMentionCards))
+        {
+            DevOpsCommentsResponse comments;
+            try { comments = await devops.GetCommentsAsync(i.Id, MentionComments, ct); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogInformation(e, "Mako: discussion do card {Card} indisponível para as menções", i.Id);
+                continue;
+            }
+            if (LastMention(comments.Comments, me) is not { CreatedDate: { } at } c || at < since) continue;
+            var id = i.Id.ToString(CultureInfo.InvariantCulture);
+            var title = Str(i.Fields, "System.Title") ?? $"Card {id}";
+            var who = c.Author?.DisplayName ?? "Alguém";
+            var excerpt = MentionExcerpt(c.Html, me);
+            findings.Add(new MakoFinding($"mention:{id}", id, title,
+                $"{who} te mencionou {Ago(at)}{(excerpt.Length > 0 ? ": “" + excerpt + "”" : string.Empty)}",
+                MakoPriority.High, CardWidget(i, Str(i.Fields, "System.State")),
+                Action: $"{who} me mencionou no card #{id} em {Local(at)}. O que pediram e o que eu respondo?",
+                Revision: c.Id.ToString(CultureInfo.InvariantCulture), At: at, Event: true));
+        }
+        return findings;
+    }
+
+    /// <summary>
+    /// O comentário mais novo que te menciona (pela identidade do dono do token, ou "@Nome" no texto) e não é seu. Sem saber quem é
+    /// você: o mais novo com menção a alguém.
+    /// </summary>
+    public static DevOpsComment? LastMention(IEnumerable<DevOpsComment> comments, DevOpsPersonInfo? me) =>
+        comments.OrderByDescending(c => c.CreatedDate ?? DateTimeOffset.MinValue)
+            .FirstOrDefault(c => !Mine(c.Author, me) && MentionsMe(c.Html, me));
+
+    public static bool MentionsMe(string? html, DevOpsPersonInfo? me)
+    {
+        if (string.IsNullOrEmpty(html)) return false;
+        if (me is null) return html.Contains("data-vss-mention=\"version:2.0,", StringComparison.OrdinalIgnoreCase);
+        if (me.Id.Length > 0 && html.Contains(me.Id, StringComparison.OrdinalIgnoreCase)) return true;
+        return me.DisplayName.Length > 0
+               && System.Net.WebUtility.HtmlDecode(html).Contains("@" + me.DisplayName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool Mine(DevOpsPersonInfo? author, DevOpsPersonInfo? me) =>
+        author is not null && me is not null
+        && ((author.Id.Length > 0 && string.Equals(author.Id, me.Id, StringComparison.OrdinalIgnoreCase))
+            || (author.UniqueName.Length > 0 && string.Equals(author.UniqueName, me.UniqueName, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Trecho do comentário em volta da menção (texto, uma linha).</summary>
+    public static string MentionExcerpt(string? html, DevOpsPersonInfo? me, int max = 160)
+    {
+        var text = solvace.azure.application.Services.DevOpsDeskMapping.HtmlToText(html, 4000).Replace('\n', ' ');
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+        if (text.Length <= max) return text;
+        var at = me is { DisplayName.Length: > 0 } ? text.IndexOf("@" + me.DisplayName, StringComparison.OrdinalIgnoreCase) : -1;
+        // A menção costuma vir no fim ("… @Fulano @Ciclano"): o trecho mostra o pedido que vem antes dela.
+        var start = at < 0 ? 0 : Math.Max(0, Math.Min(at - max / 2, text.Length - max));
+        var cut = text.Substring(start, max).Trim();
+        return (start > 0 ? "…" : string.Empty) + cut + (start + max < text.Length ? "…" : string.Empty);
     }
 
     private async Task<IReadOnlyList<MakoFinding>> SlaAsync(MakoTaskOptions options, CancellationToken ct)
@@ -100,14 +173,39 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
             DevOpsCardDetail card;
             try { card = await devops.GetCardAsync(item.Id, ct); }
             catch (Exception e) when (e is not OperationCanceledException) { continue; }
-            if (card.Sla is not { Stopped: false } sla || sla.Level is not ("grave" or "attention")) continue;
             var id = card.Id.ToString(CultureInfo.InvariantCulture);
+            // Bug de retorno: o SLA conta da abertura (já estourado na volta) — o que importa é que ele voltou para você.
+            if (MakoCatalog.IsReturn(card.Tags))
+            {
+                if (ReturnFinding(card) is { } back) findings.Add(back);
+                continue;
+            }
+            if (card.Sla is not { Stopped: false } sla || sla.Level is not ("grave" or "attention")) continue;
             findings.Add(new MakoFinding($"sla:{id}", id, card.Title, $"SLA {(sla.Level == "grave" ? "grave" : "em atenção")}: {sla.Text} · {card.State}",
                 sla.Level == "grave" ? MakoPriority.Urgent : MakoPriority.High,
                 new { type = "card", card = id, state = card.State, sla = new { sla.Level, sla.Text, sla.Deadline } },
                 Action: $"O SLA do card #{id} está {(sla.Level == "grave" ? "grave" : "em atenção")} ({sla.Text}). O que eu faço primeiro?"));
         }
         return findings;
+    }
+
+    /// <summary>
+    /// Card de retorno que voltou há até <see cref="MakoCatalog.ReturnDays"/> dias: um aviso por volta (a data da volta entra na
+    /// assinatura), com o estado/coluna para onde voltou e quem devolveu.
+    /// </summary>
+    public static MakoFinding? ReturnFinding(DevOpsCardDetail card)
+    {
+        var since = Date(card.Fields, "Microsoft.VSTS.Common.StateChangeDate");
+        if (since is not { } at || DateTimeOffset.UtcNow - at > TimeSpan.FromDays(MakoCatalog.ReturnDays)) return null;
+        var id = card.Id.ToString(CultureInfo.InvariantCulture);
+        var column = Str(card.Fields, "System.BoardColumn");
+        var by = Person(card.Fields, "System.ChangedBy");
+        var where = column is { Length: > 0 } && !string.Equals(column, card.State, StringComparison.OrdinalIgnoreCase) ? $"{card.State} · {column}" : card.State;
+        return new MakoFinding($"return:{id}:{at.ToUnixTimeSeconds()}", id, card.Title,
+            $"Voltou para {where} {Ago(at)}{(by is null ? string.Empty : " por " + by)}",
+            MakoPriority.High, new { type = "card", card = id, workItemType = card.Type, state = card.State },
+            Action: $"O card #{id} voltou (retorno) para {where}. Leia a discussion e me diga o que pediram de novo e o que eu faço primeiro.",
+            At: at, Event: true);
     }
 
     /// <summary>

@@ -84,6 +84,19 @@ public static partial class DevOpsDeskMapping
         return new DevOpsCommentsResponse(Math.Max(total, list.Count), list);
     }
 
+    /// <summary>Mako: dono do token pelo <c>_apis/connectionData</c> (<c>authenticatedUser</c>: id, nome e o e-mail em <c>properties.Account</c>).</summary>
+    public static DevOpsPersonInfo? ParseConnectionUser(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("authenticatedUser", out var u) || u.ValueKind != JsonValueKind.Object)
+            return null;
+        var id = Str(u, "id");
+        if (string.IsNullOrWhiteSpace(id) || Guid.TryParse(id, out var g) && g == Guid.Empty) return null;
+        var name = Str(u, "providerDisplayName") ?? Str(u, "customDisplayName") ?? string.Empty;
+        var account = u.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object
+                      && props.TryGetProperty("Account", out var acc) && acc.ValueKind == JsonValueKind.Object ? Str(acc, "$value") : null;
+        return new DevOpsPersonInfo(name.Trim(), account ?? string.Empty, id.ToLowerInvariant(), null);
+    }
+
     /// <summary>Comentários no formato do leitor de evidências (0076).</summary>
     public static List<AzureCardComment> EvidenceComments(IEnumerable<DevOpsComment> comments) =>
         comments.Select(c => new AzureCardComment

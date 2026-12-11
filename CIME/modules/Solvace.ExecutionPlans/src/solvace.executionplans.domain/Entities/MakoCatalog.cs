@@ -119,6 +119,18 @@ public static class MakoCatalog
     /// <summary>Dias no mesmo estado para o card contar como parado.</summary>
     public const int StaleDays = 7;
 
+    /// <summary>Menção mais antiga que isto não vira aviso (o fim de semana inteiro cabe: a tela pode ficar fechada).</summary>
+    public const int MentionDays = 4;
+
+    /// <summary>Card de retorno (voltou do cliente/QA para o time): avisa a volta, não o SLA da abertura — se voltou há até estes dias.</summary>
+    public const int ReturnDays = 7;
+
+    /// <summary>Tags que marcam o card como retorno.</summary>
+    public static readonly IReadOnlyList<string> ReturnTags = ["RETURN", "RETORNO"];
+
+    public static bool IsReturn(IEnumerable<string>? tags) =>
+        (tags ?? []).Any(t => ReturnTags.Contains(t.Trim(), StringComparer.OrdinalIgnoreCase));
+
     public static readonly IReadOnlyList<MakoTemplate> Templates =
     [
         new(UnassignedTemplate, "person_search", "Novos cards sem dono",
@@ -157,11 +169,11 @@ public static class MakoCatalog
             MakoValues.TaskKind.Monitor, MakoValues.Every.Weekdays, "09:00", null, MakoRouter.Light, [Dev, Management],
             $"Monitorar meus cards abertos parados no mesmo estado há {StaleDays} dias ou mais."),
         new(MentionsTemplate, "alternate_email", "Menções a você nos cards",
-            "Avisa quando alguém te menciona (@) na discussion de um card.",
+            "Avisa quando alguém te menciona (@) na discussion de um card — uma vez por menção, com quem chamou e o trecho.",
             MakoValues.TaskKind.Monitor, MakoValues.Every.Hours, null, 1, MakoRouter.Light, [Dev, Management],
             "Monitorar menções a mim nos comentários dos cards."),
         new(SlaTemplate, "timer", "SLA em risco",
-            "Confere o SLA dos seus bugs abertos e avisa os que entraram em atenção ou estão graves.",
+            "Confere o SLA dos seus bugs abertos e avisa os que entraram em atenção ou estão graves. Bug de retorno (tag RETURN) aparece como card de retorno, quando volta.",
             MakoValues.TaskKind.Monitor, MakoValues.Every.Hours, null, 4, MakoRouter.Light, [Dev, Management],
             "Monitorar o SLA dos meus bugs abertos (atenção e grave)."),
         new(PrReviewTemplate, "rate_review", "PRs para revisar",
@@ -298,7 +310,7 @@ public static class MakoCatalog
             $"AND [System.State] NOT IN ({Closed}) AND [Microsoft.VSTS.Common.StateChangeDate] <= @today - {StaleDays} " +
             "ORDER BY [Microsoft.VSTS.Common.StateChangeDate] ASC",
         MentionsTemplate =>
-            "SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions) AND [System.ChangedDate] >= @today - 2 " +
+            $"SELECT [System.Id] FROM WorkItems WHERE [System.Id] IN (@RecentMentions) AND [System.ChangedDate] >= @today - {MentionDays} " +
             "ORDER BY [System.ChangedDate] DESC",
         SlaTemplate =>
             "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @me " +
@@ -309,6 +321,6 @@ public static class MakoCatalog
     public static readonly IReadOnlyList<string> MonitorFields =
     [
         "System.Id", "System.WorkItemType", "System.Title", "System.State", "System.AssignedTo", "System.ChangedDate",
-        "System.ChangedBy", "System.CreatedDate", "Microsoft.VSTS.Common.StateChangeDate"
+        "System.ChangedBy", "System.CreatedDate", "Microsoft.VSTS.Common.StateChangeDate", "System.Tags"
     ];
 }

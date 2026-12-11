@@ -327,6 +327,9 @@ public class MakoFeedItem
 
     public void Resolve(DateTimeOffset now) => ResolvedAt ??= now;
 
+    /// <summary>Volta a valer sem vir para a frente (acontecimento que reapareceu na consulta).</summary>
+    public void Reopen() => ResolvedAt = null;
+
     /// <summary>A pessoa tirou do feed ou já resolveu por ela — resolvido e nunca volta.</summary>
     public void Dismiss(DateTimeOffset now)
     {

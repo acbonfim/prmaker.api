@@ -1,4 +1,6 @@
+using solvace.executionplans.application;
 using solvace.executionplans.domain.Entities;
+using solvace.executionplans.domain.Responses;
 using Xunit;
 
 namespace solvace.executionplans.tests;
@@ -63,5 +65,77 @@ public class MakoFeedMonitorsTests
         Assert.True(task.MarkSeen("mention:78560@100"));
         Assert.False(task.MarkSeen("mention:78560@100"));
         Assert.True(task.MarkSeen("mention:78560@200"));
+    }
+
+    // ── Avisos antigos (2026-12-11): menção é acontecimento, não situação ─────────────────────────────
+
+    private static MakoFeedItem Item(DateTimeOffset at, int priority = MakoPriority.High) =>
+        new(Guid.NewGuid(), MakoValues.FeedKind.Notice, "Te mencionaram no #79912", null, at, signature: "mention:79912", priority: priority);
+
+    [Fact]
+    public void An_old_mention_does_not_come_back_when_someone_else_touches_the_card()
+    {
+        // Menção em 08/12, item no feed desde 10/12: a revisão "nova" (formato antigo → id do comentário) é mais velha que o item.
+        var item = Item(Now);
+        var f = new MakoFinding("mention:79912", "79912", "Gerdau", null, MakoPriority.High, Revision: "123",
+            At: new DateTimeOffset(2026, 12, 8, 21, 59, 0, TimeSpan.Zero), Event: true);
+        Assert.False(MakoApplication.ShouldBump(item, f, revised: true, Now.AddHours(13)));
+    }
+
+    [Fact]
+    public void A_new_mention_in_the_same_card_comes_back_once()
+    {
+        var item = Item(Now);
+        var f = new MakoFinding("mention:79912", "79912", "Gerdau", null, MakoPriority.High, Revision: "124", At: Now.AddHours(3), Event: true);
+        Assert.True(MakoApplication.ShouldBump(item, f, revised: true, Now.AddHours(4)));
+        Assert.False(MakoApplication.ShouldBump(item, f, revised: false, Now.AddHours(4)));
+    }
+
+    [Fact]
+    public void An_event_never_comes_back_by_the_priority_clock_but_a_situation_does()
+    {
+        var item = Item(Now);
+        var later = Now.AddDays(1);
+        var mention = new MakoFinding("mention:79912", "79912", "Gerdau", null, MakoPriority.High, Event: true);
+        var sla = new MakoFinding("sla:78560", "78560", "AZ", null, MakoPriority.High);
+        Assert.True(item.DueForBump(later));
+        Assert.False(MakoApplication.ShouldBump(item, mention, revised: false, later));
+        Assert.True(MakoApplication.ShouldBump(item, sla, revised: false, later));
+    }
+
+    [Fact]
+    public void A_resolved_event_reappears_without_coming_to_the_front()
+    {
+        var item = Item(Now);
+        item.Resolve(Now.AddHours(1));
+        var back = new MakoFinding("return:78560:1", "78560", "AZ", null, MakoPriority.High, Event: true);
+        Assert.False(MakoApplication.ShouldBump(item, back, revised: false, Now.AddHours(2)));
+        item.Reopen();
+        Assert.Null(item.ResolvedAt);
+        Assert.Equal(Now, item.BumpedAt);
+    }
+
+    [Theory]
+    [InlineData("ASTRAZENECA; RETURN", true)]
+    [InlineData("retorno", true)]
+    [InlineData("RETURNED; GERDAU", false)]
+    [InlineData("", false)]
+    public void Return_tag_marks_the_card(string tags, bool expected) =>
+        Assert.Equal(expected, MakoCatalog.IsReturn(tags.Split(';', StringSplitOptions.RemoveEmptyEntries)));
+
+    [Fact]
+    public void Mentions_query_reads_the_tags_and_the_window()
+    {
+        Assert.Contains($"@today - {MakoCatalog.MentionDays}", MakoCatalog.MonitorWiql(MakoCatalog.MentionsTemplate));
+        Assert.Contains("System.Tags", MakoCatalog.MonitorFields);
+    }
+
+    [Fact]
+    public void Return_finding_has_its_own_title()
+    {
+        var task = new MakoTask(Guid.NewGuid(), "Alex", MakoCatalog.SlaTemplate, Now);
+        var (title, _) = MakoApplication.FindingTitle(task, new MakoFinding("return:78560:1", "78560", "AstraZeneca - Solvace keeps Loading", null));
+        Assert.Equal("Card de retorno: #78560 AstraZeneca - Solvace keeps Loading", title);
+        Assert.StartsWith("SLA em risco", MakoApplication.FindingTitle(task, new MakoFinding("sla:78560", "78560", "AZ", null)).Title);
     }
 }
