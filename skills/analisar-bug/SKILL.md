@@ -462,6 +462,15 @@ com `prmake-timeline`. O plano de analise segue para `propor-solucoes`. **0075**
 (`$REF analise 4b` — `coderef`, link `[caminho:linhas](ref:<id>)`, `--why` e notas) e mudanca visivel leva Antes x
 Depois em imagem (`$REF analise 4c` — `mock-shot.sh`); o PRMake recusa concluir com citacao sem fotografia.
 
+**6. Perguntas obrigatorias de `propor-solucoes`** (card 80291: so a solucao foi perguntada e o card ficou sem a
+classificacao confirmada) — **leia `$REF correcao 6` inteira, sem filtrar com grep**, e mande num `prmake_ask` so:
+(1) a solucao (opcoes com a recomendada); (2) o(s) padrao(oes) do caso; (3) **fechamento + classificacao**: pode mover
+o card ao final (estados de `devops <card> config`, mais "Nao mover") e a classificacao sugerida (de `devops <card>
+classifications`, com o motivo) esta certa?; (4) o fluxo de branches, so se o `branches` sair com exit 3; (5) **por
+ultimo, os itens de trabalho** — "Como seguir com os itens de trabalho da correcao?" com `Criar os itens e iniciar agora`
+· `Criar os itens sem iniciar` · `Nao criar itens agora`. O PRMake **recusa** o `prmake_ask` de `propor-solucoes` sem (3)
+e (5) (as perguntas anteriores ainda de pe contam).
+
 **6–8b. Solucoes, plano de correcao e execucao** — uma secao por passo: `$REF correcao 6`, depois `7`, `8`, `8b`
 (perguntas com opcoes cujo `label` e a propria opcao, espera nas duas pontas, `correction` — que vira **item de
 trabalho** —, itens separados para entregas independentes, fluxo de branches pelo `branches` (com o nome por destino),

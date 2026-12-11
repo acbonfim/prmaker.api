@@ -253,7 +253,10 @@ public static class CardSituation
         if (toOpen.Count > 0)
             waits.Add((CardSituationKind.TicketToOpen, toOpen.Min(s => (DateTimeOffset?)s.UpdatedAt), toOpen[0]));
 
-        var prSteps = plan.Steps.Where(s => s.Kind == ExecutionStepKind.PullRequest && !ExecutionStatus.IsStepFinished(s.Status)
+        // Card 80291: PR já concluído (aberto) com a espera do merge ainda não terminada também aguarda aprovação e merge.
+        var prSteps = plan.Steps.Where(s => s.Kind == ExecutionStepKind.PullRequest
+                                            && (!ExecutionStatus.IsStepFinished(s.Status)
+                                                || PlanMergeWaitRule.MergeStepFor(plan, s.Key) is { } merge && !ExecutionStatus.IsStepFinished(merge.Status))
                                             && links.Any(l => l.StepKey == s.Key && l.Kind == ExecutionLinkKind.PullRequest && l.Status == ExecutionLinkStatus.Open)).ToList();
         if (prSteps.Count > 0)
             waits.Add((CardSituationKind.PullRequestReview,
