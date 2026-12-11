@@ -68,6 +68,9 @@ public sealed class Runner(AgentConfig config)
             ConfigStore.Save(config);
             _ = Task.Run(() => _setup.RunAllAsync(stopping), stopping);
         }
+        else
+            // Leitor de vídeos das evidências: instala sozinho em segundo plano se faltar (máquinas antigas, sem a pessoa).
+            _ = Task.Run(() => _setup.EnsureAsync(FfmpegStep.StepId, stopping), stopping);
 
         _relay = new RelayListener(client, Wake);
         var background = Task.WhenAll(

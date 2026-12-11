@@ -332,6 +332,76 @@ public class Setup0132Tests : IDisposable
         public Task<string?> GetTextAsync(string url, CancellationToken ct) => inner.GetTextAsync(url, ct);
     }
 
+    // ── leitor de vídeos (ffmpeg): instala sozinho, sem senha ────────────────────────────────────
+
+    [Fact]
+    public async Task Ffmpeg_on_mac_without_brew_downloads_the_notarized_builds_into_local_bin()
+    {
+        var host = new FakeHost { IsMac = true, IsArm64 = true };
+        var step = new FfmpegStep(host);
+        Assert.True(step.Optional);
+        Assert.True(step.Automatic);
+        Assert.Equal(SetupCheck.Pending, (await step.CheckAsync(CancellationToken.None)).Status);
+
+        host.Reply = (f, args) =>
+        {
+            if (f == "unzip") host.Files.Add(Path.Combine(args[^1], args[3]));
+            return (0, "");
+        };
+        var run = await step.RunAsync(null, CancellationToken.None);
+
+        Assert.Contains("download " + FfmpegStep.MacUrl(true, "ffmpeg"), host.Commands);
+        Assert.Contains("download " + FfmpegStep.MacUrl(true, "ffprobe"), host.Commands);
+        Assert.Contains($"chmod +x {Path.Combine("/Users/ana", ".local", "bin", "ffprobe")}", host.Commands);
+        Assert.DoesNotContain(host.Commands, c => c.Contains("sudo") || c.Contains("osascript"));
+        Assert.Equal(SetupCheck.Ok, run.Status);
+    }
+
+    [Fact]
+    public async Task Ffmpeg_uses_brew_or_winget_when_there_is_one_and_skips_when_installed()
+    {
+        var mac = new FakeHost { IsMac = true };
+        mac.Tools["brew"] = "/opt/homebrew/bin/brew";
+        mac.Reply = (f, args) =>
+        {
+            if (f.EndsWith("brew")) { mac.Tools["ffmpeg"] = "/opt/homebrew/bin/ffmpeg"; mac.Tools["ffprobe"] = "/opt/homebrew/bin/ffprobe"; }
+            return (0, "");
+        };
+        Assert.Equal(SetupCheck.Ok, (await new FfmpegStep(mac).RunAsync(null, CancellationToken.None)).Status);
+        Assert.Contains("/opt/homebrew/bin/brew install ffmpeg", mac.Commands);
+        Assert.DoesNotContain(mac.Commands, c => c.StartsWith("download"));
+
+        var win = new FakeHost { IsWindows = true, Home = @"C:\Users\ana" };
+        await new FfmpegStep(win).RunAsync(null, CancellationToken.None);
+        Assert.Contains(win.Commands, c => c.StartsWith("winget install -e --id Gyan.FFmpeg") && c.EndsWith("--scope user"));
+
+        var ready = new FakeHost { IsLinux = true, Home = "/home/ana" };
+        ready.Tools["ffmpeg"] = "/usr/bin/ffmpeg";
+        ready.Tools["ffprobe"] = "/usr/bin/ffprobe";
+        Assert.Equal(SetupCheck.Ok, (await new FfmpegStep(ready).RunAsync(null, CancellationToken.None)).Status);
+        Assert.Empty(ready.Commands);
+    }
+
+    [Fact]
+    public async Task Ffmpeg_failure_is_plain_and_the_engine_retries_it_alone_in_the_background()
+    {
+        var linux = new FakeHost { IsLinux = true, Home = "/home/ana" };
+        var failed = await new FfmpegStep(linux).RunAsync(null, CancellationToken.None);
+        Assert.Contains("download " + FfmpegStep.LinuxUrl(true), linux.Commands);
+        Assert.Equal(SetupCheck.Error, failed.Status);
+        Assert.Contains("tenta de novo sozinho", failed.Message);
+
+        var ffmpeg = new FakeStep(FfmpegStep.StepId, true, new SetupCheck(SetupCheck.Pending), new SetupCheck(SetupCheck.Ok));
+        var other = new FakeStep("deps", true, new SetupCheck(SetupCheck.Pending), new SetupCheck(SetupCheck.Ok));
+        var engine = new SetupEngine([other, ffmpeg]);
+        await engine.EnsureAsync(FfmpegStep.StepId, CancellationToken.None);
+        Assert.Single(ffmpeg.Runs);
+        Assert.Empty(other.Runs);
+        await engine.EnsureAsync(FfmpegStep.StepId, CancellationToken.None);
+        Assert.Single(ffmpeg.Runs);
+        Assert.False(engine.Running);
+    }
+
     // ── motor e canal local ──────────────────────────────────────────────────────────────────────
 
     private sealed class FakeStep(string id, bool automatic, SetupCheck initial, SetupCheck afterRun, TaskCompletionSource? gate = null) : ISetupStep
