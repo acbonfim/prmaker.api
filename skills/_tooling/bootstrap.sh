@@ -43,11 +43,15 @@ main() {
   trap 'rm -rf "${PRMAKE_BOOT_TMP:-}"' EXIT
   local tmp="$PRMAKE_BOOT_TMP"
 
-  say "PRMake: baixando o executor para esta máquina ($rid)…"
+  say "PRMake — instalação nesta máquina ($rid)"
+  say ""
+  say "[1/3] Baixando o executor do PRMake (cerca de 15 MB — pode levar até 1 minuto)…"
   manifest="$(curl -fsSL "$origin/agent")" || fail "não consegui falar com o PRMake em $origin (internet? VPN?)"
   # sha256 do RID sem depender de jq/python (ainda não instalados numa máquina nova).
   expected="$(printf '%s' "$manifest" | tr -d '\n\r ' | sed -n "s/.*\"sha256\":{[^}]*\"$rid\":\"\([0-9a-fA-F]\{64\}\)\".*/\1/p" | tr 'A-F' 'a-f')"
-  curl -fsSL "$origin/agent/$rid" -o "$tmp/prmake-agent" || fail "não consegui baixar o executor ($rid)"
+  # Barra de progresso no terminal (o stderr do "curl | bash" é o terminal da pessoa).
+  curl -fSL --progress-bar "$origin/agent/$rid" -o "$tmp/prmake-agent" || fail "não consegui baixar o executor ($rid)"
+  say "      baixado e conferido."
   if [[ -n "$expected" ]]; then
     if command -v shasum >/dev/null 2>&1; then actual="$(shasum -a 256 "$tmp/prmake-agent" | awk '{print $1}')"
     else actual="$(sha256sum "$tmp/prmake-agent" | awk '{print $1}')"; fi
@@ -63,6 +67,8 @@ main() {
   fi
   "$bin" version >/dev/null 2>&1 || fail "o executor baixado não abriu nesta máquina"
 
+  say ""
+  say "[2/3] Conectando esta máquina à sua conta do PRMake…"
   # Sem tela (SSH num Linux/Mac remoto): mostra o endereço em vez de tentar abrir o navegador.
   local pair_args=(pair --api "$origin")
   if [[ "${PRMAKE_NO_BROWSER:-0}" == 1 ]] || [[ -n "${SSH_CONNECTION:-}" && $os != osx ]] \
@@ -73,7 +79,7 @@ main() {
   "$bin" "${pair_args[@]}" </dev/null || fail "a máquina não foi conectada — rode o comando de novo"
 
   say ""
-  say "Ligando o executor nesta máquina…"
+  say "[3/3] Ligando o executor nesta máquina…"
   "$bin" install </dev/null || fail "não consegui ligar o serviço do executor — veja $home/agent.log"
 
   say ""

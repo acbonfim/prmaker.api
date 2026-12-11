@@ -18,7 +18,10 @@
   $bin = Join-Path $binDir 'prmake-agent.exe'
   New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 
-  Write-Host "PRMake: baixando o executor para esta maquina ($rid)..."
+  Write-Host "PRMake - instalacao nesta maquina ($rid)"
+  Write-Host ''
+  Write-Host '[1/3] Baixando o executor do PRMake (cerca de 15 MB - pode levar ate 1 minuto)...'
+
   try {
     $manifest = Invoke-RestMethod -UseBasicParsing -Uri "$origin/agent"
   } catch {
@@ -28,7 +31,17 @@
   if ($manifest.sha256 -and $manifest.sha256.$rid) { $expected = ([string]$manifest.sha256.$rid).ToLowerInvariant() }
 
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("prmake-agent-" + [Guid]::NewGuid().ToString('N') + '.exe')
-  Invoke-WebRequest -UseBasicParsing -Uri "$origin/agent/$rid" -OutFile $tmp
+  # Progresso do Invoke-WebRequest deixa o download lento no PowerShell 5: mostra um aviso por tempo, sem a barra.
+  $job = Start-Job -ScriptBlock { param($u, $o) $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $o } -ArgumentList "$origin/agent/$rid", $tmp
+  while ($job.State -eq 'Running') {
+    Start-Sleep -Seconds 3
+    $mb = if (Test-Path $tmp) { [math]::Round((Get-Item $tmp).Length / 1MB, 1) } else { 0 }
+    Write-Host "      ... $mb MB"
+  }
+  Receive-Job $job -ErrorAction Stop | Out-Null
+  Remove-Job $job
+  Write-Host '      baixado.'
+
   if ($expected) {
     $actual = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLowerInvariant()
     if ($actual -ne $expected) {
@@ -45,11 +58,13 @@
   & $bin version | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'o executor baixado nao abriu nesta maquina' }
 
+  Write-Host ''
+  Write-Host '[2/3] Conectando esta maquina a sua conta do PRMake...'
   & $bin pair --api $origin
   if ($LASTEXITCODE -ne 0) { throw 'a maquina nao foi conectada - rode o comando de novo' }
 
   Write-Host ''
-  Write-Host 'Ligando o executor nesta maquina...'
+  Write-Host '[3/3] Ligando o executor nesta maquina...'
   & $bin install
   if ($LASTEXITCODE -ne 0) { throw "nao consegui ligar o executor - veja $agentHome\agent.log" }
 
