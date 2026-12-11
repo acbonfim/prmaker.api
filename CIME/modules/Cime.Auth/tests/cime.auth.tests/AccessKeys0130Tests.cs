@@ -88,6 +88,17 @@ public class AccessKeys0130Tests
     }
 
     [Fact]
+    public void Personal_keys_can_last_up_to_one_year_by_default()
+    {
+        var s = new SecuritySettings();
+        Assert.Equal(365, s.PersonalKeyMaxDays);
+        Assert.Equal(365, AccessKeyRules.ClampDays(365, s));
+        Assert.Equal(365, AccessKeyRules.ClampDays(500, s));
+        Assert.Contains(365, AccessKeyRules.DayOptions);
+        Assert.Contains(180, AccessKeyRules.DayOptions);
+    }
+
+    [Fact]
     public void Status_follows_revocation_then_expiry()
     {
         var now = DateTimeOffset.UtcNow;
