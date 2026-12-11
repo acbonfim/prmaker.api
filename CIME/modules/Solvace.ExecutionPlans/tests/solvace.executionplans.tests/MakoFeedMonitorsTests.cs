@@ -138,4 +138,113 @@ public class MakoFeedMonitorsTests
         Assert.Equal("Card de retorno: #78560 AstraZeneca - Solvace keeps Loading", title);
         Assert.StartsWith("SLA em risco", MakoApplication.FindingTitle(task, new MakoFinding("sla:78560", "78560", "AZ", null)).Title);
     }
+
+    // ── Ler e resumir os avisos (2026-12-11) ─────────────────────────────────────────────────────────
+
+    private static MakoTask DigestTask()
+    {
+        var t = MakoCatalog.Template(MakoCatalog.DigestTemplate)!;
+        var task = new MakoTask(Guid.NewGuid(), "Alex", t.Key, Now);
+        task.Define(t.Title, t.Instruction, t.Kind, new MakoSchedule { Every = t.Every, Hours = t.Hours }, t.Level, true, Now);
+        return task;
+    }
+
+    [Fact]
+    public void The_reader_has_no_clock_and_wakes_when_there_is_something_to_read()
+    {
+        var task = DigestTask();
+        Assert.True(task.IsDigest);
+        Assert.Null(task.NextRunAt);
+        Assert.False(task.IsDue(Now.AddHours(5)));
+        Assert.Equal("Quando chega um aviso de card ou PR", MakoScheduleText.Of(task));
+
+        task.Wake(Now);
+        Assert.True(task.IsDue(Now));
+        task.Started(null, Now);
+        Assert.Null(task.NextRunAt);
+        task.Attach(Guid.NewGuid());
+        task.Wake(Now.AddMinutes(1));
+        Assert.Null(task.NextRunAt);
+        task.Finished(MakoValues.RunStatus.Done, Now.AddMinutes(2));
+        task.SetEnabled(false, Now.AddMinutes(2));
+        task.Wake(Now.AddMinutes(3));
+        Assert.Null(task.NextRunAt);
+    }
+
+    [Fact]
+    public void Reader_is_on_by_default_for_every_profile()
+    {
+        Assert.Contains(MakoCatalog.DigestTemplate, MakoCatalog.DefaultTemplates(["user"]));
+        Assert.Contains(MakoCatalog.DigestTemplate, MakoCatalog.DefaultTemplates(["gestor"]));
+        Assert.Equal(MakoRouter.Light, MakoCatalog.Template(MakoCatalog.DigestTemplate)!.Level);
+    }
+
+    [Theory]
+    [InlineData(MakoCatalog.MentionsTemplate, true)]
+    [InlineData(MakoCatalog.UnassignedTemplate, true)]
+    [InlineData(MakoCatalog.SlaTemplate, true)]
+    [InlineData(MakoCatalog.PrReviewTemplate, true)]
+    [InlineData(MakoCatalog.WaitsTemplate, false)]
+    [InlineData(MakoCatalog.HoursTemplate, false)]
+    public void Only_card_and_pr_notices_are_read(string template, bool expected) =>
+        Assert.Equal(expected, MakoCatalog.Digestible(template));
+
+    [Fact]
+    public void Digest_is_asked_once_written_and_given_up_after_two_days()
+    {
+        var item = Item(Now);
+        Assert.True(item.NeverDigested);
+        Assert.False(item.DigestPending(Now));
+        item.AskDigest(Now);
+        Assert.True(item.DigestPending(Now.AddHours(1)));
+        Assert.False(item.DigestPending(Now.AddDays(3)));
+        Assert.False(item.NeverDigested);
+
+        item.SetDigest("  **Aline pede prioridade.**  ", Now.AddHours(1));
+        Assert.Equal("**Aline pede prioridade.**", item.Digest);
+        Assert.False(item.DigestPending(Now.AddHours(1)));
+
+        var unreadable = Item(Now);
+        unreadable.AskDigest(Now);
+        unreadable.SetDigest("", Now);
+        Assert.Null(unreadable.Digest);
+        Assert.False(unreadable.NeverDigested);
+        Assert.Equal(MakoFeedItem.MaxDigestLength + 1, Truncated().Length);
+
+        static string Truncated()
+        {
+            var i = Item(Now);
+            i.SetDigest(new string('a', 3000), Now);
+            return i.Digest!;
+        }
+    }
+
+    [Fact]
+    public void Feed_response_carries_the_digest()
+    {
+        var item = Item(Now);
+        item.AskDigest(Now);
+        Assert.True(MakoFeedItemResponse.From(item, Now).DigestPending);
+        item.SetDigest("Resumo", Now);
+        var r = MakoFeedItemResponse.From(item, Now);
+        Assert.Equal("Resumo", r.Digest);
+        Assert.False(r.DigestPending);
+    }
+
+    [Fact]
+    public void Context_lists_the_notices_to_read()
+    {
+        var item = new MakoFeedItem(Guid.NewGuid(), MakoValues.FeedKind.Notice, "Te mencionaram no #79912: Gerdau", "Aline te mencionou há 2 h", Now,
+            card: "79912", signature: "mention:79912");
+        var sb = new System.Text.StringBuilder();
+        MakoApplication.AppendDigestQueue(sb, [item]);
+        var text = sb.ToString();
+        Assert.Contains("## Avisos para ler", text);
+        Assert.Contains($"id {item.Id}", text);
+        Assert.Contains("card #79912", text);
+        Assert.Contains("Aline te mencionou", text);
+        var empty = new System.Text.StringBuilder();
+        MakoApplication.AppendDigestQueue(empty, []);
+        Assert.Contains("Nenhum aviso", empty.ToString());
+    }
 }

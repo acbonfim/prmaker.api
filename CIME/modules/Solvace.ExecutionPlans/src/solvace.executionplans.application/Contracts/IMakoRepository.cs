@@ -22,6 +22,8 @@ public interface IMakoRepository
     Task<MakoFeedItem?> GetFeedBySignatureAsync(Guid userId, string signature, CancellationToken cancellationToken);
     /// <summary>Itens com assinatura que um monitor gerou (para voltar para a frente ou resolver).</summary>
     Task<List<MakoFeedItem>> GetFeedOfTaskAsync(Guid userId, Guid taskId, CancellationToken cancellationToken);
+    /// <summary>Avisos esperando a leitura do Mako (pedidos depois de <paramref name="since"/>), os mais importantes primeiro.</summary>
+    Task<List<MakoFeedItem>> GetPendingDigestsAsync(Guid userId, DateTimeOffset since, int take, CancellationToken cancellationToken);
     /// <summary>Alta/urgente sem resolver (candidatos a "Em destaque").</summary>
     Task<List<MakoFeedItem>> GetHighlightCandidatesAsync(Guid userId, CancellationToken cancellationToken);
     /// <summary>Reações recentes: sugestões decididas e itens curtidos (o Mako aprende com elas).</summary>

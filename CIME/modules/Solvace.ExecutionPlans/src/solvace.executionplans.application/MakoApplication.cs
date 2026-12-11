@@ -847,6 +847,10 @@ public class MakoApplication(
     {
         var now = DateTimeOffset.UtcNow;
         var existing = (await repo.GetFeedOfTaskAsync(task.UserId, task.Id, ct)).ToDictionary(f => f.Signature!, StringComparer.Ordinal);
+        // Avisos de card/PR: o Mako lê e resume no executor da pessoa (tarefa "Ler e resumir os avisos", se ligada).
+        var reader = MakoCatalog.Digestible(task.TemplateKey) ? await DigestTaskAsync(task.UserId, task.UserName, ct) : null;
+        var digest = reader is { Enabled: true };
+        var asked = 0;
         int created = 0, back = 0, resolved = 0;
         var overflow = new List<MakoFinding>();
         foreach (var f in findings)
@@ -859,6 +863,7 @@ public class MakoApplication(
             {
                 if (item.DismissedAt is not null) continue;
                 var wasResolved = item.ResolvedAt is not null;
+                var news = revised && (f.At is not { } at || at > item.BumpedAt);
                 item.Refresh(title, f.Detail, icon, f.Card, f.Link, widget, f.Action ?? item.Action, f.Priority);
                 if (ShouldBump(item, f, revised, now))
                 {
@@ -866,6 +871,12 @@ public class MakoApplication(
                     back++;
                 }
                 else if (wasResolved) item.Reopen();
+                // Novidade (outra menção, outra resposta) = ler de novo; aviso de antes da leitura existir = ler uma vez.
+                if (digest && (news || (item.NeverDigested && item.ResolvedAt is null)))
+                {
+                    item.AskDigest(now);
+                    asked++;
+                }
                 continue;
             }
             task.MarkSeen(f.Signature);
@@ -874,8 +885,14 @@ public class MakoApplication(
                 overflow.Add(f);
                 continue;
             }
-            repo.AddFeedItem(new MakoFeedItem(task.UserId, MakoValues.FeedKind.Notice, title, f.Detail, now, icon, f.Card, f.Link, widget,
-                f.Action, task.Id, run.Id, f.Signature, f.Priority));
+            var added = new MakoFeedItem(task.UserId, MakoValues.FeedKind.Notice, title, f.Detail, now, icon, f.Card, f.Link, widget,
+                f.Action, task.Id, run.Id, f.Signature, f.Priority);
+            if (digest)
+            {
+                added.AskDigest(now);
+                asked++;
+            }
+            repo.AddFeedItem(added);
             created++;
         }
         if (overflow.Count > 0)
@@ -893,6 +910,7 @@ public class MakoApplication(
                 resolved++;
             }
         }
+        if (digest && (asked > 0 || existing.Values.Any(i => i.DigestPending(now)))) reader!.Wake(now);
         return (created, back, resolved);
     }
 
@@ -906,6 +924,50 @@ public class MakoApplication(
     {
         if (revised && (f.At is not { } at || at > item.BumpedAt)) return true;
         return !f.Event && (item.ResolvedAt is not null || item.DueForBump(now));
+    }
+
+    // ── Ler e resumir os avisos (executor da pessoa, modelo leve) ────────────────────────────────
+
+    /// <summary>
+    /// A tarefa "Ler e resumir os avisos" da pessoa — criada ligada na primeira vez que chega um aviso de card/PR (quem já usava o
+    /// Mako também ganha). Desligada pela pessoa = fica desligada (os avisos seguem sem resumo).
+    /// </summary>
+    private async Task<MakoTask> DigestTaskAsync(Guid userId, string userName, CancellationToken ct)
+    {
+        if ((await repo.GetTasksAsync(userId, ct)).FirstOrDefault(t => t.IsDigest) is { } found) return found;
+        var t = MakoCatalog.Template(MakoCatalog.DigestTemplate)!;
+        var now = DateTimeOffset.UtcNow;
+        var task = new MakoTask(userId, string.IsNullOrWhiteSpace(userName) ? "?" : userName, t.Key, now);
+        task.Define(t.Title, t.Instruction, t.Kind, new MakoSchedule { Every = t.Every, Hours = t.Hours }, t.Level, true, now);
+        repo.AddTask(task);
+        return task;
+    }
+
+    /// <summary>O Mako gravou o resumo de um aviso (vazio = não deu para ler; a leitura é encerrada).</summary>
+    public async Task<MakoFeedItemResponse> SetDigestAsync(Guid userId, Guid id, string? text, CancellationToken ct)
+    {
+        var item = await repo.GetFeedItemAsync(userId, id, ct) ?? throw new ExecutionPlanNotFoundException("Aviso não encontrado.");
+        item.SetDigest(text, DateTimeOffset.UtcNow);
+        await repo.SaveChangesAsync(ct);
+        await NotifyAsync(userId, "feed", ct);
+        return MakoFeedItemResponse.From(item);
+    }
+
+    /// <summary>Bloco do pacote de contexto com os avisos que esta execução deve ler.</summary>
+    public static void AppendDigestQueue(StringBuilder sb, IReadOnlyList<MakoFeedItem> items)
+    {
+        sb.AppendLine().AppendLine("## Avisos para ler (resuma cada um com prmake_mako_feed action=digest id=<id> body=<resumo>)");
+        if (items.Count == 0)
+        {
+            sb.AppendLine("Nenhum aviso esperando leitura agora — registre o resultado e encerre.");
+            return;
+        }
+        foreach (var f in items)
+        {
+            var pr = f.WidgetJson is { } w && w.Contains("\"type\":\"pr\"", StringComparison.Ordinal) ? " · PR: " + (f.Link ?? "?") : string.Empty;
+            sb.AppendLine($"- id {f.Id} · {Cut(f.Title, 160)}{(f.Card is { Length: > 0 } c ? " · card #" + c : string.Empty)}{pr}" +
+                          $"{(f.Body is { Length: > 0 } b ? " · " + Cut(b, 240) : string.Empty)}{(f.Digest is { Length: > 0 } ? " · (já tinha resumo: reescreva com a novidade)" : string.Empty)}");
+        }
     }
 
     /// <summary>Título e ícone de um achado pelo monitor.</summary>
@@ -958,6 +1020,12 @@ public class MakoApplication(
             if (tasks.FirstOrDefault(t => t.Id == run.TaskId) is { } task)
             {
                 task.Finished(run.Status, now);
+                if (task.IsDigest)
+                {
+                    // A leitura aparece no próprio aviso (sem item de "tarefa feita"); sobrou aviso para ler → próxima leva no próximo tique.
+                    if (ok && (await repo.GetPendingDigestsAsync(userId, now - MakoFeedItem.DigestGiveUpAfter, 1, ct)).Count > 0) task.Wake(now);
+                    continue;
+                }
                 // Tarefa que não publicou nada no feed ganha um item com o resultado (o feed mostra tudo o que o Mako fez).
                 repo.AddFeedItem(new MakoFeedItem(userId, MakoValues.FeedKind.TaskRun, task.Title, summary, now,
                     ok ? "task_alt" : "error", taskId: task.Id, runId: run.Id,
@@ -1033,6 +1101,8 @@ public class MakoApplication(
                 if (tasks.FirstOrDefault(t => t.Id == r.TaskId) is { } t)
                     sb.AppendLine($"- {t.Title} (execução {r.Id}): {t.Instruction}");
             sb.AppendLine("Faça a tarefa e registre o resultado com prmake_mako_task_result (run, summary). Publique no feed só o que a pessoa precisa ver.");
+            if (open.Any(r => tasks.FirstOrDefault(t => t.Id == r.TaskId)?.IsDigest == true))
+                AppendDigestQueue(sb, await repo.GetPendingDigestsAsync(userId, now - MakoFeedItem.DigestGiveUpAfter, MakoCatalog.DigestBatch, ct));
         }
 
         // Reações (o Mako aprende com elas): sugestões aceitas/dispensadas e itens curtidos recentes.

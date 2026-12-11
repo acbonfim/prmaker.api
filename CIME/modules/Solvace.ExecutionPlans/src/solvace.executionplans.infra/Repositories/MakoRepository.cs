@@ -62,6 +62,11 @@ public class MakoRepository(ExecutionPlanContext context) : IMakoRepository
     public Task<List<MakoFeedItem>> GetFeedOfTaskAsync(Guid userId, Guid taskId, CancellationToken ct) =>
         context.MakoFeedItems.Where(f => f.UserId == userId && f.TaskId == taskId && f.Signature != null).ToListAsync(ct);
 
+    public Task<List<MakoFeedItem>> GetPendingDigestsAsync(Guid userId, DateTimeOffset since, int take, CancellationToken ct) =>
+        context.MakoFeedItems.AsNoTracking()
+            .Where(f => f.UserId == userId && f.DigestAskedAt != null && f.DigestAskedAt >= since && f.DismissedAt == null)
+            .OrderByDescending(f => f.Priority).ThenByDescending(f => f.BumpedAt).Take(take).ToListAsync(ct);
+
     public Task<List<MakoFeedItem>> GetHighlightCandidatesAsync(Guid userId, CancellationToken ct) =>
         context.MakoFeedItems.AsNoTracking()
             .Where(f => f.UserId == userId && f.ResolvedAt == null && f.Priority >= MakoPriority.High)

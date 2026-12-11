@@ -243,6 +243,9 @@ public class MakoFeedItem
     public const int MaxTitleLength = 200;
     public const int MaxBodyLength = 4000;
     public const int MaxWidgetLength = 8000;
+    public const int MaxDigestLength = 1500;
+    /// <summary>Leitura pedida há mais que isto e não feita: desiste (não fica "lendo…" para sempre).</summary>
+    public static readonly TimeSpan DigestGiveUpAfter = TimeSpan.FromDays(2);
 
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
@@ -273,6 +276,32 @@ public class MakoFeedItem
     /// <summary>A pessoa tirou do feed (ou já agiu: aprovou o PR) — o monitor não traz de volta.</summary>
     public DateTimeOffset? DismissedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    /// <summary>
+    /// Resumo do Mako (pt-BR): o que estão pedindo ou questionando no card/PR e o que a pessoa faz — escrito pelo executor dela
+    /// depois de ler todo o contexto (tarefa "Ler e resumir os avisos").
+    /// </summary>
+    public string? Digest { get; private set; }
+    public DateTimeOffset? DigestAt { get; private set; }
+    /// <summary>Leitura pedida (aviso novo ou com novidade) e ainda não feita.</summary>
+    public DateTimeOffset? DigestAskedAt { get; private set; }
+
+    public bool DigestPending(DateTimeOffset now) => DigestAskedAt is { } at && now - at < DigestGiveUpAfter && DismissedAt is null;
+
+    /// <summary>Pede a leitura (aviso novo, menção nova, resposta nova).</summary>
+    public void AskDigest(DateTimeOffset now) => DigestAskedAt = now;
+
+    /// <summary>Nunca foi lido nem pedido (aviso de antes da leitura existir).</summary>
+    public bool NeverDigested => Digest is null && DigestAt is null && DigestAskedAt is null;
+
+    /// <summary>Resumo escrito pelo Mako; vazio = não deu para resumir (a leitura é encerrada sem texto).</summary>
+    public void SetDigest(string? text, DateTimeOffset now)
+    {
+        DigestAskedAt = null;
+        DigestAt = now;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var t = text.Trim();
+        Digest = t.Length <= MaxDigestLength ? t : t[..MaxDigestLength].TrimEnd() + "…";
+    }
 
     protected MakoFeedItem() { }
 
@@ -435,6 +464,16 @@ public class MakoTask
 
     public bool IsRecurring => Kind != MakoValues.TaskKind.Once;
 
+    /// <summary>"Ler e resumir os avisos": não tem relógio — roda quando há aviso para ler (<see cref="Wake"/>).</summary>
+    public bool IsDigest => TemplateKey == MakoCatalog.DigestTemplate;
+
+    /// <summary>Tem aviso para ler: roda no próximo tique dos executores (ligada e sem execução em andamento).</summary>
+    public void Wake(DateTimeOffset now)
+    {
+        if (!Enabled || ActiveRequestId is not null) return;
+        if (NextRunAt is null || NextRunAt > now) NextRunAt = now;
+    }
+
     /// <summary>Grava título, instrução, tipo e agenda; recalcula o próximo horário.</summary>
     public void Define(string title, string instruction, string kind, MakoSchedule schedule, string? level, bool enabled, DateTimeOffset now)
     {
@@ -468,14 +507,14 @@ public class MakoTask
         Enabled = enabled;
         SkipNext = false;
         UpdatedAt = now;
-        NextRunAt = Enabled ? ComputeNext(now) : null;
+        NextRunAt = Enabled && !IsDigest ? ComputeNext(now) : null;
     }
 
     public void SetEnabled(bool enabled, DateTimeOffset now)
     {
         Enabled = enabled;
         UpdatedAt = now;
-        NextRunAt = enabled ? ComputeNext(now) : null;
+        NextRunAt = enabled && !IsDigest ? ComputeNext(now) : null;
     }
 
     /// <summary>Pula a próxima execução (recorrente).</summary>
@@ -497,7 +536,9 @@ public class MakoTask
         LastRunAt = now;
         LastStatus = MakoValues.RunStatus.Running;
         ActiveRequestId = requestId;
-        if (IsRecurring)
+        if (IsDigest)
+            NextRunAt = null;
+        else if (IsRecurring)
             NextRunAt = ComputeNext(now.AddMinutes(1));
         else
         {

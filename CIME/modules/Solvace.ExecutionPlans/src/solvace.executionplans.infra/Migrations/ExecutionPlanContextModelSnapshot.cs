@@ -2364,6 +2364,16 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Digest")
+                        .HasMaxLength(1501)
+                        .HasColumnType("character varying(1501)");
+
+                    b.Property<DateTimeOffset?>("DigestAskedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DigestAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("DismissedAt")
                         .HasColumnType("timestamp with time zone");
 

@@ -25,13 +25,14 @@ public sealed class MakoStateResponse
 
 public sealed record MakoFeedItemResponse(Guid Id, string Kind, string? Icon, string Title, string? Body, string? Card, string? Link,
     JsonElement? Widget, bool Liked, DateTimeOffset? ReadAt, string? Status, string? Action, Guid? TaskId, long? RunId, DateTimeOffset CreatedAt,
-    int Priority, DateTimeOffset BumpedAt, int Bumps, DateTimeOffset? ResolvedAt, bool Dismissed, bool Highlight, string? Signature = null)
+    int Priority, DateTimeOffset BumpedAt, int Bumps, DateTimeOffset? ResolvedAt, bool Dismissed, bool Highlight, string? Signature = null,
+    string? Digest = null, bool DigestPending = false)
 {
     public static MakoFeedItemResponse From(MakoFeedItem f) => From(f, DateTimeOffset.UtcNow);
 
     public static MakoFeedItemResponse From(MakoFeedItem f, DateTimeOffset now) => new(f.Id, f.Kind, f.Icon, f.Title, f.Body, f.Card, f.Link,
         ParseWidget(f.WidgetJson), f.Liked, f.ReadAt, f.Status, f.Action, f.TaskId, f.RunId, f.CreatedAt, f.Priority, f.BumpedAt, f.Bumps,
-        f.ResolvedAt, f.DismissedAt is not null, f.IsHighlight(now), f.Signature);
+        f.ResolvedAt, f.DismissedAt is not null, f.IsHighlight(now), f.Signature, f.Digest, f.DigestPending(now));
 
     private static JsonElement? ParseWidget(string? json)
     {
@@ -135,7 +136,7 @@ public static class MakoScheduleText
 {
     private static readonly string[] Days = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
-    public static string Of(MakoTask t) => t.Kind == MakoValues.TaskKind.Once
+    public static string Of(MakoTask t) => t.IsDigest ? "Quando chega um aviso de card ou PR" : t.Kind == MakoValues.TaskKind.Once
         ? t.At is { } at ? "Uma vez, " + ScheduleTime.Format(at) : "Uma vez"
         : Of(t.Every, t.Time, t.Weekdays, t.Hours);
 
