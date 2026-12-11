@@ -39,6 +39,8 @@ public partial class GitHubService : IGitHubService
     private GitHubClient? _gitHubClient;
     private string _tokenScope = string.Empty;
     private string _token = string.Empty;
+    /// <summary>0133: o token é da pessoa da requisição (integração pessoal) — só assim o PRMake altera algo no GitHub.</summary>
+    private bool _personal;
     private Uri _apiBase = GitHubClient.GitHubApiUrl;
 
     private readonly solvace.github.application.Connection.IGitHubConnectionService? _connections;
@@ -64,6 +66,7 @@ public partial class GitHubService : IGitHubService
             return;
 
         _config = await _configurationResolver.GetEffectiveConfigurationAsync(PluginName, cancellationToken);
+        _personal = await _configurationResolver.IsUserValueAsync(PluginName, "Token", cancellationToken);
         var token = _config.GetConfigurationValue("Token");
         if (string.IsNullOrEmpty(token))
             throw new InvalidOperationException("Token GitHub não configurado");
@@ -106,6 +109,20 @@ public partial class GitHubService : IGitHubService
         _tokenScope = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token)))[..16];
     }
 
+    /// <summary>
+    /// 0133: toda operação que ALTERA algo no GitHub (abrir/editar/fechar PR, aprovar, mesclar, auto-merge, comentar, pedir revisão)
+    /// só com a integração pessoal de quem pediu — o token global do servidor fica só para consulta. Sem o token da pessoa:
+    /// 403 (PERSONAL_INTEGRATION_REQUIRED) e nada é enviado ao GitHub.
+    /// </summary>
+    private async Task EnsureWriteClientAsync(CancellationToken cancellationToken)
+    {
+        await EnsureClientAsync(cancellationToken);
+        if (!_personal)
+            throw new PersonalIntegrationRequiredException([PluginName],
+                "Alterações no GitHub (abrir, editar, fechar, aprovar ou mesclar PR, auto-merge, comentar) só são feitas com a sua integração " +
+                "pessoal do GitHub — o acesso global do PRMake é só para consulta. Conecte o seu GitHub em Minhas integrações.");
+    }
+
     private PluginConfiguration Config =>
         _config ?? throw new InvalidOperationException("Configuração do GitHub não resolvida");
 
@@ -114,7 +131,7 @@ public partial class GitHubService : IGitHubService
 
     public async Task<PullRequestResponse?> CreatePullRequestAsync(string sourceBranch, string targetBranch, string title, bool draft, string? descriptionRaw, CancellationToken cancellationToken = default, string? repository = null)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
 
         var repositoryId = string.IsNullOrWhiteSpace(repository) ? Config.GetConfigurationValue("Repo") : repository.Trim();
         var (owner, repo) = ResolveRepository(repositoryId);
@@ -189,7 +206,7 @@ public partial class GitHubService : IGitHubService
 
     public async Task<PullRequestResponse?> UpdatePullRequestAsync(string repository, int number, string title, string? descriptionRaw, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
 
         if (string.IsNullOrWhiteSpace(repository) || number <= 0 || string.IsNullOrWhiteSpace(title))
             return new PullRequestResponse { Error = "Parâmetro 'repository', 'number' ou 'title' é obrigatório" };
@@ -227,7 +244,7 @@ public partial class GitHubService : IGitHubService
     /// </summary>
     public async Task<PullRequestResponse?> SetPullRequestStatusAsync(string repository, int number, string targetStatus, CancellationToken cancellationToken = default)
     {
-        await EnsureClientAsync(cancellationToken);
+        await EnsureWriteClientAsync(cancellationToken);
 
         var target = (targetStatus ?? string.Empty).Trim().ToUpperInvariant();
         if (target is not (PullRequestStatusTarget.Open or PullRequestStatusTarget.Draft or PullRequestStatusTarget.Closed))

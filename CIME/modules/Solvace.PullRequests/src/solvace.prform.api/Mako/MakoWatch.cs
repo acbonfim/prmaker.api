@@ -33,6 +33,8 @@ public sealed class MakoWatchGitHub
     public string Token { get; set; } = string.Empty;
     /// <summary>"dono/nome".</summary>
     public List<string> Repos { get; set; } = [];
+    /// <summary>global | pessoal — de onde veio o token (o vigia só lê).</summary>
+    public string Source { get; set; } = "global";
 }
 
 public sealed class MakoWatchDevOps
@@ -96,13 +98,16 @@ public sealed class MakoWatch(IServiceScopeFactory scopes, IConfiguration config
         return config;
     }
 
+    /// <summary>
+    /// Token só de leitura para o vigia: primeiro o acesso GLOBAL (o <c>GitHub:Token</c> do servidor ou o plugin do GitHub quando
+    /// não é de uso pessoal) — o global é só para consulta; o vigia só lista PRs abertos. Sem global, o de quem tem o monitor
+    /// ligado (o mais recente que funcionar). Escrever no GitHub nunca é com o global (<c>GitHubService</c> recusa).
+    /// </summary>
     private async Task<MakoWatchGitHub?> GitHubAsync(List<MakoTask> monitors, CancellationToken ct)
     {
         var global = configuration.GetValue<string>("GitHub:Token");
-        // Token: o de quem tem o monitor ligado (já provado pelo uso; o mais recente que funcionar) e, por último, o global do servidor.
-        foreach (var owner in monitors.Select(t => t.UserId).Distinct().Take(5).Append(Guid.Empty))
+        foreach (var owner in monitors.Select(t => t.UserId).Distinct().Take(5).Prepend(Guid.Empty))
         {
-            if (owner == Guid.Empty && string.IsNullOrWhiteSpace(global)) continue;
             try
             {
                 var found = await RunAsAsync(owner, "watch", [], async sp =>
@@ -111,17 +116,18 @@ public sealed class MakoWatch(IServiceScopeFactory scopes, IConfiguration config
                     var repos = (await inbox.TeamReposAsync(ct)).ToList();
                     foreach (var t in monitors)
                         repos.AddRange(t.Options().Repos ?? []);
-                    if (owner == Guid.Empty)
-                        return new MakoWatchGitHub { ApiBase = configuration.GetValue<string>("GitHub:ApiBaseUrl") ?? "https://api.github.com/", Token = global!,
-                            Repos = Qualify(repos, configuration.GetValue<string>("GitHub:Owner")) };
+                    if (owner == Guid.Empty && !string.IsNullOrWhiteSpace(global))
+                        return new MakoWatchGitHub { ApiBase = configuration.GetValue<string>("GitHub:ApiBaseUrl") ?? "https://api.github.com/", Token = global,
+                            Repos = Qualify(repos, configuration.GetValue<string>("GitHub:Owner")), Source = "global" };
+                    // Sem pessoa (owner vazio): só resolve quando o plugin do GitHub é global; pessoal = PersonalIntegrationRequired → próximo.
                     var (apiBase, token, defaultOwner) = await sp.GetRequiredService<IGitHubService>().GetAccessAsync(ct);
-                    return new MakoWatchGitHub { ApiBase = apiBase, Token = token, Repos = Qualify(repos, defaultOwner) };
+                    return new MakoWatchGitHub { ApiBase = apiBase, Token = token, Repos = Qualify(repos, defaultOwner), Source = owner == Guid.Empty ? "global" : "pessoal" };
                 });
                 if (found is { Token.Length: > 0 }) return found;
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                logger.LogInformation(e, "0133: integração do GitHub de {User} não serviu ao vigia", owner);
+                logger.LogInformation(e, "0133: acesso do GitHub {Owner} não serviu ao vigia", owner == Guid.Empty ? "global" : owner.ToString());
             }
         }
         return null;
@@ -139,7 +145,8 @@ public sealed class MakoWatch(IServiceScopeFactory scopes, IConfiguration config
         if (!string.IsNullOrWhiteSpace(pat) && configuration.GetValue<string>("AzureDevOps:Organization") is { Length: > 0 } org
             && configuration.GetValue<string>("AzureDevOps:Project") is { Length: > 0 } project)
             return new MakoWatchDevOps { Organization = org, Project = project, Token = pat };
-        foreach (var owner in monitors.OrderByDescending(t => t.LastRunAt).Select(t => t.UserId).Distinct().Take(6))
+        // Sem PAT global na configuração: o plugin do DevOps quando é global (escopo sem pessoa) e, por último, o de quem tem o monitor.
+        foreach (var owner in monitors.OrderByDescending(t => t.LastRunAt).Select(t => t.UserId).Distinct().Take(5).Prepend(Guid.Empty))
         {
             try
             {

@@ -15,4 +15,10 @@ public class PersonalIntegrationRequiredException : Exception
     {
         Plugins = plugins;
     }
+
+    /// <summary>Com a mensagem do caso (ex.: 0133 — alterar o GitHub só com a integração pessoal).</summary>
+    public PersonalIntegrationRequiredException(IReadOnlyList<string> plugins, string message) : base(message)
+    {
+        Plugins = plugins;
+    }
 }
