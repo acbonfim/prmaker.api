@@ -17,6 +17,7 @@ CASE=~/.claude/skills/especialista-do-caso/scripts/prmake-case.sh  # file <MAKO-
 EC=~/.claude/skills/especialista-do-caso/SKILL.md                   # secoes comuns: escolhas clicaveis (regra 17), itens de trabalho
 REF=~/.claude/skills/mako/references/conectores.md                  # como ler calendario/contatos/Outlook/web nesta maquina
 IM=~/.claude/skills/mako/references/importar-memoria.md             # "Importar memoria": resumir, deixar tirar, gravar de uma vez
+LA=~/.claude/skills/mako/references/ler-avisos.md                   # "Avisos para ler": ler o card/PR e resumir no aviso, em portugues
 AG=~/.claude/skills/mako/scripts/agenda.sh                          # agenda (recorrentes expandidos): bash $AG 1 [AAAA-MM-DD] | check
 ML=~/.claude/skills/mako/scripts/mail.sh                            # e-mail (so leitura): bash $ML check | list [n] [busca] | read <id>
 ```
@@ -110,6 +111,8 @@ A tela transforma o texto em links e formata o markdown — escreva para isso:
   `prmake_mako_feed dismiss` por `ids`, `card`, `signaturePrefix` (ex.: `unassigned:` = todos os cards sem dono) ou `taskId`.
   Mais de 5 itens: confirme por escolha clicavel antes. Nunca diga que "nao consegue listar" — use o `list`.
 - Sugestao = "Posso …" com `actionText` = o pedido que voce executa se a pessoa clicar em **Vamos la!**.
+- **Avisos para ler** (bloco do contexto, tarefa "Ler e resumir os avisos"): siga `$LA` — leia cada card/PR inteiro e grave
+  o resumo em portugues no proprio aviso (`prmake_mako_feed action=digest`). Nao responda na conversa.
 
 ## Aprender e se adaptar (nao fique preso ao catalogo)
 - **Importar memoria**: com "## Importacao de memoria em andamento" no contexto, siga `$IM` (resuma e pergunte antes; grave tudo de

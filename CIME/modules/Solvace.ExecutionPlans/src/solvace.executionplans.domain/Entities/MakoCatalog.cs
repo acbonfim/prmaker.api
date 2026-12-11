@@ -106,6 +106,13 @@ public static class MakoCatalog
     public const string IdeasTemplate = "ideias";
     /// <summary>PRs abertos pelo PRMake esperando revisão (support e admin) — no feed com diff, revisão com IA, aprovar e mesclar.</summary>
     public const string PrReviewTemplate = "prs-para-revisar";
+    /// <summary>
+    /// Lê cada aviso de card/PR (descrição, discussion, campos) no executor da pessoa e escreve no aviso um resumo em português do
+    /// que estão pedindo ou questionando e o que ela faz. Sem relógio: acorda quando chega aviso para ler.
+    /// </summary>
+    public const string DigestTemplate = "ler-avisos";
+    /// <summary>Avisos lidos por execução (o resto fica para a próxima).</summary>
+    public const int DigestBatch = 8;
 
     /// <summary>Monitores "em tempo real": rodam a cada tique da tela (no máximo a cada <see cref="RealtimeInterval"/>), uma consulta só.</summary>
     public static readonly TimeSpan RealtimeInterval = TimeSpan.FromMinutes(2);
@@ -133,6 +140,12 @@ public static class MakoCatalog
 
     public static readonly IReadOnlyList<MakoTemplate> Templates =
     [
+        new(DigestTemplate, "auto_awesome", "Ler e resumir os avisos",
+            "Quando chega um aviso de card ou PR (menção, card novo, resposta, retorno, SLA), o Mako lê tudo — descrição, conversa e campos — " +
+            "e escreve no aviso, em português, o que estão pedindo ou questionando e o que você faz. Roda na sua máquina, com o modelo mais leve.",
+            MakoValues.TaskKind.Recurring, MakoValues.Every.Hours, null, 1, MakoRouter.Light, [Dev, Management],
+            "Leia os avisos do bloco \"Avisos para ler\" do contexto e grave o resumo de cada um com prmake_mako_feed action=digest " +
+            "(siga references/ler-avisos.md da skill). Não responda na conversa."),
         new(UnassignedTemplate, "person_search", "Novos cards sem dono",
             "Avisa quando chegam bugs e histórias sem responsável nos últimos 3 dias — antes que alguém perca o prazo.",
             MakoValues.TaskKind.Monitor, MakoValues.Every.Hours, null, 2, MakoRouter.Light, [Management, Dev],
@@ -215,8 +228,8 @@ public static class MakoCatalog
     {
         var list = roles.ToList();
         var keys = ProfileOf(list) == Management
-            ? new List<string> { UnassignedTemplate, WaitsTemplate, IdeasTemplate }
-            : new List<string> { WaitingTemplate, WaitsTemplate, MentionsTemplate, IdeasTemplate };
+            ? new List<string> { UnassignedTemplate, WaitsTemplate, IdeasTemplate, DigestTemplate }
+            : new List<string> { WaitingTemplate, WaitsTemplate, MentionsTemplate, IdeasTemplate, DigestTemplate };
         if (list.Any(r => r is "admin" or "support")) keys.Insert(0, PrReviewTemplate);
         return keys;
     }
@@ -225,6 +238,10 @@ public static class MakoCatalog
     public static bool IsServerMonitor(string? templateKey) =>
         templateKey is ReminderTemplate or UnassignedTemplate or WaitingTemplate or StaleTemplate or MentionsTemplate or SlaTemplate or HoursTemplate
             or PrReviewTemplate or WaitsTemplate;
+
+    /// <summary>Avisos deste monitor que o Mako lê e resume (card ou PR com conversa); lembretes e esperas internas não.</summary>
+    public static bool Digestible(string? templateKey) =>
+        templateKey is UnassignedTemplate or WaitingTemplate or StaleTemplate or MentionsTemplate or SlaTemplate or PrReviewTemplate;
 
     /// <summary>Roda a cada tique da tela (não pela agenda).</summary>
     public static bool IsRealtimeMonitor(string? templateKey) => templateKey is PrReviewTemplate;

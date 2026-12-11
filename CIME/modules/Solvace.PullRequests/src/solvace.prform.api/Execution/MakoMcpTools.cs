@@ -51,7 +51,9 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
         });
 
     [McpServerTool(Name = "prmake_mako_feed")]
-    [Description("Feed do Mako (o que a pessoa ve na aba Feed e no botao). action: post | bump | resolve | list | dismiss. " +
+    [Description("Feed do Mako (o que a pessoa ve na aba Feed e no botao). action: post | bump | resolve | list | dismiss | digest. " +
+                 "digest: id + body = o resumo em portugues de um aviso do bloco 'Avisos para ler' (o que estao pedindo/questionando e o que a " +
+                 "pessoa faz; body vazio = nao deu para ler). " +
                  "list: os itens que estao no feed (id, title, card, signature, taskId, readAt, priority) — use antes de limpar. " +
                  "dismiss: tira do feed (como o x da pessoa; item de monitor nao volta) por ids (lista separada por virgula), card, " +
                  "signaturePrefix (ex.: 'unassigned:' = todos os cards sem dono) ou taskId — confirme com a pessoa antes de tirar mais de 5. post: kind (notice|reminder|suggestion|insight|card), " +
@@ -87,8 +89,10 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
                     var n = await mako.DismissFeedWhereAsync(owner, list, card, signaturePrefix, taskId, ct);
                     return n == 0 ? "Nada a tirar com esse filtro." : $"Tirei {n} item(ns) do feed.";
                 }
+                case "digest":
+                    return Serialize(await mako.SetDigestAsync(owner, id ?? throw new DomainException("Informe o id do aviso."), body, ct));
                 default:
-                    throw new DomainException("action: post | bump | resolve | list | dismiss.");
+                    throw new DomainException("action: post | bump | resolve | list | dismiss | digest.");
             }
         });
 

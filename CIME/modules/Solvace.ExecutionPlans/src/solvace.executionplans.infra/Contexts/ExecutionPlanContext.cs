@@ -977,6 +977,7 @@ public class ExecutionPlanContext : DbContext
             entity.Property(e => e.Status).HasMaxLength(20);
             entity.Property(e => e.Action).HasMaxLength(2000);
             entity.Property(e => e.Signature).HasMaxLength(200);
+            entity.Property(e => e.Digest).HasMaxLength(MakoFeedItem.MaxDigestLength + 1);
             entity.HasIndex(e => new { e.UserId, e.BumpedAt });
             entity.HasIndex(e => new { e.UserId, e.Signature });
             entity.HasIndex(e => e.TaskId);
