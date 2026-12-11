@@ -627,7 +627,8 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
         if (plan.Steps.Count == 0)
             return plan.Status is ExecutionStatus.Pending or ExecutionStatus.Running;
         var ready = plan.ReadySteps().Select(s => s.Key).ToHashSet();
-        return plan.Steps.Any(s => s.Executor == ExecutionExecutor.Claude
+        // 0122/card 80291: mensagem no Teams e espera do merge são do servidor — não pedem o executor.
+        return plan.Steps.Any(s => s.Executor == ExecutionExecutor.Claude && !WorkTaskKind.IsServerHandled(s.TaskKind)
                                    && (s.Status == ExecutionStatus.Running || ready.Contains(s.Key)));
     }
 

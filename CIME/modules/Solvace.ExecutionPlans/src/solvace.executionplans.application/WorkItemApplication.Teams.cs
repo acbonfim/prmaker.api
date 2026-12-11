@@ -197,6 +197,9 @@ public partial class WorkItemApplication
         return tried;
     }
 
+    private static bool SameRepository(string a, string b) =>
+        string.Equals(a.Trim().Split('/').Last(), b.Trim().Split('/').Last(), StringComparison.OrdinalIgnoreCase);
+
     private static bool SamePr(TeamsTaskPr a, TeamsTaskPr b) =>
         !string.IsNullOrWhiteSpace(a.Url) && string.Equals(a.Url, b.Url, StringComparison.OrdinalIgnoreCase)
         || a.Number is not null && a.Number == b.Number
@@ -273,9 +276,20 @@ public partial class WorkItemApplication
         {
             try
             {
-                foreach (var d in await deliverables.ListAsync(item, ct))
-                    if (d.TaskNumber == prTask.Number && d.Kind == WorkDeliverableKind.PullRequest && !d.Reverted)
+                var prs = (await deliverables.ListAsync(item, ct)).Where(d => d.Kind == WorkDeliverableKind.PullRequest && !d.Reverted).ToList();
+                foreach (var d in prs.Where(d => d.TaskNumber == prTask.Number))
+                    list.Add(new TeamsTaskPr(d.Repository, d.Number, d.Url));
+                // Card 80291: PR aberto enquanto outra sub-tarefa (não de PR) estava em andamento ficou registrado nela — conta como
+                // do PR do mesmo repositório.
+                if (list.Count == 0)
+                {
+                    var repository = prTask.Params.GetValueOrDefault("repository");
+                    foreach (var d in prs.Where(d => item.Tasks.FirstOrDefault(t => t.Number == d.TaskNumber) is { } owner
+                                                     && !WorkItemTeamsApprovalRule.IsPr(owner.Kind)
+                                                     && (string.IsNullOrWhiteSpace(repository) || string.IsNullOrWhiteSpace(d.Repository)
+                                                         || SameRepository(repository, d.Repository))))
                         list.Add(new TeamsTaskPr(d.Repository, d.Number, d.Url));
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException) { /* segue com as saídas */ }
         }

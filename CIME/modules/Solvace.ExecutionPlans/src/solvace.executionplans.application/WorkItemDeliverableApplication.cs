@@ -70,7 +70,7 @@ public class WorkItemDeliverableApplication(IWorkItemDeliverableRepository repo,
         try
         {
             var kind = WorkDeliverableKind.Normalize(input.Kind);
-            var (item, task) = await ResolveTaskAsync(card, taskNumber, kind, byClaude, ct);
+            var (item, task) = await ResolveTaskAsync(card, taskNumber, kind, input.Repository, byClaude, ct);
             if (item is null || task is null)
                 return null;
             return await SaveAsync(item, task.Number, input, WorkDeliverableSource.Auto, card, actor, ct);
@@ -84,9 +84,12 @@ public class WorkItemDeliverableApplication(IWorkItemDeliverableRepository repo,
 
     /// <summary>
     /// Sub-tarefa que recebe a entrega do servidor: a informada (tem de ser do card) ou a em andamento no card de tipo
-    /// compatível (a mais recente); pelo Claude, sem compatível, a única em andamento. Nenhuma → (null, null).
+    /// compatível (a mais recente); PR sem sub-tarefa de PR em andamento vai para a próxima de PR ainda por fazer no mesmo item da
+    /// em andamento (card 80291: o Claude abriu os PRs ainda na etapa "Validar" — o PR ficou na validação e o pedido de aprovação
+    /// no Teams, que olha a sub-tarefa do PR, nunca saiu); pelo Claude, sem nenhuma, a única em andamento. Nenhuma → (null, null).
     /// </summary>
-    private async Task<(WorkItem? Item, WorkItemTask? Task)> ResolveTaskAsync(string card, long? taskNumber, string kind, bool byClaude, CancellationToken ct)
+    private async Task<(WorkItem? Item, WorkItemTask? Task)> ResolveTaskAsync(string card, long? taskNumber, string kind, string? repository,
+        bool byClaude, CancellationToken ct)
     {
         if (taskNumber is > 0)
         {
@@ -103,8 +106,20 @@ public class WorkItemDeliverableApplication(IWorkItemDeliverableRepository repo,
             .OrderByDescending(r => r.Task.StartedAt ?? DateTimeOffset.MinValue).ToList();
         if (fit.Count > 0)
             return fit[0];
+        // Só o PR: as outras entregas (card movido, comentário) ficam com quem está em andamento.
+        var next = kind != WorkDeliverableKind.PullRequest ? default : running.Select(r => r.Item).DistinctBy(i => i.Id)
+            .SelectMany(i => i.OrderedTasks.Where(t => t.Status == WorkTaskStatus.Pending && WorkDeliverableKind.Fits(kind, t.Kind)
+                                                       && FitsRepository(t, repository)).Select(t => (Item: i, Task: t)))
+            .FirstOrDefault();
+        if (next.Task is not null)
+            return next;
         return byClaude && running.Count == 1 ? running[0] : (null, null);
     }
+
+    /// <summary>Sub-tarefa sem repositório ou do mesmo repositório da entrega (sem repositório na entrega, qualquer uma).</summary>
+    private static bool FitsRepository(WorkItemTask task, string? repository) =>
+        string.IsNullOrWhiteSpace(repository) || !task.Params.TryGetValue("repository", out var r) || string.IsNullOrWhiteSpace(r)
+        || string.Equals(r.Trim().Split('/').Last(), repository.Trim().Split('/').Last(), StringComparison.OrdinalIgnoreCase);
 
     private async Task<(WorkItem Item, WorkItemTask Task)> MirrorAsync(Guid planId, string stepKey, CancellationToken ct)
     {

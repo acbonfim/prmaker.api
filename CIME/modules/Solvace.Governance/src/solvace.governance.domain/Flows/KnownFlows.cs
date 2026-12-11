@@ -15,6 +15,9 @@ public static class KnownFlows
 
     private const string C = FlowExecutor.Claude, U = FlowExecutor.User, A = FlowExecutor.Auto;
 
+    /// <summary>Card 80291: a etapa de PR termina com os PRs abertos; o merge é a etapa <c>aguardar-merge-*</c>.</summary>
+    private const string PrOpened = "Todos os PRs da etapa abertos (o Claude conclui depois de abrir o último; sem o tratamento rodando, o PRMake).";
+
     // Desvios que valem em todo fluxo com plano.
     private static readonly FlowDetour ExtraCheck = D("A pessoa pede uma verificação ou ação a mais no meio do caminho",
         "Etapa nova antes da atual (prmake_work_item_add_task, com kind e executor certos); nunca cancelar o item nem criar outro plano.");
@@ -34,10 +37,10 @@ public static class KnownFlows
 
     private static readonly FlowDetour[] CodeDetours =
     [
-        D("CI falhou no PR", "Corrigir no mesmo PR (etapa pedida antes da etapa de PR); o PR continua aberto e a etapa de PR segue esperando o merge."),
-        D("Review pediu mudanças no PR", "Item \"Atender o review do PR\" (0106) corrige no mesmo PR; a etapa de PR continua esperando o merge."),
-        D("PR fechado sem merge", "A etapa de PR volta para a pessoa: anexar o PR novo na etapa, ou pular/concluir."),
-        D("Validação em QA falhou", "Ajustes (pedido-*) antes de \"Validar em QA\", com PR novo; a etapa de PR reabre e espera o merge de novo (card 79047)."),
+        D("CI falhou no PR", "Corrigir no mesmo PR (etapa pedida antes da etapa de PR); o PR continua aberto e a espera do merge (aguardar-merge-*) segue."),
+        D("Review pediu mudanças no PR", "Item \"Atender o review do PR\" (0106) corrige no mesmo PR; a espera do merge (aguardar-merge-*) continua."),
+        D("PR fechado sem merge", "A espera do merge volta para a pessoa: anexar o PR novo na etapa de PR, ou pular/concluir a espera."),
+        D("Validação em QA falhou", "Ajustes (pedido-*) antes de \"Validar em QA\", com PR novo; a espera do merge reabre e espera o merge de novo (card 79047)."),
         D("O erro continua no Sentry depois do deploy (0118)",
             "Etapa pedida antes do fechamento para investigar os eventos novos (release, ambiente, frame do nosso código); o card não fecha como resolvido."),
         TeamsNotice, ExtraCheck, Redo, Failed,
@@ -76,6 +79,15 @@ public static class KnownFlows
         notes: "Automática: o PRMake põe a etapa depois de cada PR e envia sozinho (mesma mensagem do botão \"Pedir aprovação no Teams\"). " +
                "O Claude não executa nem conclui esta etapa.");
 
+    /// <summary>
+    /// Card 80291: a espera do merge depois do PR e do pedido de aprovação (uma etapa por PR). O PRMake a põe sozinho, a deixa
+    /// aguardando enquanto há PR aberto e a conclui quando todos mesclam — o que vem depois só começa com o código mesclado.
+    /// </summary>
+    private static readonly FlowStage MergeWait = S("aguardar-merge-*", "Aguardar o merge (um por PR)", "task", A,
+        "Todos os PRs da etapa mesclados (sozinho).", "Dev Test in QA",
+        notes: "Automática: entra depois do pedido de aprovação; o Claude não executa nem conclui esta etapa. O PRMake move para " +
+               "Dev Test in QA quando o PR da branch de QA mescla.");
+
     public static readonly IReadOnlyList<FlowDefinition> All =
     [
         // ───────────────────────────────────────────────────────────── Bug
@@ -89,9 +101,9 @@ public static class KnownFlows
                 S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado (roteiro de regressão)."),
                 S("corrigir-*", "Corrigir o código (um por repositório)", "code", C, "Código corrigido e commitado na branch do fluxo."),
                 S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
-                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA",
-                    notes: "O PRMake move para Dev Test in QA quando o PR da branch de QA mescla."),
+                S("pr-*", "PR (um por repositório)", "pr", C, PrOpened),
                 TeamsApproval,
+                MergeWait,
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
                 SentryVerify("ambiente de QA"),
                 S("preparar-fechamento", "Preparar o fechamento", "task", C,
@@ -113,9 +125,10 @@ public static class KnownFlows
                 S("impacto-na-base", "Impacto na base", "task", C, "Lista o que mais usa cada ponto tocado."),
                 S("corrigir-*", "Corrigir o código (um por repositório)", "code", C, "Código corrigido e commitado na branch do fluxo."),
                 S("validar", "Validar (build, testes, reprodução)", "validation", C, "Build e testes verdes; o defeito não reproduz mais."),
-                S("pr-*", "PR para development (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA",
-                    notes: "Sem PR para QA no plano, o PRMake move para Dev Test in QA quando todos os PRs (development) mesclam."),
+                S("pr-*", "PR para development (um por repositório)", "pr", C, PrOpened),
                 TeamsApproval,
+                S("aguardar-merge-*", "Aguardar o merge (um por PR)", "task", A, "Todos os PRs da etapa mesclados (sozinho).", "Dev Test in QA",
+                    notes: "Sem PR para QA no plano, o PRMake move para Dev Test in QA quando todos os PRs (development) mesclam."),
                 S("mapear-deploy-aws", "Mapear o deploy na AWS", "task", A, "Resumo por ambiente; nunca trava o plano."),
                 SentryVerify("ambiente de QA"),
                 S("preparar-fechamento", "Preparar o fechamento", "task", C,
@@ -317,8 +330,9 @@ public static class KnownFlows
                     "A pessoa aprova as entregas: cada uma vira item de trabalho próprio com as sub-tarefas dela."),
                 S("implementar-*", "Implementar (um por repositório/entrega)", "code", C, "Código da entrega pronto na branch do fluxo."),
                 S("validar", "Validar (build, testes, critérios)", "validation", C, "Build/testes verdes e critérios de aceite atendidos em dev."),
-                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA"),
+                S("pr-*", "PR (um por repositório)", "pr", C, PrOpened),
                 TeamsApproval,
+                MergeWait,
                 S("validar-qa", "Validar em QA", "validation", U, "A pessoa valida os critérios de aceite em QA.", optional: true,
                     notes: "Só quando o repositório tem PR para QA."),
                 S("fechar-card", "Fechar a US", "task", C, "Remaining zerado e a US movida para o estado de pronto.", "Ready for QA"),
@@ -344,6 +358,7 @@ public static class KnownFlows
             [
                 S("pr-*", "RCA na descrição do PR", "pr", C, "O <RCA> do PR passa na conferência do formato (rca_check)."),
                 TeamsApproval,
+                MergeWait,
                 S("preparar-fechamento", "Root cause no card", "task", C, "Root cause gravado no DevOps a partir do RCA do PR, com classificação e Bug Type."),
                 S("fechar-card", "Fechar o card", "task", C, "Card sem pendências no estado final do fluxo."),
             ],
@@ -366,8 +381,9 @@ public static class KnownFlows
             [
                 S("entender-us", "Entender a US e o card de origem", "task", C, "O card de origem (o problema) e a Main Cause identificados."),
                 S("implementar-*", "Implementar a prevenção", "code", C, "Código/configuração da ação de prevenção pronto."),
-                S("pr-*", "PR (um por repositório)", "pr", C, "Todos os PRs mesclados (sozinho).", "Dev Test in QA"),
+                S("pr-*", "PR (um por repositório)", "pr", C, PrOpened),
                 TeamsApproval,
+                MergeWait,
                 S("validar-qa", "Validar em QA", "validation", U, "A pessoa valida os critérios de aceite em QA."),
                 S("fechamento-rca-us", "Fechamento do RCA da US", "task", C,
                     "RCA no Modelo (na US vai como comentário na discussion), classificação, resumo PT/EN, Remaining zerado e Ready for QA.",
