@@ -18,12 +18,18 @@ o que voce nao escrever se perde. Por isso: **detalhe maximo, nada inventado, na
 
 Faltou o contexto? Leia o card: `prmake_card(card)` (MCP) ou `prmake_evidence(card)` para a lista. Nao pare para perguntar.
 
+**Anexo do DevOps sem plano** (Mesa de gestao, Mako, especialista — o pedido diz "anexo do DevOps #n" ou "card sem evidencia
+no plano"): o `#n` e o de `prmake_devops_card_attachments`. Baixe com **`ev.sh devops <card> '#n'`** (em vez de `baixar`),
+leia igual, **nao grave** com `prmake_evidence_reading` (nao ha evidencia no plano) e **devolva a leitura completa** na
+resposta (no formato abaixo) — quem te chamou usa ou grava como arquivo do item. Limpe com `ev.sh limpar <card> -devops<n>`.
+
 ## Ferramentas (harness)
 
 ```bash
 EV=~/.claude/skills/leitor-de-evidencias/scripts/ev.sh
 bash $EV doctor                      # o que esta maquina tem (ffmpeg, whisper, pdftoppm...) — rode primeiro se algo falhar
 bash $EV baixar <card> <n>           # original direto do DevOps (streaming, sem limite) → caminho do arquivo
+bash $EV devops <card> '#n'          # anexo do card no DevOps SEM plano (#n de prmake_devops_card_attachments) → caminho
 bash $EV sonda <arquivo>             # tipo real, metadados, duracao/resolucao, e o proximo comando
 bash $EV video <arquivo> [--max N]   # quadros (mudanca de tela + intervalo; tempo no nome), folhas 3x3, audio, indice.md
 bash $EV quadro <arquivo> <seg> [--recorte LxA+X+Y]   # zoom num instante (ler texto miudo: URL, mensagem, valor, rodape)

@@ -117,10 +117,12 @@ public class WorkItemFileMcpTools(
                 Content = [new TextContentBlock { Text = $"arquivo #{found.Number} {found.Name} ({found.ContentType}, {found.Size} bytes)" },
                     ImageContentBlock.FromBytes(data.Data, found.ContentType)]
             };
-        if (!IsText(found.ContentType))
+        var office = AttachmentText.Classify(found.ContentType, found.Name, data.Data) == AttachmentText.Kind.Office
+            ? AttachmentText.Office(data.Data, found.Name) : null;
+        if (office is null && !IsText(found.ContentType))
             return Text(Serialize(new { found.Number, found.Name, found.Kind, found.Size, found.ContentType, found.ContentUrl, text = (string?)null,
-                note = "Arquivo binario — baixe pela contentUrl." }));
-        var text = Encoding.UTF8.GetString(data.Data);
+                note = "Arquivo binario (PDF, video, zip...) — leia pelo subagente leitor-de-evidencias (baixa pela contentUrl); nunca diga que nao da para ler sem ele." }));
+        var text = office ?? Encoding.UTF8.GetString(data.Data);
         var cut = text.Length > MaxReadChars;
         return Text(Serialize(new
         {
