@@ -434,15 +434,15 @@ public class MakoApplication(
         };
     }
 
-    /// <summary>PRs para revisar: só quem revisa (support e admin).</summary>
-    public static bool CanReviewPullRequests(IEnumerable<string> roles) => roles.Any(r => r is "admin" or "support");
+    /// <summary>PRs para revisar: quem desenvolve e revisa (0133: user também — a barra do topo mostra os PRs aos devs; ligado por padrão só para support e admin).</summary>
+    public static bool CanReviewPullRequests(IEnumerable<string> roles) => roles.Any(r => r is "admin" or "support" or "user");
 
     /// <summary>Ativa uma tarefa pronta (ou religa a que já existe).</summary>
     public async Task<MakoTaskResponse> ActivateTemplateAsync(MakoActor actor, string key, CancellationToken ct)
     {
         var t = MakoCatalog.Template(key) ?? throw new ExecutionPlanNotFoundException($"Tarefa pronta '{key}' não existe.");
         if (t.Key == MakoCatalog.PrReviewTemplate && !CanReviewPullRequests(actor.Roles))
-            throw new ExecutionForbiddenException("PRs para revisar é para quem revisa (support e admin).");
+            throw new ExecutionForbiddenException("PRs para revisar é para quem desenvolve e revisa (user, support e admin).");
         var existing = (await repo.GetTasksAsync(actor.UserId, ct)).FirstOrDefault(x => x.TemplateKey == t.Key);
         if (existing is not null)
             return await ToggleTaskAsync(actor, existing.Id, true, ct);

@@ -32,6 +32,11 @@ public class PrInboxController(PrInbox inbox, MakoApplication mako, IGitHubServi
             return Ok(box);
         });
 
+    /// <summary>Repositórios do time (os que tiveram PR pelo PRMake nos últimos 90 dias) — para escolher o filtro.</summary>
+    [HttpGet("repos")]
+    public Task<ActionResult<List<string>>> Repos(CancellationToken ct) =>
+        Run<List<string>>(async () => Ok(await inbox.TeamReposAsync(ct)));
+
     [HttpPost("approve")]
     public Task<ActionResult<MakoPrActionResponse>> Approve([FromBody] PrInboxActionRequest request, CancellationToken ct) =>
         Run<MakoPrActionResponse>(async () =>

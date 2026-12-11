@@ -36,3 +36,11 @@ relay (MonsterASP, sempre ligado)                      cime-pullrequest (Cloud R
 | F1 | Feed: idade com minutos ao vivo + dica com data/hora; lembrete com hora dinâmica; visto = lido; seção "Já lidos" |
 | F2 | Barra do topo: ícone de PRs com painel (diff, revisar com IA, aprovar, mesclar, auto-merge) |
 | Q1 | Testes (unit + harness) e PRs |
+
+## Status (2026-12-11)
+
+Tudo feito numa sessão. Harness `.t0133` (banco `cime0133` no `cime-pg-0112`, API 5133, GitHub falso 55933 com ETag/GraphQL,
+front 4233): `e2e_0133.py` 41/41, `e2e_relay.py` 11/11 (PR novo no feed em ~60 s sem tela aberta), `e2e/ui_0133.mjs` 24/24.
+Achado no caminho: `GitHub/compare` devolvia 400 sempre (`Error` começa como `""`) — o "Ver diff" do feed nunca abria.
+O monitor "PRs para revisar" passou a valer também para `user` (a barra mostra os PRs aos devs); ligado por padrão só para
+support/admin, como antes.
