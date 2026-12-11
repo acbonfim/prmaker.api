@@ -38,10 +38,16 @@ public interface ISetupHost
         IReadOnlyDictionary<string, string>? env = null);
     Task<bool> DownloadAsync(string url, string target, CancellationToken ct);
     Task<string?> GetTextAsync(string url, CancellationToken ct);
+    /// <summary>0132: comando que exige terminal (logins do Claude Code) — terminal virtual na máquina real.</summary>
+    Task<(int Code, string Output)> RunInTerminalAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct) =>
+        RunAsync(file, args, timeout, ct);
 }
 
 public sealed class SystemSetupHost : ISetupHost
 {
+    public Task<(int Code, string Output)> RunInTerminalAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct) =>
+        Shell.InTerminal(file, args, timeout, ct);
+
     private static readonly HttpClient Http = CreateHttp();
 
     private static HttpClient CreateHttp()
@@ -331,8 +337,9 @@ public sealed class ClaudeLoginStep(ISetupHost host, Func<string?> findClaude) :
     {
         if (findClaude() is not { } claude) return await CheckAsync(ct);
         if (await LoggedInAsync(claude, ct)) return await CheckAsync(ct);
+        // 0132: "claude auth login" exige terminal — roda num terminal virtual (o serviço não tem um); abre o navegador.
         var psi = ClaudeLocator.StartInfo(claude, ["auth", "login", "--claudeai"]);
-        await host.RunAsync(psi.FileName, psi.ArgumentList.ToList(), LoginTimeout, ct);
+        await host.RunInTerminalAsync(psi.FileName, psi.ArgumentList.ToList(), LoginTimeout, ct);
         return await LoggedInAsync(claude, ct)
             ? new SetupCheck(SetupCheck.Ok, "Você está conectado ao Claude.")
             : new SetupCheck(SetupCheck.NeedsUser,
@@ -627,7 +634,7 @@ public sealed class SetupEngine(IReadOnlyList<ISetupStep> steps)
             new ClaudeInstallStep(host, Claude),
             new ClaudeLoginStep(host, Claude),
             new SkillsStep(host, Token, Tool, Bash),
-            new McpStep(Claude, run, ct => new ClaudeConnector(config, run, client.ClaudeKeyAsync).ConnectAsync(_ => { }, ct)),
+            new McpStep(Claude, run, ct => new ClaudeConnector(config, run, client.ClaudeKeyAsync, ClaudeMcp.TerminalRunner(config)).ConnectAsync(_ => { }, ct)),
             new ReposStep(host, Bash)
         ]);
     }

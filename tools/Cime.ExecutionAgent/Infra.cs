@@ -564,6 +564,77 @@ public static class Shell
     }
 
     /// <summary>
+    /// 0132: roda um comando que exige terminal (o <c>claude mcp login</c> e o <c>claude auth login</c> recusam sem um:
+    /// "stdin isn't a terminal") a partir do serviço, que não tem terminal.
+    /// <list type="bullet">
+    /// <item>macOS: <c>script -q /dev/null …</c> (terminal virtual); Linux: <c>script -qfec "…" /dev/null</c>. A entrada fica
+    /// aberta (sem fim de arquivo) até o comando terminar — senão o <c>script</c> manda Ctrl+D e o login desiste.</item>
+    /// <item>Windows: abre uma janela de console própria (<c>start /wait</c>) — o login aparece nela e o navegador abre.</item>
+    /// </list>
+    /// </summary>
+    public static Func<string, IReadOnlyList<string>, TimeSpan, CancellationToken, Task<(int Code, string Output)>> InTerminal { get; set; } =
+        RunInTerminalAsync;
+
+    public static async Task<(int Code, string Output)> RunInTerminalAsync(string file, IReadOnlyList<string> args, TimeSpan timeout,
+        CancellationToken ct)
+    {
+        var (wrapper, wrapperArgs) = TerminalCommand(file, args, Paths.IsWindows ? "windows" : Paths.IsMac ? "mac" : "linux");
+        var psi = new ProcessStartInfo(wrapper)
+        {
+            RedirectStandardOutput = !Paths.IsWindows,
+            RedirectStandardError = !Paths.IsWindows,
+            RedirectStandardInput = !Paths.IsWindows,
+            UseShellExecute = false,
+            CreateNoWindow = !Paths.IsWindows
+        };
+        foreach (var a in wrapperArgs) psi.ArgumentList.Add(a);
+        using var p = new Process { StartInfo = psi };
+        try
+        {
+            p.Start();
+        }
+        catch (Exception e)
+        {
+            return (-1, e.Message);
+        }
+        Task<string> o = Task.FromResult(""), er = Task.FromResult("");
+        if (!Paths.IsWindows)
+        {
+            o = p.StandardOutput.ReadToEndAsync(ct);
+            er = p.StandardError.ReadToEndAsync(ct);
+        }
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        try
+        {
+            await p.WaitForExitAsync(cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(entireProcessTree: true); } catch { /* já saiu */ }
+            return (-2, "tempo esgotado");
+        }
+        finally
+        {
+            if (!Paths.IsWindows) try { p.StandardInput.Close(); } catch { /* já saiu */ }
+        }
+        var text = (await o) + (await er);
+        // O terminal virtual devolve códigos de cor e \r: limpa para o log.
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\r", "");
+        return (p.ExitCode, text.Trim());
+    }
+
+    /// <summary>Como embrulhar o comando para ter terminal (testável).</summary>
+    public static (string File, IReadOnlyList<string> Args) TerminalCommand(string file, IReadOnlyList<string> args, string os) => os switch
+    {
+        "mac" => ("/usr/bin/script", ["-q", "/dev/null", file, .. args]),
+        "linux" => ("script", ["-qfec", string.Join(' ', new[] { file }.Concat(args).Select(Quote)), "/dev/null"]),
+        _ => ("cmd.exe", ["/d", "/c", "start", "\"PRMake\"", "/wait", file, .. args])
+    };
+
+    private static string Quote(string a) => "'" + a.Replace("'", "'\\''") + "'";
+
+    /// <summary>
     /// bash para rodar os scripts das skills: no Windows o do Git (CLAUDE_CODE_GIT_BASH_PATH ou a instalação padrão) — o
     /// bash.exe do System32 é o do WSL e não enxerga a home do Windows.
     /// </summary>

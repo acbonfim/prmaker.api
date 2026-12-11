@@ -456,4 +456,18 @@ public class Setup0132Tests : IDisposable
         Assert.False(Shell.IsUsableFile(broken));
         Assert.False(Shell.IsUsableFile(Path.Combine(dir, "nada")));
     }
+
+    [Fact]
+    public void Claude_login_runs_inside_a_terminal_on_every_system()
+    {
+        var (mac, macArgs) = Shell.TerminalCommand("/x/claude", ["mcp", "login", "prmake"], "mac");
+        Assert.Equal("/usr/bin/script", mac);
+        Assert.Equal(["-q", "/dev/null", "/x/claude", "mcp", "login", "prmake"], macArgs);
+        var (linux, linuxArgs) = Shell.TerminalCommand("/x/claude", ["auth", "login", "--claudeai"], "linux");
+        Assert.Equal("script", linux);
+        Assert.Equal("'/x/claude' 'auth' 'login' '--claudeai'", linuxArgs[1]);
+        var (win, winArgs) = Shell.TerminalCommand(@"C:\c\claude.exe", ["mcp", "login", "prmake"], "windows");
+        Assert.Equal("cmd.exe", win);
+        Assert.Contains("/wait", winArgs);
+    }
 }
