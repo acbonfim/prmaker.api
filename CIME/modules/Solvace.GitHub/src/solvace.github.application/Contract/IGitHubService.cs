@@ -53,6 +53,8 @@ public interface IGitHubService
     // 0133: caixa de PRs (barra do topo e monitor do Mako) — PRs abertos dos repositórios do time, inclusive os de fora do PRMake.
     /// <summary>PRs abertos do repositório (com ETag: o 304 não gasta o limite do GitHub).</summary>
     Task<IReadOnlyList<OpenPullRequestResponse>> ListOpenPullRequestsAsync(string repository, CancellationToken cancellationToken = default);
+    /// <summary>Membros da organização (login e avatar), com ETag; organização sem acesso ou conta pessoal = lista vazia.</summary>
+    Task<IReadOnlyList<(string Login, string? Avatar)>> ListOrganizationMembersAsync(string organization, CancellationToken cancellationToken = default);
     /// <summary>Login do GitHub do dono do token (cache de 6 h).</summary>
     Task<string?> GetViewerLoginAsync(CancellationToken cancellationToken = default);
     /// <summary>Revisões do PR (a última de cada pessoa) e a de <paramref name="me"/>.</summary>

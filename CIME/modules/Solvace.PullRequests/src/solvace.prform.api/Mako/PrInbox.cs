@@ -193,8 +193,10 @@ public sealed partial class PrInbox(IGitHubService github, DefaultContext db, IM
         try { inbox = await ListAsync(me, new MakoTaskOptions(), false, ct); }
         catch (Exception e) when (e is not OperationCanceledException) { logger.LogInformation(e, "PRs abertos indisponíveis para a lista de autores"); }
 
+        var members = await MembersAsync(ct);
         var list = new List<MakoPrAuthor>();
-        foreach (var a in MergeAuthors(me, inbox?.Viewer, registered.Select(r => (r.UserId, r.Prs, r.LastAt)), logins, inbox?.ToReview ?? []))
+        foreach (var a in WithMembers(MergeAuthors(me, inbox?.Viewer, registered.Select(r => (r.UserId, r.Prs, r.LastAt)), logins, inbox?.ToReview ?? []),
+                     members, logins, me, inbox?.Viewer))
         {
             var name = a.Name;
             if (a.UserId is { } id)
@@ -237,6 +239,51 @@ public sealed partial class PrInbox(IGitHubService github, DefaultContext db, IM
         }
         var known = byUser.Values.Select(a => a.Login).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. byUser.Values, .. byLogin.Values.Where(a => !known.Contains(a.Login!))];
+    }
+
+    /// <summary>
+    /// Membros das organizações dos repositórios do time (o dono do plugin e os donos dos repositórios) — todo mundo da
+    /// organização pode ser escolhido, não só quem já abriu PR. Sem acesso aos membros (token sem permissão): nenhum.
+    /// </summary>
+    private async Task<List<string>> MembersAsync(CancellationToken ct)
+    {
+        try
+        {
+            var (_, _, owner) = await github.GetAccessAsync(ct);
+            var orgs = (await TeamReposAsync(ct)).Select(r => r.Contains('/') ? r[..r.IndexOf('/')] : owner)
+                .Prepend(owner).Where(o => !string.IsNullOrWhiteSpace(o)).Distinct(StringComparer.OrdinalIgnoreCase).Take(5).ToList();
+            var all = new List<string>();
+            foreach (var org in orgs)
+                all.AddRange((await github.ListOrganizationMembersAsync(org, ct)).Select(m => m.Login));
+            return all.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogInformation(e, "Membros da organização do GitHub indisponíveis para a lista de autores");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Acrescenta os membros da organização que ainda não estão na lista (pelo login): quem já usa o PRMake entra pela pessoa
+    /// (id), o resto pelo login. Fora: você mesmo.
+    /// </summary>
+    public static List<MakoPrAuthor> WithMembers(List<MakoPrAuthor> authors, IEnumerable<string> members, IReadOnlyDictionary<Guid, string> logins,
+        Guid me, string? viewer)
+    {
+        var known = authors.Select(a => a.Login).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var people = authors.Select(a => a.UserId).OfType<Guid>().ToHashSet();
+        var byLogin = logins.GroupBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
+        var result = new List<MakoPrAuthor>(authors);
+        foreach (var login in members)
+        {
+            if (string.IsNullOrWhiteSpace(login) || known.Contains(login) || string.Equals(login, viewer, StringComparison.OrdinalIgnoreCase)) continue;
+            var id = byLogin.TryGetValue(login, out var u) ? u : (Guid?)null;
+            if (id == me || (id is { } p && people.Contains(p))) continue;
+            result.Add(new MakoPrAuthor(id, login, id is null ? login : string.Empty, 0, 0, null));
+            known.Add(login);
+        }
+        return result;
     }
 
     /// <summary>Card pelo nome da branch (hotfix/12345, bugfix/…, feature/…) ou pelo título (AB#12345).</summary>

@@ -73,3 +73,26 @@ public class PrInbox0133Tests
         Assert.False(MakoWatch.Principal(Guid.Empty, "x", []).Identity!.IsAuthenticated);
     }
 }
+
+/// <summary>Lista de autores dos PRs: todo mundo da organização do GitHub entra (não só quem já abriu PR).</summary>
+public class PrAuthorsOrganizationTests
+{
+    [Fact]
+    public void Organization_members_join_the_list_without_repeating_anyone()
+    {
+        var me = Guid.NewGuid();
+        var bia = Guid.NewGuid();
+        var caio = Guid.NewGuid();
+        var authors = new List<solvace.executionplans.domain.Responses.MakoPrAuthor>
+        {
+            new(bia, "bia-gh", "Bia", 3, 1, null),
+            new(null, "edu-gh", "edu-gh", 0, 1, null)
+        };
+        var logins = new Dictionary<Guid, string> { [me] = "alex-gh", [bia] = "bia-gh", [caio] = "caio-gh" };
+        var r = PrInbox.WithMembers(authors, ["alex-gh", "BIA-GH", "edu-gh", "caio-gh", "dani-gh", "dani-gh", " "], logins, me, "alex-gh");
+        Assert.Equal(["bia-gh", "edu-gh", "caio-gh", "dani-gh"], r.Select(a => a.Login));
+        Assert.Equal(caio, r.Single(a => a.Login == "caio-gh").UserId);
+        Assert.Null(r.Single(a => a.Login == "dani-gh").UserId);
+        Assert.Equal("dani-gh", r.Single(a => a.Login == "dani-gh").Name);
+    }
+}
