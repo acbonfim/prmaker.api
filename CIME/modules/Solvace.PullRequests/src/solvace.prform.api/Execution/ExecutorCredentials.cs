@@ -32,7 +32,11 @@ public class ExecutorTokenIssuer(IConfiguration configuration)
         JwtRegisteredClaimNames.Aud, JwtRegisteredClaimNames.Iss, ExecutorClaims.WorkerId, ExecutorClaims.CredentialId
     };
 
-    public string Issue(ClaimsPrincipal owner, ExecutionWorker worker)
+    /// <summary>
+    /// Credencial ANTIGA (sem kid, sem validade) — 0130: só quando o registro de chaves está indisponível (deploy da auth
+    /// ainda sem a tabela); o executor troca por uma nova em <c>credential/renew</c>.
+    /// </summary>
+    public string Issue(ClaimsPrincipal owner, Guid workerId, Guid credentialId)
     {
         var secret = configuration["Auth:Secret"];
         if (string.IsNullOrEmpty(secret))
@@ -42,9 +46,9 @@ public class ExecutorTokenIssuer(IConfiguration configuration)
             .Where(c => !Skip.Contains(c.Type))
             .Select(c => new Claim(c.Type, c.Value))
             .ToList();
-        claims.Add(new Claim(ExecutorClaims.WorkerId, worker.Id.ToString()));
-        claims.Add(new Claim(ExecutorClaims.CredentialId, worker.CredentialId.ToString()));
-        claims.Add(new Claim(JwtRegisteredClaimNames.Jti, worker.CredentialId.ToString()));
+        claims.Add(new Claim(ExecutorClaims.WorkerId, workerId.ToString()));
+        claims.Add(new Claim(ExecutorClaims.CredentialId, credentialId.ToString()));
+        claims.Add(new Claim(JwtRegisteredClaimNames.Jti, credentialId.ToString()));
 
         var key = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(secret));
         var token = new JwtSecurityToken(claims: claims, signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));

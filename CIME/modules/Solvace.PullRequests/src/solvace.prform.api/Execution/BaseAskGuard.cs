@@ -35,32 +35,25 @@ public static class BaseAskClaims
 /// do pedido <c>base-ask</c>; vale só enquanto o pedido estiver ativo e só no MCP com <see cref="BaseAskClaims.Tools"/>
 /// (<see cref="BaseAskMiddleware"/>).
 /// </summary>
-public class BaseAskTokenIssuer(IConfiguration configuration)
+public class BaseAskTokenIssuer(Cime.BuildingBlocks.Security.AccessKeys.AccessKeyTokens tokens, TimeProvider time)
 {
-    private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
-    {
-        JwtRegisteredClaimNames.Jti, JwtRegisteredClaimNames.Exp, JwtRegisteredClaimNames.Nbf, JwtRegisteredClaimNames.Iat,
-        JwtRegisteredClaimNames.Aud, JwtRegisteredClaimNames.Iss, ExecutorClaims.WorkerId, ExecutorClaims.CredentialId,
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
+
+    private static readonly string[] Skip =
+    [
+        ExecutorClaims.WorkerId, ExecutorClaims.CredentialId,
         CaseClaims.Card, CaseClaims.Request, CaseClaims.RequestedById, CaseClaims.RequestedByName, CaseClaims.OwnerExternalId,
         BaseAskClaims.Request, BaseAskClaims.Model
-    };
+    ];
 
+    /// <summary>0130: chave do tipo <c>base</c> (com kid e validade conferida; sem registro — vale enquanto o pedido estiver ativo).</summary>
     public string Issue(ClaimsPrincipal worker, Guid requestId, string? model = null)
     {
-        var secret = configuration["Auth:Secret"];
-        if (string.IsNullOrEmpty(secret))
-            throw new InvalidOperationException("Auth:Secret não configurado.");
-        var claims = worker.Claims
-            .Where(c => !Skip.Contains(c.Type))
-            .Select(c => new Claim(c.Type, c.Value))
-            .ToList();
-        claims.Add(new Claim(BaseAskClaims.Request, requestId.ToString()));
-        if (!string.IsNullOrWhiteSpace(model)) claims.Add(new Claim(BaseAskClaims.Model, model));
-        claims.Add(new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()));
-        var key = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(secret));
-        var token = new JwtSecurityToken(claims: claims, expires: DateTime.UtcNow.AddHours(1),
-            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
-        return new JwtSecurityTokenHandler().WriteToken(token);
+        var extra = new List<Claim> { new(BaseAskClaims.Request, requestId.ToString()) };
+        if (!string.IsNullOrWhiteSpace(model)) extra.Add(new Claim(BaseAskClaims.Model, model));
+        var owner = worker.Claims.Where(c => !Skip.Contains(c.Type, StringComparer.OrdinalIgnoreCase)).Concat(extra);
+        return tokens.Create(owner, Cime.BuildingBlocks.Security.AccessKeys.AccessKeyKinds.Base, Guid.NewGuid(),
+            time.GetUtcNow().Add(Lifetime));
     }
 }
 

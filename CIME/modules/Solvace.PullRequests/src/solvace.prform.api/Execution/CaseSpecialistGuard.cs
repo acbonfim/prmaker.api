@@ -51,34 +51,28 @@ public static class CaseClaims
 /// o card e o pedido. Emitido no claim do pedido do especialista; vale só enquanto o pedido estiver ativo
 /// (<see cref="CaseSpecialistMiddleware"/>) e só usa o que o middleware deixa (0096: inclusive mudar o plano atual a pedido).
 /// </summary>
-public class CaseTokenIssuer(IConfiguration configuration)
+public class CaseTokenIssuer(Cime.BuildingBlocks.Security.AccessKeys.AccessKeyTokens tokens, TimeProvider time)
 {
-    private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
-    {
-        JwtRegisteredClaimNames.Jti, JwtRegisteredClaimNames.Exp, JwtRegisteredClaimNames.Nbf, JwtRegisteredClaimNames.Iat,
-        JwtRegisteredClaimNames.Aud, JwtRegisteredClaimNames.Iss, ExecutorClaims.WorkerId, ExecutorClaims.CredentialId,
-        CaseClaims.Card, CaseClaims.Request, CaseClaims.RequestedById, CaseClaims.RequestedByName, CaseClaims.OwnerExternalId, CaseClaims.Chat
-    };
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(6);
 
+    private static readonly string[] Skip =
+    [
+        ExecutorClaims.WorkerId, ExecutorClaims.CredentialId,
+        CaseClaims.Card, CaseClaims.Request, CaseClaims.RequestedById, CaseClaims.RequestedByName, CaseClaims.OwnerExternalId, CaseClaims.Chat
+    ];
+
+    /// <summary>0130: chave do tipo <c>case</c> (com kid e validade conferida; sem registro — vale enquanto o pedido estiver ativo).</summary>
     public string Issue(ClaimsPrincipal worker, Guid requestId, string cardNumber)
     {
-        var secret = configuration["Auth:Secret"];
-        if (string.IsNullOrEmpty(secret))
-            throw new InvalidOperationException("Auth:Secret não configurado.");
-        var claims = worker.Claims
-            .Where(c => !Skip.Contains(c.Type))
-            .Select(c => new Claim(c.Type, c.Value))
-            .ToList();
+        var claims = new List<Claim>(worker.Claims);
         // 0116: o caso (escopos) e a conversa do pedido (onde o especialista responde).
-        claims.Add(new Claim(CaseClaims.Card, ChatKey.CaseOf(cardNumber)));
+        var extra = new List<Claim> { new(CaseClaims.Card, ChatKey.CaseOf(cardNumber)) };
         if (ChatKey.IsThread(cardNumber))
-            claims.Add(new Claim(CaseClaims.Chat, cardNumber));
-        claims.Add(new Claim(CaseClaims.Request, requestId.ToString()));
-        claims.Add(new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()));
-        var key = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(secret));
-        var token = new JwtSecurityToken(claims: claims, expires: DateTime.UtcNow.AddHours(6),
-            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
-        return new JwtSecurityTokenHandler().WriteToken(token);
+            extra.Add(new Claim(CaseClaims.Chat, cardNumber));
+        extra.Add(new Claim(CaseClaims.Request, requestId.ToString()));
+        var owner = claims.Where(c => !Skip.Contains(c.Type, StringComparer.OrdinalIgnoreCase)).Concat(extra);
+        return tokens.Create(owner, Cime.BuildingBlocks.Security.AccessKeys.AccessKeyKinds.Case, Guid.NewGuid(),
+            time.GetUtcNow().Add(Lifetime));
     }
 }
 

@@ -68,7 +68,7 @@ public interface IExecutionQueueRepository
     Task<List<ExecutionWorker>> GetWorkersByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken);
     Task<ExecutionWorker?> FindWorkerByHostAsync(Guid ownerUserId, string host, CancellationToken cancellationToken);
     /// <summary>Status e credencial válida do executor (sem rastrear) — para validar a credencial a cada request.</summary>
-    Task<(string Status, Guid CredentialId)?> GetWorkerCredentialAsync(Guid workerId, CancellationToken cancellationToken);
+    Task<(string Status, Guid CredentialId, Guid? PreviousCredentialId, DateTimeOffset? PreviousCredentialUntil)?> GetWorkerCredentialAsync(Guid workerId, CancellationToken cancellationToken);
     /// <summary>Dos usuários informados, quais têm algum executor não revogado.</summary>
     Task<HashSet<Guid>> GetOwnersWithWorkersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken);
 

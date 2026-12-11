@@ -464,7 +464,29 @@ public partial class ExecutionQueueApplication : IExecutionQueueApplication, IEx
 
     public async Task<bool> IsCredentialValidAsync(Guid workerId, Guid credentialId, CancellationToken cancellationToken) =>
         await _queue.GetWorkerCredentialAsync(workerId, cancellationToken) is { } c
-        && c.Status != ExecutionWorkerStatus.Revoked && c.CredentialId == credentialId;
+        && ExecutionWorker.CredentialMatches(c.Status, c.CredentialId, c.PreviousCredentialId, c.PreviousCredentialUntil,
+            credentialId, DateTimeOffset.UtcNow);
+
+    /// <summary>
+    /// 0130: troca a credencial do executor (renovação ou chave antiga → nova). Só com a credencial em uso (a atual); a
+    /// anterior continua valendo pela carência. Devolve o executor com o <c>CredentialId</c> novo para a chave ser emitida.
+    /// </summary>
+    public async Task<ExecutionWorker> RotateWorkerCredentialAsync(Guid workerId, Guid presentedCredential, CancellationToken cancellationToken)
+    {
+        var worker = await _queue.GetWorkerAsync(workerId, cancellationToken)
+            ?? throw new ExecutionPlanNotFoundException("Executor não encontrado.");
+        if (worker.IsRevoked)
+            throw new ExecutionForbiddenException("Este executor foi revogado — registre a máquina de novo.");
+        var now = DateTimeOffset.UtcNow;
+        // Duas renovações seguidas (resposta perdida): a credencial apresentada é a anterior ainda na carência — gira de novo
+        // a partir da atual, sem aceitar credencial desconhecida.
+        if (!ExecutionWorker.CredentialMatches(worker.Status, worker.CredentialId, worker.PreviousCredentialId,
+                worker.PreviousCredentialUntil, presentedCredential, now))
+            throw new ExecutionForbiddenException("Credencial do executor substituída — registre a máquina de novo.");
+        worker.RotateCredential(now);
+        await _queue.SaveChangesAsync(cancellationToken);
+        return worker;
+    }
 
     // ── Configurações ────────────────────────────────────────────────────────────────────────────
 

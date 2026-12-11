@@ -45,6 +45,8 @@ public interface IExecutionQueueApplication
     Task<ExecutionWorkerResponse> RevokeWorkerAsync(Guid workerId, ExecutionActor actor, CancellationToken cancellationToken);
     /// <summary>A credencial do executor ainda vale (não revogado, mesmo jti)?</summary>
     Task<bool> IsCredentialValidAsync(Guid workerId, Guid credentialId, CancellationToken cancellationToken);
+    /// <summary>0130: troca a credencial do executor (a anterior vale pela carência); devolve o executor com a credencial nova.</summary>
+    Task<ExecutionWorker> RotateWorkerCredentialAsync(Guid workerId, Guid presentedCredential, CancellationToken cancellationToken);
 
     // 0080: Especialista do caso
     /// <summary>

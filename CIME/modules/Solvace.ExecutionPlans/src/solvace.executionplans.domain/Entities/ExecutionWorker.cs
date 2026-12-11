@@ -36,6 +36,9 @@ public class ExecutionWorker
 
     /// <summary>jti da credencial válida — registrar de novo troca e invalida a anterior.</summary>
     public Guid CredentialId { get; private set; }
+    /// <summary>0130: credencial anterior, ainda aceita até <see cref="PreviousCredentialUntil"/> (troca sem derrubar o que está em voo).</summary>
+    public Guid? PreviousCredentialId { get; private set; }
+    public DateTimeOffset? PreviousCredentialUntil { get; private set; }
 
     /// <summary>JSON do executor: repositórios mapeados, aliases de banco alcançáveis etc.</summary>
     public string? Capabilities { get; private set; }
@@ -90,6 +93,8 @@ public class ExecutionWorker
     public void Reactivate(string? os, DateTimeOffset now)
     {
         CredentialId = Guid.NewGuid();
+        PreviousCredentialId = null;
+        PreviousCredentialUntil = null;
         Status = ExecutionWorkerStatus.Active;
         RevokedAt = null;
         RevokedBy = null;
@@ -97,6 +102,25 @@ public class ExecutionWorker
         LastSeenAt = now;
         UpdatedAt = now;
     }
+
+    /// <summary>0130: carência da credencial anterior depois de trocar.</summary>
+    public static readonly TimeSpan CredentialGrace = TimeSpan.FromMinutes(10);
+
+    /// <summary>0130: troca a credencial (renovação ou chave antiga → nova); a anterior vale mais <see cref="CredentialGrace"/>.</summary>
+    public void RotateCredential(DateTimeOffset now)
+    {
+        EnsureNotRevoked();
+        PreviousCredentialId = CredentialId;
+        PreviousCredentialUntil = now + CredentialGrace;
+        CredentialId = Guid.NewGuid();
+        UpdatedAt = now;
+    }
+
+    /// <summary>A credencial vale: a atual ou a anterior dentro da carência; nunca com o executor revogado.</summary>
+    public static bool CredentialMatches(string status, Guid current, Guid? previous, DateTimeOffset? previousUntil, Guid given,
+        DateTimeOffset now) =>
+        status != ExecutionWorkerStatus.Revoked && given != Guid.Empty
+        && (given == current || (previous == given && previousUntil is { } until && until > now));
 
     /// <summary>Sinal de vida do executor (long-poll ou heartbeat) com o que ele informa sobre si.</summary>
     public void Seen(DateTimeOffset now) => LastSeenAt = now;
@@ -161,6 +185,8 @@ public class ExecutionWorker
         RevokedAt = now;
         RevokedBy = Clean(actor, 200);
         CredentialId = Guid.NewGuid();
+        PreviousCredentialId = null;
+        PreviousCredentialUntil = null;
         UpdatedAt = now;
     }
 
