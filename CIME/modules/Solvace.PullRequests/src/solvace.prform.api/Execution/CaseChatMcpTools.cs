@@ -74,7 +74,12 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
                     selected = a.Choice.Answer!.Selected,
                     labels = a.Choice.Options.Where(o => a.Choice.Answer.Selected.Contains(o.Id)).Select(o => o.Label).ToList(),
                     other = a.Choice.Answer.Other,
-                    note = "Clicou na sua escolha: isto e a decisao/autorizacao da pessoa — execute a opcao escolhida (Cancelar = nao faca nada)."
+                    note = a.Choice.Pr is { } pr
+                        ? (a.Choice.Answer.Selected.Any(CaseChoicePr.IsAction)
+                            ? $"A pessoa ja fez isso no GitHub pela tela, com a integracao pessoal dela, no PR {pr.Repository}#{pr.Number} (texto revisado por ela) — " +
+                              "NAO repita nem tente aprovar/comentar/fechar pelo PRMake; confirme em uma frase."
+                            : "A pessoa decidiu nao fazer nada no PR agora — so confirme em uma frase.")
+                        : "Clicou na sua escolha: isto e a decisao/autorizacao da pessoa — execute a opcao escolhida (Cancelar = nao faca nada)."
                 }
                 : null,
             files = m.Files.Count == 0 ? null : m.Files.Select(f => $"arquivo #{f.Number} {f.Name} ({f.Kind}, {f.Size / 1024} KB)").ToList(),
@@ -91,7 +96,10 @@ public class CaseChatMcpTools(CaseChatApplication chat, IHttpContextAccessor htt
                  "(escolha unica) | multi (checklist) | select (lista suspensa, muitas opcoes), question?, options: [{id, label (o que vai " +
                  "acontecer: 'Criar item e executar agora', 'So criar o item', 'Cancelar'), detail?, style?: primary|danger|neutral, " +
                  "recommended?}], allowOther?, otherLabel?}. Depois de mandar a escolha, encerre a vez: o clique chega como mensagem com " +
-                 "choiceAnswer e E a autorizacao — execute a opcao escolhida. Escolha nova fecha as anteriores abertas.")]
+                 "choiceAnswer e E a autorizacao — execute a opcao escolhida. Escolha nova fecha as anteriores abertas. " +
+                 "REVISAO DE PR: choice.pr = {repository, number, url?, recommend: approve|request-changes|comment|close} — os botoes " +
+                 "(Aprovar, Pedir mudancas, So comentar, Fechar, Nao fazer nada) sao fixos e o texto da mensagem (a sua analise, em markdown) " +
+                 "abre na tela para a pessoa revisar e publicar no GitHub com a conta dela; voce nunca aprova, pede mudancas nem fecha.")]
     public Task<string> Reply(string card, string text, string[]? steps = null, int? replyTo = null, int[]? files = null, CaseChoiceRequest? choice = null,
         [Description("0116: titulo curto da conversa (ate 6 palavras, o assunto pedido) — so na 1a resposta de uma conversa a mais " +
                      "(chave E<n>~<m> ou PRMAKE~<m>); nunca muda o titulo que a pessoa deu")] string? title = null,

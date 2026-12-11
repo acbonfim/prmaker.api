@@ -642,7 +642,7 @@ public class CaseChatApplication(
         var now = DateTimeOffset.UtcNow;
         var fileNumbers = (request.Files ?? []).Distinct().ToList();
         // 0107: valida a escolha antes de gravar (erro volta para o especialista corrigir).
-        var choice = request.Choice is { } c ? CaseChoice.Create(c.Mode, c.Question, c.Options, c.AllowOther, c.OtherLabel) : null;
+        var choice = request.Choice is { } c ? CaseChoice.Create(c.Mode, c.Question, c.Options, c.AllowOther, c.OtherLabel, c.Pr) : null;
         for (var attempt = 1; ; attempt++)
         {
             try

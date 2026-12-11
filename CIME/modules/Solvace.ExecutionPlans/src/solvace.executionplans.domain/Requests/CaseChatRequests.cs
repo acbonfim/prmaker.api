@@ -44,6 +44,8 @@ public class CaseChoiceRequest
     public List<CaseChoiceOption>? Options { get; set; }
     public bool AllowOther { get; set; }
     public string? OtherLabel { get; set; }
+    /// <summary>Revisão de PR: botões fixos que agem no GitHub pela tela, com a integração pessoal de quem clica.</summary>
+    public CaseChoicePr? Pr { get; set; }
 }
 
 /// <summary>0107: resposta da pessoa a uma escolha (ids das opções e/ou o texto da outra resposta).</summary>
