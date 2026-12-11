@@ -15,6 +15,12 @@ public interface IPluginConfigurationResolver
 
     /// <summary>ExternalId do usuário da requisição (null fora de uma requisição autenticada).</summary>
     Guid? CurrentUserExternalId { get; }
+
+    /// <summary>
+    /// 0133: o valor efetivo de <paramref name="key"/> vem da pessoa da requisição (plugin de uso pessoal, campo dela) e não da
+    /// configuração global? Sem como saber = false (quem decide escrever com isso deve recusar).
+    /// </summary>
+    Task<bool> IsUserValueAsync(string pluginName, string key, CancellationToken cancellationToken = default) => Task.FromResult(false);
 }
 
 public class PluginConfigurationResolver : IPluginConfigurationResolver
@@ -65,6 +71,9 @@ public class PluginConfigurationResolver : IPluginConfigurationResolver
         var effective = _userConfigurations.BuildEffectiveValues(plugin, mine);
         return new PluginConfiguration(new List<IDictionary<string, string>> { effective });
     }
+
+    public async Task<bool> IsUserValueAsync(string pluginName, string key, CancellationToken cancellationToken = default) =>
+        CurrentUserExternalId is not null && await FindPluginAsync(pluginName, cancellationToken) is { } plugin && plugin.IsUserField(key);
 
     private async Task<Plugin?> FindPluginAsync(string name, CancellationToken cancellationToken)
     {
