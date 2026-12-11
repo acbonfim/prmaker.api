@@ -15,7 +15,10 @@ public class WorkItemLiveResponse
     public WorkItemLiveRequest? Request { get; set; }
     /// <summary>O que o Claude está fazendo agora (null sem pedido rodando).</summary>
     public ExecutionActivityResponse? Activity { get; set; }
-    /// <summary>Últimas atividades do pedido, mais novas primeiro (como o executor manda — 0050).</summary>
+    /// <summary>
+    /// Últimas atividades do pedido, mais novas primeiro (como o executor manda — 0050). Sem pedido rodando, as da última
+    /// rodada que terminou (a sessão não perde o detalhe quando o Claude para).
+    /// </summary>
     public List<ExecutionActivityResponse> Recent { get; set; } = [];
     /// <summary>Últimos <see cref="WorkItemLive.MaxLogs"/> registros do item, o mais novo por último.</summary>
     public List<WorkItemLogResponse> Logs { get; set; } = [];
@@ -87,7 +90,8 @@ public static class WorkItemLive
     }
 
     public static WorkItemLiveResponse Build(WorkItemLiveHead head, WorkItemLiveRequestRow? request, string? waitCode,
-        IReadOnlyCollection<WorkItemLog> logs, IReadOnlyCollection<WorkItemLiveWorker> workers, DateTimeOffset now, Guid? viewer = null) => new()
+        IReadOnlyCollection<WorkItemLog> logs, IReadOnlyCollection<WorkItemLiveWorker> workers, DateTimeOffset now, Guid? viewer = null,
+        string? previousActivities = null) => new()
     {
         Number = head.Number,
         Status = head.Status,
@@ -105,9 +109,7 @@ public static class WorkItemLive
         Activity = request is { CurrentActivity: { } label, CurrentActivityAt: { } at }
             ? new ExecutionActivityResponse { Label = label, Tool = request.CurrentActivityTool, At = at }
             : null,
-        Recent = request is null
-            ? []
-            : ExecutionActivity.Parse(request.RecentActivities).Select(ExecutionActivityResponse.From).ToList(),
+        Recent = ExecutionActivity.Parse(request?.RecentActivities ?? previousActivities).Select(ExecutionActivityResponse.From).ToList(),
         Logs = logs.OrderBy(l => l.At).ThenBy(l => l.Id).TakeLast(MaxLogs).Select(WorkItemLogResponse.From).ToList(),
         ExecutorOnline = IsExecutorOnline(head, request, workers, now),
         Mine = viewer is { } v && OwnerOf(head, request, null) == v,

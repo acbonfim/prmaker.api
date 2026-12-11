@@ -195,6 +195,11 @@ public interface IWorkItemRepository
     /// principal do card ligado ao plano (ou ainda sem plano, quando o plano é o atual) — projetado, sem texto grande.
     /// </summary>
     Task<WorkItemLiveRequestRow?> GetLiveRequestAsync(Guid workItemId, string cardNumber, Guid? planId, CancellationToken cancellationToken);
+    /// <summary>
+    /// As últimas atividades (JSON) do pedido mais recente que já terminou, com o mesmo alcance de <see cref="GetLiveRequestAsync"/>
+    /// — a sessão continua mostrando o que o Claude fez depois que ele para (esperando a pessoa ou concluído).
+    /// </summary>
+    Task<string?> GetLastRecentActivitiesAsync(Guid workItemId, string cardNumber, Guid? planId, CancellationToken cancellationToken);
     /// <summary>Ajustes 0085: card, número e status dos itens do plano (sem rastrear, sem sub-tarefas) — só para o tempo real.</summary>
     Task<List<(string CardNumber, long Number, string Status)>> GetPlanItemHeadsAsync(Guid planId, CancellationToken cancellationToken);
     /// <summary>Ajustes 0085: máquinas (não revogadas) do dono — id, status e último sinal.</summary>

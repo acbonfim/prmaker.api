@@ -1328,7 +1328,9 @@ public partial class WorkItemApplication : IWorkItemApplication
         var logs = await _items.GetLogsAsync(head.Id, WorkItemLive.MaxLogs, ct);
         var owner = WorkItemLive.OwnerOf(head, request, viewerUserId);
         var workers = owner is { } o ? await _items.GetLiveWorkersAsync(o, ct) : [];
-        return WorkItemLive.Build(head, request, waitCode, logs, workers, DateTimeOffset.UtcNow, viewerUserId);
+        // Sem pedido rodando (o Claude parou: espera a pessoa ou concluiu): o que ele fez na última rodada continua à vista.
+        var previous = request?.RecentActivities is null ? await _items.GetLastRecentActivitiesAsync(head.Id, head.CardNumber, head.PlanId, ct) : null;
+        return WorkItemLive.Build(head, request, waitCode, logs, workers, DateTimeOffset.UtcNow, viewerUserId, previous);
     }
 
     public async Task NotifyActivityAsync(Guid workItemId, CancellationToken ct)
