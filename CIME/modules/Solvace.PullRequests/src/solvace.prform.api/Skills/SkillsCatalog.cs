@@ -21,7 +21,8 @@ public partial class SkillsCatalog
 
     private record SkillEntry(SkillInfo Info, byte[] Package, IReadOnlyDictionary<string, byte[]> Files);
     private record Loaded(IReadOnlyDictionary<string, SkillEntry> Skills, string ToolTemplate, string InstallTemplate,
-        string InstallPowerShellTemplate, string ToolVersion, string GovernanceTemplate = "");
+        string InstallPowerShellTemplate, string ToolVersion, string GovernanceTemplate = "", string BootstrapTemplate = "",
+        string BootstrapPowerShellTemplate = "");
 
     public SkillsCatalog(IConfiguration configuration, IWebHostEnvironment environment)
     {
@@ -74,6 +75,12 @@ public partial class SkillsCatalog
 
     /// <summary>Instalador do Windows (PowerShell, feature 0035): prepara Git Bash/jq/Python e roda o <see cref="Installer"/>.</summary>
     public string InstallerPowerShell(string apiBase) => _loaded.Value.InstallPowerShellTemplate.Replace("__PRMAKE_API_BASE__", apiBase);
+
+    /// <summary>0132: instalador público (macOS/Linux) — <c>__PRMAKE_API_BASE__</c> = origem da API (sem /api/v1).</summary>
+    public string Bootstrap(string apiOrigin) => _loaded.Value.BootstrapTemplate.Replace("__PRMAKE_API_BASE__", apiOrigin);
+
+    /// <summary>0132: instalador público do Windows (PowerShell).</summary>
+    public string BootstrapPowerShell(string apiOrigin) => _loaded.Value.BootstrapPowerShellTemplate.Replace("__PRMAKE_API_BASE__", apiOrigin);
 
     /// <summary>Config <c>Skills:Directory</c>; senão <c>skills/</c> ao lado da API (imagem) ou subindo até a raiz do repositório (dev).</summary>
     private static string ResolveDirectory(IConfiguration configuration, IWebHostEnvironment environment)
@@ -133,7 +140,10 @@ public partial class SkillsCatalog
         var governance = ReadOrEmpty(Path.Combine(tooling, "prmake-governance.py"));
         // 0098: a versão da ferramenta cobre o hook de governança (o update baixa os dois quando um muda).
         var toolVersion = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(governance.Length == 0 ? tool : tool + "\0" + governance)))[..12];
-        return new Loaded(skills, tool, install, installPowerShell, toolVersion, governance);
+        // 0132: instaladores públicos (sem chave): baixam o executor e conectam a máquina pelo Permitir.
+        var bootstrap = ReadOrEmpty(Path.Combine(tooling, "bootstrap.sh"));
+        var bootstrapPowerShell = ReadOrEmpty(Path.Combine(tooling, "bootstrap.ps1"));
+        return new Loaded(skills, tool, install, installPowerShell, toolVersion, governance, bootstrap, bootstrapPowerShell);
     }
 
     private static bool IsIgnored(string rel)
