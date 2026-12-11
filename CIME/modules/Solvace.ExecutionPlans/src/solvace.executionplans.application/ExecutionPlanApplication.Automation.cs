@@ -47,9 +47,12 @@ public partial class ExecutionPlanApplication
         _repository.ClearTracking();
         if (peek is null || peek.Phase != ExecutionPhase.Correction || peek.IsFinished)
             return;
-        var prSteps = peek.Steps.Where(s => TracksPullRequests(s, peekLinks)).ToList();
+        var prSteps = peek.Steps.Where(s => TracksPullRequests(peek, s, peekLinks)).ToList();
         if (prSteps.Count == 0)
             return;
+        // Card 80291: etapa de PR com a espera do merge própria — sem o tratamento rodando no card, o servidor a conclui.
+        var prIdle = !prSteps.Any(s => PlanMergeWaitRule.MergeStepFor(peek, s.Key) is not null && !ExecutionStatus.IsStepFinished(s.Status))
+                     || await RunningSessionAsync(peek.CardNumber, cancellationToken) is null;
 
         IReadOnlyList<CardPullRequest> cardPrs;
         try
@@ -96,7 +99,7 @@ public partial class ExecutionPlanApplication
             changed = false;
             checksChanged = false;
             var links = await _repository.GetLinksAsync(p.Id, cancellationToken);
-            foreach (var step in p.Steps.Where(s => TracksPullRequests(s, links)).ToList())
+            foreach (var step in p.Steps.Where(s => TracksPullRequests(p, s, links)).ToList())
             {
                 foreach (var pr in cardPrs.Where(pr => pr.Number is not null && SameRepository(pr.Repository, step.Repository!)))
                 {
@@ -153,7 +156,13 @@ public partial class ExecutionPlanApplication
                 }
 
                 var active = links.Where(l => l.StepKey == step.Key && l.Kind == ExecutionLinkKind.PullRequest && l.Status != ExecutionLinkStatus.Closed).ToList();
-                if (active.Count > 0 && active.All(l => l.Status == ExecutionLinkStatus.Merged))
+                // Card 80291: PR conclui quando abre; a espera do merge é a etapa aguardar-merge-*.
+                if (PlanMergeWaitRule.MergeStepFor(p, step.Key) is { Status: not ExecutionStatus.Cancelled })
+                {
+                    if (p.ApplyMergeGate(step.Key, active, links.Where(l => l.StepKey == step.Key).ToList(), prIdle, SystemActor.Name, now))
+                        changed = true;
+                }
+                else if (active.Count > 0 && active.All(l => l.Status == ExecutionLinkStatus.Merged))
                 {
                     if (p.CompleteStep(step.Key, active.Count == 1 ? "PR mesclado" : $"{active.Count} PRs mesclados", SystemActor.Name, now, false) is not null)
                         changed = true;
@@ -197,14 +206,17 @@ public partial class ExecutionPlanApplication
     }
 
     /// <summary>
-    /// Etapa de PR que a sincronização acompanha: as não terminadas e (card 79047) as concluídas que ganharam PR aberto
-    /// depois — o PR mesclado voltou com ajuste num PR novo, que precisa ter o status/CI lidos e segurar quem depende dela.
+    /// Etapa de PR que a sincronização acompanha: as não terminadas, (card 79047) as concluídas que ganharam PR aberto
+    /// depois — o PR mesclado voltou com ajuste num PR novo, que precisa ter o status/CI lidos e segurar quem depende dela — e
+    /// (card 80291) as concluídas cuja espera do merge ainda não terminou.
     /// </summary>
-    private static bool TracksPullRequests(ExecutionStep step, IReadOnlyCollection<ExecutionLink> links) =>
+    private static bool TracksPullRequests(ExecutionPlan plan, ExecutionStep step, IReadOnlyCollection<ExecutionLink> links) =>
         step.Kind == ExecutionStepKind.PullRequest && step.Repository is not null
         && (!ExecutionStatus.IsStepFinished(step.Status)
             || step.Status == ExecutionStatus.Completed && links.Any(l => l.StepKey == step.Key && l.Kind == ExecutionLinkKind.PullRequest
-                                                                         && l.Status == ExecutionLinkStatus.Open));
+                                                                         && l.Status == ExecutionLinkStatus.Open)
+            || step.Status == ExecutionStatus.Completed && PlanMergeWaitRule.MergeStepFor(plan, step.Key) is { } merge
+                                                       && !ExecutionStatus.IsStepFinished(merge.Status));
 
     /// <summary>"*chave*" no texto vira "*Título da etapa*".</summary>
     private static string ReplaceStepKeys(ExecutionPlan plan, string text)

@@ -207,6 +207,16 @@ public static class WorkTaskKind
     /// <summary>0122: sub-tarefa que o próprio servidor executa (o executor/Claude não faz nada nela).</summary>
     public static bool IsServerRun(string? kind) => string.Equals(kind?.Trim(), TeamsMessage, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Card 80291: aguardar o merge dos PRs da etapa de PR do plano (etapa <c>aguardar-merge-*</c>, depois do pedido de aprovação).
+    /// O servidor acompanha os PRs e conclui quando todos mesclam — ver <see cref="PlanMergeWaitRule"/>.
+    /// </summary>
+    public const string MergeWait = "pr-merge";
+
+    /// <summary>Sub-tarefa/etapa que o servidor cuida sozinho (mensagem no Teams, espera do merge): o Claude não a executa.</summary>
+    public static bool IsServerHandled(string? kind) =>
+        IsServerRun(kind) || string.Equals(kind?.Trim(), MergeWait, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Tipos de sub-tarefa: levantamento/consulta sem alterar nada (impacto na base, ler o card, mapear o código).</summary>
     public const string Research = "research";
     /// <summary>Tipos de sub-tarefa: propor e decidir com a pessoa (perguntas da análise).</summary>
@@ -217,7 +227,7 @@ public static class WorkTaskKind
     public static readonly IReadOnlySet<string> Known = new HashSet<string>
         { Branch, CherryPick, Code, PullRequest, DevOpsState, SqlScript, Validation, Comment, Manual, Ticket, Notify,
           DevOpsAction, PrText, SqlQuery, PrReview, CardBrief, Research, Decision, Task, EnvValidation, EnvReproduction, EvidenceComment,
-          AwsDeployMap, PrUpdate, ReviewReply, Sentry, TeamsMessage };
+          AwsDeployMap, PrUpdate, ReviewReply, Sentry, TeamsMessage, MergeWait };
 
     /// <summary>
     /// Tipo da sub-tarefa que espelha uma etapa do plano: o <c>taskKind</c> que a skill informou; sem ele, pelo tipo da
@@ -267,6 +277,8 @@ public static class WorkTaskKind
         }
         // 0122: pedido de aprovação no Teams depois do PR (etapa automática) — antes de "pr-".
         if (k.StartsWith(WorkItemTeamsApprovalRule.StepKeyPrefix, StringComparison.Ordinal)) return TeamsMessage;
+        // Card 80291: espera do merge depois do PR (etapa automática).
+        if (k.StartsWith(PlanMergeWaitRule.StepKeyPrefix, StringComparison.Ordinal)) return MergeWait;
         if (k.StartsWith("preparar-script", StringComparison.Ordinal)) return SqlScript;
         if (k.StartsWith("pr-", StringComparison.Ordinal)) return PullRequest;
         if (k.StartsWith("implementar-", StringComparison.Ordinal) || k.StartsWith("corrigir-", StringComparison.Ordinal)) return Code;

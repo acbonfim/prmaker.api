@@ -57,6 +57,11 @@ analise, correcao, PRs, validacao, fechamento — tudo registrado no PRMake. Par
   → **Teams**: envio automatico do pedido de aprovacao depois de cada PR (`ApprovalAutoEnabled`, grupo `ApprovalGroupId`) e o
   layout fixo do pedido (`MessageTitle`, `MessageBody`, `ButtonText`, `TitleColor`...). A sub-tarefa `teams-message` e
   executada pelo servidor (sem executor); remover grupo com mensagem agendada/nao enviada e recusado.
+- **Espera do merge** (card 80291): no plano de correcao a etapa de PR termina com os PRs abertos; depois do pedido de
+  aprovacao no Teams o PRMake poe `aguardar-merge-<repo>` (sub-tarefa `pr-merge`), que aguarda enquanto ha PR aberto e
+  conclui sozinha quando todos mesclam — o fechamento e a validacao em QA vem depois dela. O Claude nao a executa nem conclui.
+  Na analise, o `prmake_ask` de `propor-solucoes` e recusado sem a pergunta dos itens de trabalho (e, no Bug, a do
+  fechamento com a classificacao).
 - **Regras do card** (`prmake_rules`): calculadas das configuracoes + card no DevOps + governanca + padroes + licoes +
   orientacoes da skill.
 

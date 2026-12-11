@@ -100,6 +100,8 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
             WorkItemAwsDeployRule.EnsurePlanStep(plan, now);
             // 0122: cada etapa de PR ganha logo depois o pedido de aprovação no Teams (envio automático ligado).
             WorkItemTeamsApprovalRule.EnsurePlanSteps(plan, await TeamsApprovalRuleAsync(cancellationToken), now);
+            // Card 80291: depois do PR (e do pedido de aprovação), a espera do merge é uma etapa própria.
+            PlanMergeWaitRule.EnsurePlanSteps(plan, now);
         }
 
         _repository.AddPlan(plan);
@@ -271,10 +273,11 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
 
     public async Task<ExecutionPlanResponse> GetAsync(Guid planId, CancellationToken cancellationToken)
     {
+        // 0122: plano que já andava antes da regra/do grupo pronto também ganha o pedido de aprovação no Teams (e, card 80291,
+        // a espera do merge depois do PR — antes da sincronização dos PRs, que já a usa).
+        await EnsureTeamsApprovalStepsAsync(planId, force: false, cancellationToken);
         await SyncPullRequestsAsync(planId, cancellationToken);
         await EnsureDevTestInQaAsync(planId, cancellationToken);
-        // 0122: plano que já andava antes da regra/do grupo pronto também ganha o pedido de aprovação no Teams.
-        await EnsureTeamsApprovalStepsAsync(planId, force: false, cancellationToken);
         var plan = await LoadAsync(planId, cancellationToken);
         return await BuildResponseAsync(plan, cancellationToken);
     }
@@ -292,6 +295,7 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
             // 0100: etapa de código/PR nova → a etapa do mapa do deploy na AWS entra depois dela (uma vez; fica fixa no lugar).
             WorkItemAwsDeployRule.EnsurePlanStep(p, now);
             WorkItemTeamsApprovalRule.EnsurePlanSteps(p, teamsRule, now);
+            PlanMergeWaitRule.EnsurePlanSteps(p, now);
         }, cancellationToken, actor);
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Steps, null, cancellationToken);
         return await BuildResponseAsync(plan, cancellationToken);
@@ -310,6 +314,7 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
             // 0100: etapa de código/PR pedida por alguém também leva o mapa do deploy na AWS (se o plano ainda não tem).
             WorkItemAwsDeployRule.EnsurePlanStep(p, now);
             WorkItemTeamsApprovalRule.EnsurePlanSteps(p, teamsRule, now);
+            PlanMergeWaitRule.EnsurePlanSteps(p, now);
         }, cancellationToken, actor);
         // Steps: o item espelho ganha a sub-tarefa na sincronização (SyncWorkItemsAsync).
         await NotifyAsync(plan, ExecutionPlanRealTimeEvents.Actions.Steps, step!.Key, cancellationToken);
@@ -668,6 +673,18 @@ public partial class ExecutionPlanApplication : IExecutionPlanApplication
                     old.ReplaceWith(created[i].Order);
                     if (!replaced.Contains(old)) replaced.Add(old);
                 }
+
+            // Card 80291: propor-solucoes da análise não sai sem as perguntas obrigatórias (itens de trabalho; no Bug, a classificação).
+            if (p.Phase == ExecutionPhase.Analysis && created.Any(q => q.StepKey == SolutionQuestionsRule.StepKey))
+            {
+                var standing = existing.Where(q => q.StepKey == SolutionQuestionsRule.StepKey && q.Status != ExecutionQuestionStatus.Cancelled
+                                                   && q.ReplacedBy is null && !replaced.Contains(q))
+                    .Concat(created.Where(q => q.StepKey == SolutionQuestionsRule.StepKey));
+                var missing = SolutionQuestionsRule.Missing(p.Kind,
+                    standing.Select(q => (q.Text, q.Options.Select(o => (o.Label, o.Description)))));
+                if (missing.Count > 0)
+                    throw new DomainException(SolutionQuestionsRule.RefusalText(missing));
+            }
 
             var all = existing.Concat(created).ToList();
             foreach (var key in created.Concat(replaced).Where(q => q.StepKey is not null).Select(q => q.StepKey!).Distinct())

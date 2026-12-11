@@ -691,6 +691,11 @@ public class ExecutionPlan
                 normalizedStatus = ExecutionStatus.Pending;
                 waitingOn = null;
             }
+            // Card 80291: a espera do merge é do servidor — concluída pelo Claude, o fechamento rodaria com o PR aberto (card 78728).
+            if (fromExecutor && PlanMergeWaitRule.IsMergeWait(step) && normalizedStatus is ExecutionStatus.Running or ExecutionStatus.Completed
+                && step.Status != normalizedStatus)
+                throw new DomainException($"A etapa '{step.Key}' é a espera do merge: o PRMake a conclui sozinho quando os PRs mesclarem — " +
+                                          "não a comece nem conclua; siga para a próxima etapa pronta (prmake_plan) ou encerre a vez.");
             // 0080: base diferente da análise (branch, repositório, código que mudou) — o PR espera alguém confirmar.
             if (DivergencePending && step.Kind == ExecutionStepKind.PullRequest
                 && normalizedStatus is ExecutionStatus.Running or ExecutionStatus.Completed && step.Status != normalizedStatus)
@@ -874,6 +879,9 @@ public class ExecutionPlan
         var step = FindStep(ExecutionStep.NormalizeKey(key));
         if (step is null || Status == ExecutionStatus.Cancelled || step.Kind != ExecutionStepKind.PullRequest)
             return null;
+        // Card 80291: com a espera do merge própria, o PR não espera o merge (ApplyMergeGate cuida dos dois).
+        if (PlanMergeWaitRule.MergeStepFor(this, step.Key) is { Status: not ExecutionStatus.Cancelled })
+            return null;
         // Card 79047: PR novo aberto depois de a etapa concluir (o mesclado voltou com ajuste) — a etapa volta a esperar o
         // merge, e o que depende dela (validar em QA, fechamento) não fica pronto com o código ainda fora do ambiente.
         var reopened = step.Status == ExecutionStatus.Completed && !IsFinished && OpenedAfter(step, stepLinks);
@@ -888,6 +896,69 @@ public class ExecutionPlan
         step.ChangeStatus(ExecutionStatus.Waiting, reason, actor, now, ExecutionWaitingOn.External);
         Touch(now, fromExecutor);
         return step;
+    }
+
+    /// <summary>
+    /// Card 80291: PR com a espera do merge própria (<see cref="PlanMergeWaitRule"/>) — a etapa de PR conclui quando os PRs abrem e a
+    /// <c>aguardar-merge-*</c> espera o merge. Com o tratamento rodando no card a etapa de PR fica com o Claude (ele abre um PR por
+    /// destino e conclui); sem ninguém trabalhando (<paramref name="prIdle"/>: PR aberto pela tela, sessão que encerrou sem concluir)
+    /// o servidor conclui. Devolve se mudou algo.
+    /// </summary>
+    /// <param name="active">PRs da etapa que não foram fechados sem merge.</param>
+    /// <param name="stepLinks">Todos os PRs da etapa (inclusive os fechados).</param>
+    public bool ApplyMergeGate(string prKey, IReadOnlyCollection<ExecutionLink> active, IReadOnlyCollection<ExecutionLink> stepLinks, bool prIdle,
+        string actor, DateTimeOffset now)
+    {
+        var pr = FindStep(ExecutionStep.NormalizeKey(prKey));
+        if (pr is null || Status == ExecutionStatus.Cancelled || IsFinished
+            || PlanMergeWaitRule.MergeStepFor(this, pr.Key) is not { } merge || merge.Status == ExecutionStatus.Cancelled)
+            return false;
+        var changed = false;
+        var allMerged = active.Count > 0 && active.All(l => l.Status == ExecutionLinkStatus.Merged);
+        var open = active.Where(l => l.Status == ExecutionLinkStatus.Open).ToList();
+
+        if (!ExecutionStatus.IsStepFinished(pr.Status) && active.Count > 0 && (allMerged || prIdle && !DivergencePending))
+        {
+            var label = active.Count == 1 ? $"PR {active.First().DisplayName} aberto" : $"{active.Count} PRs abertos";
+            changed |= CompleteStep(pr.Key, label, actor, now, false) is not null;
+        }
+        if (pr.Status != ExecutionStatus.Completed)
+            return changed;
+
+        if (allMerged)
+        {
+            changed |= CompleteStep(merge.Key, active.Count == 1 ? "PR mesclado" : $"{active.Count} PRs mesclados", actor, now, false) is not null;
+            return changed;
+        }
+        if (open.Count > 0)
+        {
+            var reason = open.Count == 1 ? $"Aguardando o merge do PR {open[0].DisplayName}" : $"Aguardando o merge de {open.Count} PRs";
+            // Card 79047: PR novo depois do merge (o mesclado voltou com ajuste) — a espera reabre e segura o que vem depois.
+            var reopened = merge.Status == ExecutionStatus.Completed && merge.FinishedAt is { } finished && open.Any(l => l.CreatedAt > finished);
+            if (reopened)
+            {
+                merge.ChangeStatus(ExecutionStatus.Waiting, reason, actor, now, ExecutionWaitingOn.External);
+                Touch(now, fromExecutor: false);
+                return true;
+            }
+            if (ExecutionStatus.IsStepFinished(merge.Status)
+                || merge.Status == ExecutionStatus.Waiting && merge.WaitingOn == ExecutionWaitingOn.External && merge.StatusReason == reason
+                || merge.Held && merge.StatusReason == reason)
+                return changed;
+            SetStepWaiting(merge.Key, reason, ExecutionWaitingOn.External, actor, now, fromExecutor: false);
+            return true;
+        }
+        // 0113: todos os PRs fechados sem merge → a espera passa para a pessoa.
+        var prs = stepLinks.Where(l => l.Kind == ExecutionLinkKind.PullRequest).ToList();
+        if (active.Count == 0 && prs.Count > 0 && prs.All(l => l.Status == ExecutionLinkStatus.Closed)
+            && !ExecutionStatus.IsStepFinished(merge.Status) && !(merge.Status == ExecutionStatus.Waiting && merge.WaitingOn == ExecutionWaitingOn.User))
+        {
+            var label = prs.Count == 1 ? $"O PR {prs[0].DisplayName} foi fechado" : $"Os {prs.Count} PRs foram fechados";
+            SetStepWaiting(merge.Key, $"{label} sem merge — anexe o PR novo na etapa '{pr.Title}', ou pule/conclua esta etapa",
+                ExecutionWaitingOn.User, actor, now, fromExecutor: false);
+            return true;
+        }
+        return changed;
     }
 
     /// <summary>Algum PR aberto foi anexado à etapa depois de ela concluir.</summary>
