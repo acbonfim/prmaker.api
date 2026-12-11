@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using solvace.executionplans.application.Contracts;
 using solvace.executionplans.domain.Entities;
+using solvace.executionplans.domain.Responses;
 using solvace.github.application.Contract;
 using solvace.github.domain.Responses;
 using solvace.prform.Infra.Contexts;
@@ -133,14 +134,13 @@ public sealed partial class PrInbox(IGitHubService github, DefaultContext db, IM
         var byLogin = (await mako.GetGitHubLoginsAsync(ct))
             .GroupBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
         var names = new Dictionary<Guid, string?>();
-        var authors = options.PrAuthors is { Count: > 0 } a ? a.ToHashSet() : null;
 
         foreach (var pr in open.OrderByDescending(p => p.CreatedAt))
         {
             prmake.TryGetValue((Short(pr.Repository).ToLowerInvariant(), pr.Number), out var row);
             Guid? who = row?.UserId is { } u && u != Guid.Empty ? u : byLogin.TryGetValue(pr.Author, out var l) ? l : null;
             var mine = who == me || (result.Viewer is { Length: > 0 } v && string.Equals(v, pr.Author, StringComparison.OrdinalIgnoreCase));
-            if (!mine && (pr.Draft || (authors is not null && (who is null || !authors.Contains(who.Value))))) continue;
+            if (!mine && (pr.Draft || !options.AcceptsPrAuthor(who, pr.Author))) continue;
             string? name = null;
             if (who is { } id)
             {
@@ -176,6 +176,67 @@ public sealed partial class PrInbox(IGitHubService github, DefaultContext db, IM
             }));
         }
         return result;
+    }
+
+    /// <summary>
+    /// De quem receber os PRs para revisar (tela e Mako): quem abriu PR pelo PRMake em 90 dias, as pessoas com login do GitHub
+    /// conhecido e os autores dos PRs abertos agora nos repositórios do time — antes só a primeira parte, e quem abre PR direto
+    /// no GitHub aparecia na caixa sem poder ser escolhido. Sem GitHub agora, sai sem os abertos.
+    /// </summary>
+    public async Task<List<MakoPrAuthor>> AuthorsAsync(Guid me, CancellationToken ct)
+    {
+        var since = DateTimeOffset.UtcNow - TeamWindow;
+        var registered = await db.PullRequestsGithub.AsNoTracking().Where(p => p.CreatedAt >= since && p.UserId != Guid.Empty)
+            .GroupBy(p => p.UserId).Select(g => new { UserId = g.Key, Prs = g.Count(), LastAt = g.Max(p => p.CreatedAt) }).ToListAsync(ct);
+        var logins = await mako.GetGitHubLoginsAsync(ct);
+        PrInboxResponse? inbox = null;
+        try { inbox = await ListAsync(me, new MakoTaskOptions(), false, ct); }
+        catch (Exception e) when (e is not OperationCanceledException) { logger.LogInformation(e, "PRs abertos indisponíveis para a lista de autores"); }
+
+        var list = new List<MakoPrAuthor>();
+        foreach (var a in MergeAuthors(me, inbox?.Viewer, registered.Select(r => (r.UserId, r.Prs, r.LastAt)), logins, inbox?.ToReview ?? []))
+        {
+            var name = a.Name;
+            if (a.UserId is { } id)
+            {
+                try { name = await users.GetFullNameAsync(id, ct) ?? name; }
+                catch (Exception e) when (e is not OperationCanceledException) { logger.LogDebug(e, "nome do autor indisponível"); }
+            }
+            list.Add(a with { Name = string.IsNullOrWhiteSpace(name) ? a.Login ?? "Pessoa sem nome" : name.Trim() });
+        }
+        return list.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Junta as fontes de <see cref="AuthorsAsync"/> sem repetir ninguém: pessoa do PRMake pelo id (com o login, se sabemos) e,
+    /// para o PR de autor que o PRMake não conhece, o login. Fora: você mesmo (id ou login do GitHub).
+    /// </summary>
+    public static List<MakoPrAuthor> MergeAuthors(Guid me, string? viewer, IEnumerable<(Guid UserId, int Prs, DateTimeOffset LastAt)> registered,
+        IReadOnlyDictionary<Guid, string> logins, IEnumerable<PrInboxItem> open)
+    {
+        static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset b) => a is { } x && x > b ? x : b;
+        var byUser = new Dictionary<Guid, MakoPrAuthor>();
+        var byLogin = new Dictionary<string, MakoPrAuthor>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in registered.Where(r => r.UserId != me && r.UserId != Guid.Empty))
+            byUser[r.UserId] = new MakoPrAuthor(r.UserId, logins.GetValueOrDefault(r.UserId), string.Empty, r.Prs, 0, r.LastAt);
+        foreach (var (id, login) in logins.Where(kv => kv.Key != me && kv.Key != Guid.Empty && !byUser.ContainsKey(kv.Key)))
+            byUser[id] = new MakoPrAuthor(id, login, string.Empty, 0, 0, null);
+        foreach (var pr in open.Where(p => !p.Mine))
+        {
+            if (pr.AuthorUserId is { } id && id != Guid.Empty)
+            {
+                if (id == me) continue;
+                var cur = byUser.GetValueOrDefault(id) ?? new MakoPrAuthor(id, null, string.Empty, 0, 0, null);
+                byUser[id] = cur with { Login = cur.Login ?? pr.Author, Name = cur.Name.Length > 0 ? cur.Name : pr.AuthorName, Open = cur.Open + 1, LastAt = Latest(cur.LastAt, pr.CreatedAt) };
+            }
+            else if (!string.IsNullOrWhiteSpace(pr.Author) && !string.Equals(pr.Author, viewer, StringComparison.OrdinalIgnoreCase))
+            {
+                var cur = byLogin.GetValueOrDefault(pr.Author) ?? new MakoPrAuthor(null, pr.Author, pr.AuthorName, 0, 0, null);
+                byLogin[pr.Author] = cur with { Open = cur.Open + 1, LastAt = Latest(cur.LastAt, pr.CreatedAt) };
+            }
+        }
+        var known = byUser.Values.Select(a => a.Login).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. byUser.Values, .. byLogin.Values.Where(a => !known.Contains(a.Login!))];
     }
 
     /// <summary>Card pelo nome da branch (hotfix/12345, bugfix/…, feature/…) ou pelo título (AB#12345).</summary>

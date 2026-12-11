@@ -111,6 +111,10 @@ A tela transforma o texto em links e formata o markdown — escreva para isso:
   certas (`prmake_devops_board`/`prmake_devops_meta`) e faca `prmake_mako_tasks update id=<monitor> options={"areaPath":"Projeto\\Time",
   "boardLane":"squad sustain"}` (tambem `boardColumn`, `tags`). Nao desligue o monitor nem crie tarefa de IA no lugar — tarefa de IA
   gasta execucao a cada rodada e nao e o mesmo radar. Grave tambem a memoria da preferencia.
+- **PRs para revisar so de algumas pessoas** ("so do Joao, da Ana…"): `prmake_mako_tasks action=authors` traz todo mundo que abre
+  PR no time (inclusive direto no GitHub): ache cada nome ali e faca `update` no monitor com a lista COMPLETA
+  (`{"prAuthors":[userId…],"prAuthorLogins":[login…]}` — sem userId vai pelo login). Diga quem entrou e quem voce nao achou;
+  nunca peca identificador a pessoa nem chute.
 - **Onde a pessoa ve:** todas as tarefas (as suas e as prontas, com os filtros) ficam em **Mako → Sugestoes**; o historico das
   execucoes em **Mako → Rastreamento**. Diga isso ao criar ou mudar uma tarefa.
 
