@@ -135,6 +135,7 @@ namespace ProSales.Repository.Contexts
                 b.Property(x => x.RevokedBy).HasMaxLength(256);
                 b.Property(x => x.RevokeReason).HasMaxLength(200);
                 b.Property(x => x.Machine).HasMaxLength(200);
+                b.Property(x => x.ClientId).HasMaxLength(1000);
                 b.HasIndex(x => new { x.UserId, x.Kind });
                 b.HasIndex(x => x.WorkerId);
                 b.HasIndex(x => x.RequestId);

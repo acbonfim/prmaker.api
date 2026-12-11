@@ -52,6 +52,7 @@ builder.Services.AddSingleton<Cime.BuildingBlocks.Security.AccessKeys.AccessKeyT
 builder.Services.AddScoped<solvace.prform.Security.AccessKeyRegistry>();
 builder.Services.AddScoped<Cime.BuildingBlocks.Security.AccessKeys.IAccessKeyRegistry>(sp => sp.GetRequiredService<solvace.prform.Security.AccessKeyRegistry>());
 builder.Services.AddScoped<solvace.prform.Security.AccessKeyIssuer>();
+builder.Services.AddScoped<solvace.prform.Security.ClaudeOAuth>(); // 0131: login do Claude Code pelo navegador (OAuth do MCP)
 builder.Services.AddSingleton<solvace.prform.Execution.LocalChannelTokens>(); // 0108: canal local tela ↔ executor (TimeProvider: AddGitHubModule)
 builder.Services.AddSingleton<solvace.prform.Execution.CaseTokenIssuer>();  // 0080: token do Especialista do caso
 builder.Services.AddSingleton<solvace.prform.Execution.BaseAskTokenIssuer>();  // 0102: token da pergunta da Base pelo executor
@@ -342,6 +343,8 @@ if (app.Environment.IsDevelopment())
             rssMb = Environment.WorkingSet / 1048576 });
     }).AllowAnonymous();
 app.MapMcp("/mcp").RequireAuthorization();
+// 0131: descoberta, autorização, token, registro e revogação do OAuth do MCP + a tela de consentimento.
+solvace.prform.Security.OAuthEndpoints.MapOAuth(app);
 app.AddHealthCheckEndpoint(projectName!);
 
 app.Run();
