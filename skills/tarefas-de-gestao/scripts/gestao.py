@@ -18,7 +18,7 @@ Le e grava SO pela API do PRMake (x-api-key): a consulta ao DevOps usa a integra
   gestao.py rca-check <rca.md> <card>            confere o RCA no "Modelo do RCA" do prompt de Bug do PRMake (rca_check.py)
 
 <dados.json> = resposta do POST DevOps/query ({count, items:[{id, fields}]}), lista de BoardItem ou a lista de items.
-Token: PRMAKE_TOKEN ou ~/.claude/prmake-token.txt. API: PRMAKE_API_BASE (padrao https://api.softhouse.app.br/api/v1).
+Token: PRMAKE_TOKEN, chave curta do executor (prmake-agent token, 0130) ou ~/.claude/prmake-token.txt. API: PRMAKE_API_BASE (padrao https://api.softhouse.app.br/api/v1).
 Saida: 0 ok · 1 erro · 2 uso incorreto · 3 sem permissao na API (use a ferramenta MCP equivalente).
 """
 import argparse
@@ -66,8 +66,37 @@ tela screen pagina page sistema system usuario usuário user users funciona work
 
 
 # ----------------------------------------------------------------------------------------------- API do PRMake
+def _agent_token(timeout=12):
+    """0130: chave curta do executor desta maquina (prmake-agent token, com validade) — antes do arquivo antigo, sem validade.
+    Le o cache do executor sem abrir processo enquanto faltar mais de 5 min; senao pede ao executor."""
+    import datetime as _dt, json as _json, re as _re, subprocess as _sp, time as _time
+    root = os.environ.get("PRMAKE_AGENT_HOME") or os.path.join(os.path.expanduser("~"), ".prmake-agent")
+    try:
+        with open(os.path.join(root, "user-token.json"), encoding="utf-8") as fh:
+            c = _json.load(fh)
+        exp = _re.sub(r"\.\d+", "", c.get("expiresAt") or "").replace("Z", "+00:00")
+        if c.get("token") and _dt.datetime.fromisoformat(exp).timestamp() - _time.time() > 300:
+            return c["token"]
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    for name in ("prmake-agent", "prmake-agent.exe"):
+        b = os.path.join(root, "bin", name)
+        if os.path.isfile(b) and os.access(b, os.X_OK):
+            try:
+                r = _sp.run([b, "token"], capture_output=True, text=True, timeout=timeout)
+                t = (r.stdout or "").strip()
+                if r.returncode == 0 and t:
+                    return t
+            except (OSError, _sp.SubprocessError):
+                pass
+    return None
+
+
 def token():
     t = os.environ.get("PRMAKE_TOKEN", "").strip()
+    if t:
+        return t
+    t = _agent_token()
     if t:
         return t
     path = os.path.join(os.path.expanduser("~"), ".claude", "prmake-token.txt")

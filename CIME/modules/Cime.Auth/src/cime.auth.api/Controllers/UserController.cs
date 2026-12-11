@@ -61,6 +61,7 @@ public class UserController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("Login")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(cliqx.auth.api.Security.AuthRateLimits.Login)]
     public async Task<IActionResult> Login(UserLoginDto user)
     {
         var retorno = await _userService.LoginUser(user);
@@ -105,6 +106,7 @@ public class UserController : ControllerBase
     [HttpGet("is-user-active")]
     public async Task<IActionResult> IsUserActive([FromQuery] string username)
     {
+        if (!cliqx.auth.api.Security.InternalCalls.Allowed(HttpContext)) return Unauthorized();
         var retorno = await _userService.IsUserActive(username);
 
         if(retorno.Success){

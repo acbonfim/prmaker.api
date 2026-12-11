@@ -34,15 +34,37 @@ public static class Doctor
         var skill = Path.Combine(Paths.ClaudeHome, "skills", "analisar-bug", "SKILL.md");
         Add("Skills do PRMake", File.Exists(skill), File.Exists(skill) ? $"analisar-bug {Runner.SkillsVersion() ?? "?"}" : "não instaladas — use o comando da tela Skills do PRMake");
 
-        var userToken = ConfigStore.UserToken();
-        if (userToken is null)
-            Add("api-key do usuário", false, $"não encontrada em {Paths.UserTokenFile} (a skill usa para gravar no PRMake)");
-        else
+        // 0130: a chave das skills vem do executor (curta, com validade); o arquivo antigo só vale enquanto existir.
+        // O nome da checagem continua "api-key do usuário" (a tela procura por ele).
+        HttpStatusCode? keyStatus = null;
+        var fromExecutor = false;
+        if (client is not null)
+        {
+            try
+            {
+                if (await UserTokens.GetAsync(config, ct, client) is { } shortKey)
+                {
+                    using var keyClient = new PrmakeClient(ConfigStore.ResolveApiBase(config), shortKey.Token);
+                    keyStatus = await SafeProbe(keyClient, "Skills/config", ct);
+                    fromExecutor = keyStatus == HttpStatusCode.OK;
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // servidor sem a 0130 ou fora do ar: tenta o arquivo
+            }
+        }
+        if (keyStatus != HttpStatusCode.OK && ConfigStore.UserToken() is { } userToken)
         {
             using var userClient = new PrmakeClient(ConfigStore.ResolveApiBase(config), userToken);
-            var status = await SafeProbe(userClient, "Skills/config", ct);
-            Add("api-key do usuário", status == HttpStatusCode.OK, status == HttpStatusCode.OK ? "válida" : $"recusada pelo PRMake ({(int?)status}) — gere outra na tela Skills");
+            keyStatus = await SafeProbe(userClient, "Skills/config", ct);
         }
+        Add("api-key do usuário", keyStatus == HttpStatusCode.OK,
+            keyStatus == HttpStatusCode.OK
+                ? fromExecutor ? "ok — as skills pedem uma chave curta ao executor" : "válida"
+                : keyStatus is null
+                    ? "esta máquina não tem chave do PRMake — refaça a instalação pela tela Skills"
+                    : $"recusada pelo PRMake ({(int)keyStatus}) — refaça a instalação pela tela Skills");
 
         if (client is not null)
         {

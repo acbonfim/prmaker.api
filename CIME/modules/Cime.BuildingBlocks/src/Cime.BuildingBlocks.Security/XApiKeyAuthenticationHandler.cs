@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Cime.BuildingBlocks.Security.AccessKeys;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -17,7 +19,9 @@ namespace Cime.BuildingBlocks.Security
 {
     public class XApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
     {
-        private readonly string _secretKey;
+        private readonly SigningKeyRing _ring;
+        // 0130: a auth fecha "usuário ativo" e "acesso a serviço" para quem não manda este cabeçalho.
+        private readonly string? _internalKey;
         private readonly string _urlAuth;
         private readonly string[] _servicesAllowed;
         private readonly bool _verifyOnlineUserServices;
@@ -34,7 +38,8 @@ namespace Cime.BuildingBlocks.Security
             : base(options, logger, encoder, clock)
         {
             var authSection = configuration.GetSection("Auth");
-            _secretKey = authSection["Secret"]!;
+            _ring = SigningKeyRing.FromConfiguration(configuration);
+            _internalKey = string.IsNullOrEmpty(authSection["Secret"]) ? null : InternalKey(authSection["Secret"]!);
             _urlAuth = authSection["UrlBase"]!;
             var servicesAllowed = authSection.GetSection("ServicesAllowed").Get<string[]>();
             _servicesAllowed = servicesAllowed ?? Array.Empty<string>();
@@ -83,30 +88,39 @@ namespace Cime.BuildingBlocks.Security
             if (Context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() != null)
                 return AuthenticateResult.NoResult();
 
-            if (!Request.Headers.TryGetValue("x-api-key", out var apiKey))
+            if (!Request.Headers.TryGetValue("x-api-key", out var apiKeyValues) || string.IsNullOrWhiteSpace(apiKeyValues))
+                return await Reject(401, "missing", "Informe a chave de acesso (cabeçalho x-api-key).");
+
+            string apiKey = apiKeyValues.ToString().Trim();
+
+            // 0130: chave nova (kid no cabeçalho) = chaveiro + validade + registro; sem kid = chave antiga (Auth:Secret cru),
+            // aceita até a data de corte e com o uso registrado.
+            JwtSecurityToken raw;
+            try
             {
-                Console.WriteLine("Request:");
-                Response.StatusCode = 401;
-                Response.WriteAsync("Unauthorized: X-API-Key header not found").Wait();
-                return AuthenticateResult.Fail("X-API-Key header not found");
+                raw = new JwtSecurityTokenHandler().ReadJwtToken(apiKey);
+            }
+            catch (Exception)
+            {
+                return await Reject(401, "invalid", "Chave de acesso inválida.");
             }
 
-
-            if (string.IsNullOrWhiteSpace(apiKey))
-            {
-                Response.StatusCode = 401;
-                Response.WriteAsync("Unauthorized: Api key Invalid").Wait();
-                return AuthenticateResult.Fail("Invalid X-API-Key");
-            }
+            var kid = raw.Header.Kid;
+            var legacy = string.IsNullOrEmpty(kid);
+            var signingKey = legacy ? _ring.LegacyKey : _ring.Find(kid);
+            if (signingKey is null)
+                return await Reject(401, legacy ? "legacy_disabled" : "invalid",
+                    legacy ? LegacyDisabledMessage : "Chave de acesso inválida.");
 
             var tokenHandler = new JwtSecurityTokenHandler();
             var tokenValidationParameters = new TokenValidationParameters
             {
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(_secretKey)),
+                IssuerSigningKey = signingKey,
                 ValidateIssuer = false,
                 ValidateAudience = false,
-                ValidateLifetime = false,
+                ValidateLifetime = !legacy,
+                ClockSkew = TimeSpan.FromSeconds(60),
                 ValidateActor = true
             };
 
@@ -119,18 +133,20 @@ namespace Cime.BuildingBlocks.Security
                 var userId = principal.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier);
                 var tokenType = principal.Claims.FirstOrDefault(c => c.Type == "tokenType");
 
-                if (tokenType is null)
-                {
-                    Response.StatusCode = 401;
-                    Response.WriteAsync("Unauthorized: Token type not found").Wait();
-                    return AuthenticateResult.Fail("Unauthorized: Token type not found");
-                }
+                if (tokenType is null || tokenType.Value != AccessKeyClaims.TokenTypeValue)
+                    return await Reject(401, "invalid", "Este tipo de chave não acessa a API.");
 
-                if (tokenType.Value != "x-api-key")
+                var registry = Context.RequestServices.GetService<IAccessKeyRegistry>();
+                var origin = AccessKeyOrigin.Of(Request);
+                if (legacy)
                 {
-                    Response.StatusCode = 403;
-                    Response.WriteAsync($"Forbidden: Token type ({tokenType.Value}) not valid").Wait();
-                    return AuthenticateResult.Fail("Forbidden: Token type not valid");
+                    var rejected = await CheckLegacy(registry, apiKey, principal, origin);
+                    if (rejected is not null) return rejected;
+                }
+                else
+                {
+                    var rejected = await CheckRegistered(registry, principal, origin);
+                    if (rejected is not null) return rejected;
                 }
 
                 if (!_verifyOnlineUserServices)
@@ -170,15 +186,95 @@ namespace Cime.BuildingBlocks.Security
 
                 return AuthenticateResult.Success(ticket);
             }
+            catch (SecurityTokenExpiredException)
+            {
+                return await Reject(401, "expired", "Esta chave de acesso venceu. Gere outra em Minhas chaves.");
+            }
             catch (SecurityTokenException)
             {
-                return AuthenticateResult.Fail("Invalid token");
+                return await Reject(401, "invalid", "Chave de acesso inválida.");
+            }
+            catch (ArgumentException)
+            {
+                return await Reject(401, "invalid", "Chave de acesso inválida.");
             }
 
 
         }
 
+        public const string LegacyDisabledMessage =
+            "Esta chave foi desativada. Entre no PRMake e gere uma nova (Minhas chaves) ou atualize esta máquina.";
 
+        /// <summary>Chave antiga: recusada depois da data de corte; antes, aceita e com o uso registrado.</summary>
+        private async Task<AuthenticateResult?> CheckLegacy(IAccessKeyRegistry? registry, string apiKey, ClaimsPrincipal principal, string origin)
+        {
+            if (registry is null) return null;
+            var until = await registry.LegacyKeysUntilAsync(Context.RequestAborted);
+            if (until is { } cut && DateTimeOffset.UtcNow >= cut)
+                return await Reject(401, "legacy_disabled", LegacyDisabledMessage);
+
+            var kind = principal.HasClaim(c => c.Type == "executorId") ? "executor"
+                : principal.HasClaim(c => c.Type == "caseRequest") ? "case"
+                : principal.HasClaim(c => c.Type == "baseAskRequest") ? "base"
+                : "api-key";
+            var userName = principal.FindFirst(ClaimTypes.Name)?.Value;
+            Guid? externalId = Guid.TryParse(principal.FindFirst("ExternalId")?.Value, out var ext) ? ext : null;
+            await registry.RecordLegacyUseAsync(new LegacyKeyUse(AccessKeyTokens.Hash(apiKey), kind, origin, userName, externalId,
+                AccessKeyOrigin.ClientIp(Context), Request.Headers.UserAgent.ToString()), Context.RequestAborted);
+            return null;
+        }
+
+        /// <summary>Chave nova: tipo conhecido e, se for do registro, existente, não revogada e no prazo.</summary>
+        private async Task<AuthenticateResult?> CheckRegistered(IAccessKeyRegistry? registry, ClaimsPrincipal principal, string origin)
+        {
+            var kind = AccessKeyClaims.KindOf(principal);
+            if (kind is null || !AccessKeyKinds.All.Contains(kind))
+                return await Reject(401, "invalid", "Chave de acesso inválida.");
+            if (!AccessKeyKinds.Registered.Contains(kind)) return null;
+
+            var id = AccessKeyClaims.IdOf(principal);
+            if (id is null) return await Reject(401, "invalid", "Chave de acesso inválida.");
+            if (registry is null) return await Reject(503, "unavailable", "Não consegui conferir a chave agora. Tente de novo em instantes.");
+
+            AccessKeyState? state;
+            try
+            {
+                state = await registry.FindAsync(id.Value, Context.RequestAborted);
+            }
+            catch (AccessKeyRegistryUnavailableException)
+            {
+                return await Reject(503, "unavailable", "Não consegui conferir a chave agora. Tente de novo em instantes.");
+            }
+            if (state is null) return await Reject(401, "revoked", "Esta chave não existe mais. Gere outra em Minhas chaves.");
+            if (state.RevokedAt is not null) return await Reject(401, "revoked", "Esta chave foi revogada.");
+            if (state.ExpiresAt <= DateTimeOffset.UtcNow) return await Reject(401, "expired", "Esta chave de acesso venceu. Gere outra em Minhas chaves.");
+
+            await registry.TouchAsync(id.Value, origin, AccessKeyOrigin.ClientIp(Context), Context.RequestAborted);
+            return null;
+        }
+
+        /// <summary>Recusa com JSON <c>{error, message}</c> e <c>WWW-Authenticate</c> (401) — o front e o executor leem o motivo.</summary>
+        private async Task<AuthenticateResult> Reject(int status, string error, string message)
+        {
+            if (!Response.HasStarted)
+            {
+                Response.StatusCode = status;
+                if (status == 401)
+                    Response.Headers.WWWAuthenticate = $"Bearer error=\"invalid_token\", error_description=\"{error}\"";
+                Response.ContentType = "application/json; charset=utf-8";
+                await Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new { error, message }));
+            }
+            return AuthenticateResult.Fail(error);
+        }
+
+
+
+        public const string InternalKeyHeader = "X-Internal-Key";
+
+        /// <summary>Chave interna entre serviços — mesma derivação de <c>cime.auth.api/Security/SigningKeys.InternalKey</c>.</summary>
+        public static string InternalKey(string secret) =>
+            Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(Encoding.ASCII.GetBytes(secret),
+                Encoding.UTF8.GetBytes("prmake:internal-key"))).ToLowerInvariant();
 
         private async Task<bool> IsUserInService(IEnumerable<Claim> services)
         {
@@ -244,8 +340,12 @@ namespace Cime.BuildingBlocks.Security
 
                 using var response = await SendWithRetryAsync(() =>
                 {
-                    var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                    return _http.PostAsync(urlBase, content);
+                    var request = new HttpRequestMessage(HttpMethod.Post, urlBase)
+                    {
+                        Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                    };
+                    if (_internalKey is not null) request.Headers.Add(InternalKeyHeader, _internalKey);
+                    return _http.SendAsync(request);
                 }).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
@@ -289,7 +389,12 @@ namespace Cime.BuildingBlocks.Security
             {
                 var urlBase = $"{_urlAuth}/user/is-user-active?username={Uri.EscapeDataString(username)}";
 
-                using var response = await SendWithRetryAsync(() => _http.GetAsync(urlBase)).ConfigureAwait(false);
+                using var response = await SendWithRetryAsync(() =>
+                {
+                    var request = new HttpRequestMessage(HttpMethod.Get, urlBase);
+                    if (_internalKey is not null) request.Headers.Add(InternalKeyHeader, _internalKey);
+                    return _http.SendAsync(request);
+                }).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
                     throw new Exception($"Erro na requisição. Código de status: {response.StatusCode}");

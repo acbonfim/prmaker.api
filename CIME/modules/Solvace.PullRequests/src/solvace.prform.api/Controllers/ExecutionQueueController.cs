@@ -377,6 +377,8 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
         Run<ExecutionRequestResponse>(async () =>
         {
             var response = await queue.FinishAsync(id, RequireWorkerId(), request, ct);
+            // 0130: a chave de execução das skills deste pedido para de valer junto com ele.
+            await HttpContext.RequestServices.GetRequiredService<solvace.prform.Security.AccessKeyIssuer>().RevokeForRequestAsync(id, ct);
             // 0044: consumo FINAL da sessão (lido do transcript pelo executor) — a skill só manda fotos no meio da execução.
             // 0080: a sessão do especialista é do caso, não de um plano.
             // 0085: item de trabalho avulso (sem plano) fica com o consumo só no pedido.
@@ -406,7 +408,7 @@ public class ExecutionQueueController(IExecutionQueueApplication queue, solvace.
 [Route("api/v{version:apiVersion}/[controller]")]
 [Authorize]
 public class ExecutionWorkerController(IExecutionQueueApplication queue, ExecutorTokenIssuer issuer, ExecutionAgentCatalog agents,
-    solvace.timeline.application.Contracts.IUserRepository users) : ExecutionControllerBase(users)
+    solvace.timeline.application.Contracts.IUserRepository users, solvace.prform.Security.AccessKeyIssuer keys) : ExecutionControllerBase(users)
 {
     /// <summary>Registra (ou registra de novo) esta máquina e devolve a credencial do executor — só aparece aqui.</summary>
     /// <summary>0126: o que o executor faz pelo Mako nesta máquina (agenda ao vivo ligada?).</summary>
@@ -429,7 +431,66 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
             if (ExecutorClaims.WorkerIdOf(User) is not null)
                 throw new ExecutionForbiddenException("Registre a máquina com a api-key do usuário, não com a credencial de um executor.");
             var (worker, response) = await queue.RegisterWorkerAsync(request, await GetActorAsync(ct), ct);
-            return Ok(new ExecutionWorkerRegistrationResponse { Worker = response, Token = issuer.Issue(User, worker) });
+            return Ok(new ExecutionWorkerRegistrationResponse { Worker = response, Token = await ExecutorTokenAsync(worker.Id, worker.CredentialId, worker.Name, ct) });
+        });
+
+    /// <summary>
+    /// 0130: credencial do executor registrada e com validade. Registro de chaves indisponível (deploy da auth ainda
+    /// sem a tabela) → credencial antiga, que o próprio executor troca depois (<c>credential/renew</c>).
+    /// </summary>
+    private async Task<string> ExecutorTokenAsync(Guid workerId, Guid credentialId, string machine, CancellationToken ct)
+    {
+        try
+        {
+            return (await keys.IssueExecutorAsync(User, workerId, credentialId, machine, ct)).Token;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            HttpContext.RequestServices.GetRequiredService<ILogger<ExecutionWorkerController>>()
+                .LogWarning(e, "Registro de chaves indisponível — credencial antiga para o executor {WorkerId}", workerId);
+            return issuer.Issue(User, workerId, credentialId);
+        }
+    }
+
+    /// <summary>
+    /// 0130: o executor troca a própria credencial (antiga → nova, ou renovação perto do vencimento). A anterior vale mais
+    /// 10 min (o que já estava em voo não cai).
+    /// </summary>
+    [HttpPost("credential/renew")]
+    public Task<ActionResult<IssuedKeyResponse>> RenewCredential(CancellationToken ct) =>
+        Run<IssuedKeyResponse>(async () =>
+        {
+            var workerId = RequireWorkerId();
+            var presented = Guid.TryParse(User.FindFirst(ExecutorClaims.CredentialId)?.Value, out var c) ? c : Guid.Empty;
+            var worker = await queue.RotateWorkerCredentialAsync(workerId, presented, ct);
+            // A anterior continua no registro (o banco do executor só a aceita até o fim da carência).
+            var issued = await keys.IssueExecutorAsync(User, worker.Id, worker.CredentialId, worker.Name, ct);
+            return Ok(new IssuedKeyResponse { Id = issued.Id, Token = issued.Token, ExpiresAt = issued.ExpiresAt });
+        });
+
+    /// <summary>
+    /// 0130: chave curta das skills nesta máquina (<c>prmake-agent token</c>, 1 h) ou da execução de um pedido (até o
+    /// limite de horas, revogada no fim do pedido). Nunca carrega as restrições da credencial do executor.
+    /// </summary>
+    [HttpPost("user-token")]
+    public Task<ActionResult<IssuedKeyResponse>> UserToken([FromBody] UserTokenRequest? request, CancellationToken ct) =>
+        Run<IssuedKeyResponse>(async () =>
+        {
+            var workerId = RequireWorkerId();
+            var worker = await queue.GetWorkerAsync(workerId, ct);
+            var issued = await keys.IssueJobAsync(User, workerId, request?.RequestId, worker.Name, ct);
+            return Ok(new IssuedKeyResponse { Id = issued.Id, Token = issued.Token, ExpiresAt = issued.ExpiresAt });
+        });
+
+    /// <summary>0130: chave do Claude Code desta máquina (cabeçalho do MCP até o login pelo navegador); revoga a anterior.</summary>
+    [HttpPost("claude-key")]
+    public Task<ActionResult<IssuedKeyResponse>> ClaudeKey([FromBody] ClaudeKeyRequest? request, CancellationToken ct) =>
+        Run<IssuedKeyResponse>(async () =>
+        {
+            var workerId = RequireWorkerId();
+            var worker = await queue.GetWorkerAsync(workerId, ct);
+            var issued = await keys.IssueClaudeKeyAsync(User, workerId, request?.PreviousId, worker.Name, ct);
+            return Ok(new IssuedKeyResponse { Id = issued.Id, Token = issued.Token, ExpiresAt = issued.ExpiresAt });
         });
 
     /// <summary>Máquinas do usuário.</summary>
@@ -510,7 +571,14 @@ public class ExecutionWorkerController(IExecutionQueueApplication queue, Executo
 
     [HttpPost("{id:guid}/revoke")]
     public Task<ActionResult<ExecutionWorkerResponse>> Revoke([FromRoute] Guid id, CancellationToken ct) =>
-        Run<ExecutionWorkerResponse>(async () => Ok(WithProfile(await queue.RevokeWorkerAsync(id, await GetActorAsync(ct), ct))));
+        Run<ExecutionWorkerResponse>(async () =>
+        {
+            var actor = await GetActorAsync(ct);
+            var response = await queue.RevokeWorkerAsync(id, actor, ct);
+            // 0130: as chaves da máquina (credencial, execuções, Claude Code) param junto.
+            await keys.RevokeForWorkerAsync(id, actor.Name, ct);
+            return Ok(WithProfile(response));
+        });
 
     /// <summary>
     /// 0099 (ajustes 2): perfil do dono (quem chama é o dono — <c>mine</c> e as ações dele) e o que o doctor exige por perfil
@@ -736,4 +804,22 @@ public sealed class MakoAgendaSyncRequest
     public List<solvace.executionplans.domain.Entities.MakoAgendaEvent>? Events { get; set; }
     public string? Error { get; set; }
     public string? Message { get; set; }
+}
+
+/// <summary>0130: chave emitida para o executor (o token só aparece aqui).</summary>
+public class IssuedKeyResponse
+{
+    public Guid Id { get; set; }
+    public string Token { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
+public class UserTokenRequest
+{
+    public Guid? RequestId { get; set; }
+}
+
+public class ClaudeKeyRequest
+{
+    public Guid? PreviousId { get; set; }
 }

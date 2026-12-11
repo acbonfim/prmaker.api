@@ -35,6 +35,9 @@ fi
 
 resolve_token() {
   if [[ -n "${PRMAKE_TOKEN:-}" ]]; then printf '%s' "$PRMAKE_TOKEN"; return; fi
+  # 0130: chave curta do executor desta máquina (prmake-agent token, com validade); o arquivo abaixo é o antigo, sem validade.
+  local _pa="${PRMAKE_AGENT_HOME:-$HOME/.prmake-agent}/bin/prmake-agent" _pt; [[ -x "$_pa" ]] || _pa="$_pa.exe"
+  if [[ -x "$_pa" ]]; then _pt="$("$_pa" token 2>/dev/null)" || _pt=""; _pt="${_pt//[$'\r\n']/}"; [[ -n "$_pt" ]] && { printf '%s' "$_pt"; return; }; fi
   local candidates=(
     "$HOME/.claude/prmake-token.txt"
     "${CLAUDE_PROJECT_DIR:-}/.claude/prmake-token.txt"
@@ -59,7 +62,7 @@ CODE="${RESP##*$'\n'}"; OUT="${RESP%$'\n'*}"
 echo "HTTP $CODE"
 if [[ "$CODE" != "200" ]]; then
   echo "ERRO: ${OUT:0:500}" >&2
-  [[ "$CODE" == "401" ]] && echo "   -> token PRMake expirado (~/.claude/prmake-token.txt ou PRMAKE_TOKEN)" >&2
+  [[ "$CODE" == "401" ]] && echo "   -> chave do PRMake recusada ou vencida (PRMAKE_TOKEN, prmake-agent token ou ~/.claude/prmake-token.txt)" >&2
   exit 1
 fi
 printf '%s' "$OUT" > "$OUTDIR/handover_salvo.json"

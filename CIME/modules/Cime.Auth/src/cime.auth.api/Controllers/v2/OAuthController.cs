@@ -18,6 +18,7 @@ namespace cliqx.auth.api.Controllers.v2
 
         [AllowAnonymous]
         [HttpPost("login")]
+        [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(cliqx.auth.api.Security.AuthRateLimits.Login)]
         public async Task<IActionResult> LoginOAuth(UserLoginDto user)
         {
             var retorno = await _userService.LoginUser(user);

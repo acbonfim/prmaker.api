@@ -55,6 +55,7 @@ public class PasskeysController : ControllerBase
     [AllowAnonymous]
     [HttpPost("login")]
     [RequestSizeLimit(MaxBody)]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(cliqx.auth.api.Security.AuthRateLimits.Login)]
     public async Task<IActionResult> Login(PasskeyLoginDto dto)
     {
         var retorno = await _passkeys.FinishLoginAsync(dto.ChallengeId, dto.Credential.ToString(Formatting.None));

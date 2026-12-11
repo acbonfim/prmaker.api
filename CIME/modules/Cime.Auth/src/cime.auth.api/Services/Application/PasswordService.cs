@@ -36,6 +36,18 @@ public class PasswordService : IPasswordService
         _config = config;
     }
 
+    /// <summary>Tentativas erradas que apagam o código (0130).</summary>
+    public const int MaxCodeAttempts = 5;
+
+    /// <summary>Código de primeiro acesso/redefinição: "SVC-" + 8 dígitos de gerador criptográfico (0130).</summary>
+    public static string NewCode() =>
+        "SVC-" + System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 100_000_000).ToString("D8");
+
+    /// <summary>Comparação em tempo constante (não vaza quantos caracteres batem).</summary>
+    public static bool CodeMatches(string? stored, string? typed) =>
+        stored is not null && typed is not null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(stored), System.Text.Encoding.UTF8.GetBytes(typed.Trim()));
+
     public async Task<RetornoDto> ValidateEmailByUsernameAndEmail(string username, string email)
     {
         var retorno = new RetornoDto();
@@ -85,15 +97,25 @@ public class PasswordService : IPasswordService
 
         try
         {
-            var codeFound = await this.context.UserForgetCodes.AsNoTracking().AsQueryable()
-                .Where(x => x.UserId == userId && x.ForgetCode == code).FirstOrDefaultAsync();
+            // 0130: só o código mais recente vale e ele tem tentativas contadas — errar MaxCodeAttempts vezes apaga o
+            // código (a pessoa pede outro). Antes dava para tentar os 10^6 códigos sem limite.
+            var current = await this.context.UserForgetCodes
+                .Where(x => x.UserId == userId).OrderByDescending(x => x.Id).FirstOrDefaultAsync();
 
-            if (codeFound == null)
+            if (current == null || !CodeMatches(current.ForgetCode, code))
             {
+                if (current != null)
+                {
+                    current.Attempts++;
+                    if (current.Attempts >= MaxCodeAttempts)
+                        this.context.UserForgetCodes.Remove(current);
+                    await this.context.SaveChangesAsync();
+                }
                 retorno.Message = "Codigo não encontrado";
                 retorno.StatusCode = StatusCodes.Status404NotFound;
                 return retorno;
             }
+            var codeFound = current;
 
             if (DateTime.Now > codeFound.ExpirationDate)
             {
@@ -154,8 +176,8 @@ public class PasswordService : IPasswordService
             if (oldCodes.Count > 0)
                 this.context.UserForgetCodes.RemoveRange(oldCodes);
 
-            Random random = new Random();
-            string randomString = "SVC-" + random.Next(0, 1000000).ToString("D6");
+            // 0130: gerador criptográfico (o System.Random é previsível).
+            string randomString = NewCode();
 
             var expirationMinutes = int.TryParse(_config["App:ForgetCodeExpirationMinutes"], out var m) ? m : 60;
 

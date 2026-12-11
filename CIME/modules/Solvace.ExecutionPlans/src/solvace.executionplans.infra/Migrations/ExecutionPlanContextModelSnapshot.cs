@@ -2233,6 +2233,12 @@ namespace solvace.executionplans.infra.Migrations
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PreviousCredentialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("PreviousCredentialUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone");
 

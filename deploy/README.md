@@ -235,6 +235,27 @@ usuário, advisory lock no Postgres); refresh vencido/revogado deixa a integraç
 autorização no GitHub (API de grant com o client secret). Trocar o secret: gere outro no app, atualize o
 `secret_values` e `terraform apply`; os tokens já emitidos continuam valendo.
 
+## Chaves com validade (feature 0130) — desligar as antigas e trocar os segredos
+
+Desde a 0130 toda chave nova tem `kid`, validade e registro em `auth.AccessKeys` (revogável). As antigas (sem `kid`,
+assinadas com o `Auth:Secret` cru) continuam valendo até a **data de corte**, e cada uso fica em `auth.LegacyKeyUsages`.
+
+1. **Acompanhar**: Minhas chaves → **Chaves antigas em uso** (admin). O executor 1.20 troca a própria credencial e as
+   skills passam a pedir a chave curta (`prmake-agent token`) sozinhos; o navegador troca no próximo login/refresh.
+2. **Corte**: com a lista vazia (ou só com quem já foi avisado), Minhas chaves → **Segurança** → data de corte. Depois
+   dela a antiga recebe 401 `legacy_disabled` (cache de 60 s na API). Para desfazer, apague a data.
+3. **Chave interna**: depois que a API e a auth da 0130 estiverem no ar, `Auth:RequireInternalKey=true` na auth fecha
+   `user/is-user-active` e `Service/HasAccessToService(s)` para quem não manda `X-Internal-Key` (a API já manda).
+4. **Trocar os segredos** (depois do corte, quando quiser):
+   - Novo chaveiro nos **dois** serviços: `Auth:SigningKeys = [{Kid:"k2", Secret:"<64+ caracteres ASCII>"}]` e
+     `Auth:ActiveKid = "k2"`. Enquanto o `Auth:Secret` existir, a `k1` derivada dele continua validando — as chaves
+     emitidas com `k1` vencem sozinhas (sessão 12 h, executor 30 dias com renovação automática para `k2`).
+   - Esperar a validade do executor (30 dias) e então tirar o `Auth:Secret` (e trocar o `Auth:SecretRefresh`: todo mundo
+     entra de novo uma vez). O canal local e o `state` do GitHub derivam do `Auth:Secret`: ao tirá-lo, configure
+     `Auth:Secret` com um valor novo (ele só deixa de valer para as chaves antigas, já cortadas).
+   - Segredos só ASCII e com 64+ caracteres; `terraform apply` com os dois secrets (`cime-auth-secrets`,
+     `cime-pullrequest-secrets`) na mesma janela.
+
 ## Domínio custom (softhouse.app.br) — Opção A, grátis
 
 Meta do cutover (desligar o MonsterASP):

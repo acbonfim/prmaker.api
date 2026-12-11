@@ -213,13 +213,13 @@ public class ExecutionQueueRepository : IExecutionQueueRepository
             .OrderByDescending(w => w.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
-    public async Task<(string Status, Guid CredentialId)?> GetWorkerCredentialAsync(Guid workerId, CancellationToken cancellationToken)
+    public async Task<(string Status, Guid CredentialId, Guid? PreviousCredentialId, DateTimeOffset? PreviousCredentialUntil)?> GetWorkerCredentialAsync(Guid workerId, CancellationToken cancellationToken)
     {
         var row = await _context.Workers.AsNoTracking()
             .Where(w => w.Id == workerId)
-            .Select(w => new { w.Status, w.CredentialId })
+            .Select(w => new { w.Status, w.CredentialId, w.PreviousCredentialId, w.PreviousCredentialUntil })
             .FirstOrDefaultAsync(cancellationToken);
-        return row is null ? null : (row.Status, row.CredentialId);
+        return row is null ? null : (row.Status, row.CredentialId, row.PreviousCredentialId, row.PreviousCredentialUntil);
     }
 
     public async Task<HashSet<Guid>> GetOwnersWithWorkersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken) =>

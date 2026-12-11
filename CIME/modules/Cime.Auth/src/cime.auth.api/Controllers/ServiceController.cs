@@ -76,6 +76,7 @@ namespace cliqx.auth.api.Controllers
         [AllowAnonymous]
         public async Task<ActionResult> HasAccessToService(int userId, string serviceExternalId)
         {
+            if (!cliqx.auth.api.Security.InternalCalls.Allowed(HttpContext)) return Unauthorized();
             var ret = await _service.HasAccessToService(userId, serviceExternalId);
 
             if(ret.Success)
@@ -88,6 +89,7 @@ namespace cliqx.auth.api.Controllers
         [AllowAnonymous]
         public async Task<ActionResult> HasAccessToServices([FromQuery]int userId, [FromBody]string[] services)
         {
+            if (!cliqx.auth.api.Security.InternalCalls.Allowed(HttpContext)) return Unauthorized();
             var ret = await _service.HasAccessToService(userId, null, services);
 
             if(ret.Success)

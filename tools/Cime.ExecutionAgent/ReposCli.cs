@@ -225,10 +225,11 @@ public static class ReposCli
             Console.Error.WriteLine("GitHub CLI (gh) não instalado nesta máquina — conecte em PRMake → Minhas integrações → GitHub.");
             return 3;
         }
-        var userToken = ConfigStore.UserToken();
+        // 0130: o instalador ainda passa a api-key (PRMAKE_TOKEN); depois, a chave curta do executor.
+        var userToken = await UserTokens.ResolveAsync(config, CancellationToken.None);
         if (userToken is null)
         {
-            Console.Error.WriteLine("ERRO: api-key do PRMake não encontrada nesta máquina");
+            Console.Error.WriteLine("ERRO: chave do PRMake não encontrada nesta máquina");
             return 2;
         }
         // Token local de quem está instalando (a api-key da pessoa) — a API confere que é o dono deste executor (78723).

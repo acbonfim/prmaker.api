@@ -46,23 +46,22 @@ public class TokenService
         return tokenHandler.WriteToken(token);
     }
 
-    public static string GenerateAccessToken(IEnumerable<Claim> claims, bool isXApiKey = false)
+    /// <summary>
+    /// Token de acesso da web (Bearer, 1 h). 0130: assinado pelo chaveiro (com <c>kid</c>); a api-key da API principal
+    /// não sai mais daqui — é a chave <c>session</c> registrada (<c>AccessKeyService</c>).
+    /// </summary>
+    public static string GenerateAccessToken(IEnumerable<Claim> claims)
     {
-        var key = new SymmetricSecurityKey(Encoding.ASCII
-            .GetBytes(Settings.Secret));
-
-        var tokenTypeClaim = new Claim("tokenType", isXApiKey ? "x-api-key" : "Bearer");
-        claims = claims.Append(tokenTypeClaim);
-
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha512Signature);
+        // Refresh reaproveita as claims do token anterior: tira as de controle antes de emitir de novo.
+        claims = claims.Where(c => c.Type is not ("tokenType" or "exp" or "nbf" or "iat" or "iss" or "aud" or "jti"))
+            .Append(new Claim("tokenType", "Bearer"));
 
         var tokeOptions = new JwtSecurityToken(
             issuer: "http://localhost:5000",
             audience: "http://localhost:5000",
             claims: claims,
-            expires: !isXApiKey ? DateTime.Now.AddHours(1) : DateTime.Now.AddDays(-1),
-            signingCredentials: creds
-            
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: SigningKeys.ActiveCredentials
         );
         var tokenString = new JwtSecurityTokenHandler(){}.WriteToken(tokeOptions);
         return tokenString;

@@ -190,6 +190,9 @@ trap 'rm -rf "$TMP"' EXIT
 
 resolve_token() {
   if [[ -n "${PRMAKE_TOKEN:-}" ]]; then printf '%s' "$PRMAKE_TOKEN"; return; fi
+  # 0130: chave curta do executor desta máquina (prmake-agent token, com validade); o arquivo abaixo é o antigo, sem validade.
+  local _pa="${PRMAKE_AGENT_HOME:-$HOME/.prmake-agent}/bin/prmake-agent" _pt; [[ -x "$_pa" ]] || _pa="$_pa.exe"
+  if [[ -x "$_pa" ]]; then _pt="$("$_pa" token 2>/dev/null)" || _pt=""; _pt="${_pt//[$'\r\n']/}"; [[ -n "$_pt" ]] && { printf '%s' "$_pt"; return; }; fi
   local f
   for f in "$HOME/.claude/prmake-token.txt" "${CLAUDE_PROJECT_DIR:-}/.claude/prmake-token.txt" \
            "$(git rev-parse --show-toplevel 2>/dev/null)/.claude/prmake-token.txt"; do
@@ -662,7 +665,7 @@ case "$CMD" in
       fi
       [[ "$CODE" == "000" ]] && go_offline "PRMake inacessivel"
       [[ "$CODE" =~ ^(404|405)$ ]] && go_offline "API sem o recurso de plano de execucao (HTTP $CODE)"
-      [[ "$CODE" =~ ^(401|403)$ ]] && die "HTTP $CODE: token PRMake recusado/expirado (~/.claude/prmake-token.txt ou PRMAKE_TOKEN)"
+      [[ "$CODE" =~ ^(401|403)$ ]] && die "HTTP $CODE: chave do PRMake recusada ou vencida (PRMAKE_TOKEN, prmake-agent token ou ~/.claude/prmake-token.txt) — se continuar, refaça a instalação pela tela Skills"
       [[ "$CODE" =~ ^5 ]] && go_offline "PRMake com erro (HTTP $CODE)"
       [[ "$CODE" =~ ^(200|204)$ ]] || die "HTTP $CODE ao buscar o plano do card: $(resp_error)"
     fi

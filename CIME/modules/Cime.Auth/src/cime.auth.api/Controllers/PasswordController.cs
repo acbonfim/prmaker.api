@@ -22,6 +22,7 @@ public class PasswordController : ControllerBase
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(cliqx.auth.api.Security.AuthRateLimits.Sensitive)]
     public async Task<IActionResult> GenerateForgetCodeByUsername([FromQuery] string userName)
     {
         var retorno = await _passwordService.GenerateForgetCodeForUserName(userName, Models.Types.TypeCodeEnum.ForgetPassword);
@@ -39,6 +40,7 @@ public class PasswordController : ControllerBase
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(cliqx.auth.api.Security.AuthRateLimits.Sensitive)]
     public async Task<IActionResult> ValidateCode([FromQuery] string userName, [FromQuery] string code)
     {
         var retorno = await _passwordService.ValidateForgetCodeForUsername(userName, code);
@@ -73,6 +75,7 @@ public class PasswordController : ControllerBase
     /// </summary>
     [AllowAnonymous]
     [HttpPost]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(cliqx.auth.api.Security.AuthRateLimits.Sensitive)]
     public async Task<IActionResult> UpdatePassword(UserLoginDto user, [FromQuery]string code)
     {
         var retorno = await _passwordService.UpdatePassword(user,code);

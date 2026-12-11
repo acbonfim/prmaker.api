@@ -46,6 +46,12 @@ builder.Services.AddScoped<solvace.executionplans.application.Contracts.IWorkDel
 builder.Services.AddScoped<solvace.prform.Execution.WorkDeliverableHooks>();
 // Fila de execução e executores (0039): credencial do executor, binários publicados e a regra automática (WIQL).
 builder.Services.AddSingleton<solvace.prform.Execution.ExecutorTokenIssuer>();
+// 0130: chaves com validade — chaveiro (kid), fábrica, registro (auth.AccessKeys) para o handler e as chaves que a API emite.
+builder.Services.AddSingleton(Cime.BuildingBlocks.Security.AccessKeys.SigningKeyRing.FromConfiguration(builder.Configuration));
+builder.Services.AddSingleton<Cime.BuildingBlocks.Security.AccessKeys.AccessKeyTokens>();
+builder.Services.AddScoped<solvace.prform.Security.AccessKeyRegistry>();
+builder.Services.AddScoped<Cime.BuildingBlocks.Security.AccessKeys.IAccessKeyRegistry>(sp => sp.GetRequiredService<solvace.prform.Security.AccessKeyRegistry>());
+builder.Services.AddScoped<solvace.prform.Security.AccessKeyIssuer>();
 builder.Services.AddSingleton<solvace.prform.Execution.LocalChannelTokens>(); // 0108: canal local tela ↔ executor (TimeProvider: AddGitHubModule)
 builder.Services.AddSingleton<solvace.prform.Execution.CaseTokenIssuer>();  // 0080: token do Especialista do caso
 builder.Services.AddSingleton<solvace.prform.Execution.BaseAskTokenIssuer>();  // 0102: token da pergunta da Base pelo executor
@@ -306,6 +312,8 @@ app.UseHttpsRedirection()
     .UseSwaggerConfig(projectName!)
     .UseCors("CorsPolicy")
     .UseMiddleware<ExceptionHandlerMiddleware>()
+    // 0130: o que cada permissão da chave libera (skills, somente leitura, Base).
+    .UseMiddleware<solvace.prform.Security.AccessKeyScopeMiddleware>()
     // 0039: credencial do executor só na fila/plano/skills/MCP e revogável na hora.
     .UseMiddleware<solvace.prform.Execution.ExecutorCredentialMiddleware>()
     // 0080: o que o token do Especialista do caso pode fazer (0096: inclusive ajustar o plano atual a pedido).
