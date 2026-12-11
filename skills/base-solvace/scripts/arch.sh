@@ -51,7 +51,14 @@ CMD="${1:-}"; shift || true
 die() { echo "ERRO: $*" >&2; exit 1; }
 SKILLS_TOOL="${PRMAKE_SKILLS_TOOL:-$HOME/.claude/skills/.prmake/prmake-skills.sh}"
 command -v jq >/dev/null || die "jq nao encontrado"
-if [[ -n "${PRMAKE_TOKEN:-}" ]]; then TK="$PRMAKE_TOKEN"; elif [[ -f "$HOME/.claude/prmake-token.txt" ]]; then TK="$(tr -d '\r\n' < "$HOME/.claude/prmake-token.txt")"; else die "token do PRMake nao encontrado"; fi
+# 0130: chave curta do executor desta máquina (prmake-agent token, com validade) — antes do arquivo antigo, sem validade.
+prmake_agent_tk() {
+  local a="${PRMAKE_AGENT_HOME:-$HOME/.prmake-agent}/bin/prmake-agent"; [[ -x "$a" ]] || a="$a.exe"
+  [[ -x "$a" ]] || return 1
+  local t; t="$("$a" token 2>/dev/null)" || return 1  # sem pipe: o executor antigo não conhece "token" (sai 1)
+  printf '%s' "${t//[$'\r\n']/}"
+}
+if [[ -n "${PRMAKE_TOKEN:-}" ]]; then TK="$PRMAKE_TOKEN"; elif TK="$(prmake_agent_tk)" && [[ -n "$TK" ]]; then :; elif [[ -f "$HOME/.claude/prmake-token.txt" ]]; then TK="$(tr -d '\r\n' < "$HOME/.claude/prmake-token.txt")"; else die "token do PRMake nao encontrado"; fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/arch.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
 
 api() { # <METHOD> <path> [body-file]

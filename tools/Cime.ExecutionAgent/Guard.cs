@@ -177,7 +177,8 @@ public static class GovernanceReport
     {
         try
         {
-            var token = ConfigStore.UserToken();
+            // 0130: no pedido, PRMAKE_TOKEN é a chave do pedido; fora dele, a chave curta guardada (sem rede aqui).
+            var token = UserTokens.ResolveOffline();
             if (token is null) return;
             var apiBase = Environment.GetEnvironmentVariable("PRMAKE_API_BASE") is { Length: > 0 } b
                 ? b.TrimEnd('/')

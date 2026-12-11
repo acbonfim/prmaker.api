@@ -91,8 +91,37 @@ def norm(s):
 
 
 # ── PRMake ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _agent_token(timeout=12):
+    """0130: chave curta do executor desta maquina (prmake-agent token, com validade) — antes do arquivo antigo, sem validade.
+    Le o cache do executor sem abrir processo enquanto faltar mais de 5 min; senao pede ao executor."""
+    import datetime as _dt, json as _json, re as _re, subprocess as _sp, time as _time
+    root = os.environ.get("PRMAKE_AGENT_HOME") or os.path.join(os.path.expanduser("~"), ".prmake-agent")
+    try:
+        with open(os.path.join(root, "user-token.json"), encoding="utf-8") as fh:
+            c = _json.load(fh)
+        exp = _re.sub(r"\.\d+", "", c.get("expiresAt") or "").replace("Z", "+00:00")
+        if c.get("token") and _dt.datetime.fromisoformat(exp).timestamp() - _time.time() > 300:
+            return c["token"]
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    for name in ("prmake-agent", "prmake-agent.exe"):
+        b = os.path.join(root, "bin", name)
+        if os.path.isfile(b) and os.access(b, os.X_OK):
+            try:
+                r = _sp.run([b, "token"], capture_output=True, text=True, timeout=timeout)
+                t = (r.stdout or "").strip()
+                if r.returncode == 0 and t:
+                    return t
+            except (OSError, _sp.SubprocessError):
+                pass
+    return None
+
+
 def token():
     t = os.environ.get("PRMAKE_TOKEN", "").strip()
+    if t:
+        return t
+    t = _agent_token()
     if t:
         return t
     p = os.path.join(HOME, ".claude", "prmake-token.txt")

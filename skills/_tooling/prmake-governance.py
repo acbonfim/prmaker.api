@@ -28,7 +28,7 @@ Uso:
   prmake-governance.py refresh             relê a configuração no PRMake agora
   prmake-governance.py flush               envia a fila de eventos agora
 
-Token: PRMAKE_TOKEN ou ~/.claude/prmake-token.txt (o mesmo das skills). API: PRMAKE_API_BASE ou a do instalador.
+Token (0130): PRMAKE_TOKEN → chave curta do executor (prmake-agent token) → ~/.claude/prmake-token.txt (o antigo). API: PRMAKE_API_BASE ou a do instalador.
 """
 import datetime
 import hashlib
@@ -107,8 +107,37 @@ def api_base():
     return DEFAULT_API_BASE
 
 
+def _agent_token(timeout=12):
+    """0130: chave curta do executor desta maquina (prmake-agent token, com validade) — antes do arquivo antigo, sem validade.
+    Le o cache do executor sem abrir processo enquanto faltar mais de 5 min; senao pede ao executor."""
+    import datetime as _dt, json as _json, re as _re, subprocess as _sp, time as _time
+    root = os.environ.get("PRMAKE_AGENT_HOME") or os.path.join(os.path.expanduser("~"), ".prmake-agent")
+    try:
+        with open(os.path.join(root, "user-token.json"), encoding="utf-8") as fh:
+            c = _json.load(fh)
+        exp = _re.sub(r"\.\d+", "", c.get("expiresAt") or "").replace("Z", "+00:00")
+        if c.get("token") and _dt.datetime.fromisoformat(exp).timestamp() - _time.time() > 300:
+            return c["token"]
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    for name in ("prmake-agent", "prmake-agent.exe"):
+        b = os.path.join(root, "bin", name)
+        if os.path.isfile(b) and os.access(b, os.X_OK):
+            try:
+                r = _sp.run([b, "token"], capture_output=True, text=True, timeout=timeout)
+                t = (r.stdout or "").strip()
+                if r.returncode == 0 and t:
+                    return t
+            except (OSError, _sp.SubprocessError):
+                pass
+    return None
+
+
 def token():
     t = (os.environ.get("PRMAKE_TOKEN") or "").strip()
+    if t:
+        return t
+    t = _agent_token(timeout=5)  # o hook tem 10 s
     if t:
         return t
     candidates = [os.path.join(claude_home(), "prmake-token.txt"), os.path.join(home(), ".claude", "prmake-token.txt")]
@@ -966,7 +995,7 @@ def cmd_status():
     cfg = cache.get("config") or {}
     print("governança do PRMake (script %s)" % TOOL_VERSION)
     print("  API:        %s" % api_base())
-    print("  token:      %s" % ("ok" if token() else "NÃO encontrado (PRMAKE_TOKEN ou ~/.claude/prmake-token.txt)"))
+    print("  token:      %s" % ("ok" if token() else "NÃO encontrado (PRMAKE_TOKEN, prmake-agent token ou ~/.claude/prmake-token.txt)"))
     if cfg:
         age = int(time.time() - float(cache.get("fetchedAt") or 0))
         hooks = ", ".join("%s(%s)" % (h.get("key"), h.get("action")) for h in cfg.get("hooks") or [] if isinstance(h, dict))

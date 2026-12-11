@@ -216,6 +216,9 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         if (!IsSpecialist && !IsBaseAsk && !desk)
             await ManagedRepos.FetchAllAsync(TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(60), stopping);
 
+        // 0130: chave curta da pessoa só para este pedido (revogada no fim) — as skills não leem mais o prmake-token.txt.
+        var jobToken = IsSpecialist || IsBaseAsk || IsAiGenerate ? null : await JobTokens.IssueAsync(client, r.Id, stopping);
+
         var psi = ClaudeLocator.StartInfo(claudePath, args);
         psi.WorkingDirectory = cwd;
         psi.RedirectStandardOutput = true;
@@ -232,6 +235,8 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         // 0098: o hook de governança do settings do executor faz o trabalho; o do ~/.claude/settings.json da pessoa não repete.
         if (GovernanceHook.Command() is not null)
             psi.Environment[GovernanceHook.EnvName] = "executor";
+        if (jobToken is not null)
+            psi.Environment["PRMAKE_TOKEN"] = jobToken;
         if (IsSpecialist)
         {
             psi.Environment["PRMAKE_SPECIALIST"] = "1";
@@ -784,6 +789,29 @@ public sealed class JobRunner(AgentConfig config, PrmakeClient client, ClaimResp
         catch
         {
             // já saiu
+        }
+    }
+}
+
+/// <summary>0130: chave curta do pedido (servidor sem a 0130 = segue como antes, com o arquivo da máquina).</summary>
+public static class JobTokens
+{
+    private static bool _warned;
+
+    public static async Task<string?> IssueAsync(PrmakeClient client, Guid requestId, CancellationToken ct)
+    {
+        try
+        {
+            return (await client.UserTokenAsync(requestId, ct)) is { Token.Length: > 0 } t ? t.Token : null;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            if (!_warned)
+            {
+                _warned = true;
+                Log.Warn($"chave do pedido indisponível ({e.Message}) — as skills usam a chave da máquina");
+            }
+            return null;
         }
     }
 }

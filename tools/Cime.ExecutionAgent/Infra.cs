@@ -165,7 +165,10 @@ public static class ConfigStore
         File.Move(tmp, Paths.Config, overwrite: true);
     }
 
-    /// <summary>api-key do usuário (a mesma das skills): PRMAKE_TOKEN ou ~/.claude/prmake-token.txt.</summary>
+    /// <summary>
+    /// api-key do usuário: PRMAKE_TOKEN ou ~/.claude/prmake-token.txt (o arquivo antigo — 0130: some quando a máquina passa a
+    /// pedir a chave curta ao executor; continua sendo o que o instalador usa para o primeiro registro).
+    /// </summary>
     public static string? UserToken()
     {
         if (Environment.GetEnvironmentVariable("PRMAKE_TOKEN") is { Length: > 0 } t) return t.Trim();
@@ -208,22 +211,45 @@ public sealed class PrmakeException(HttpStatusCode status, string message) : Exc
 public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubTokenSink, IManagedReposApi, IVpnApi
 {
     private readonly HttpClient _http;
+    /// <summary>0130: a credencial é trocada no meio do caminho (renovação) — o cabeçalho sai daqui a cada requisição.</summary>
+    private volatile string _token;
 
-    public PrmakeClient(string apiBase, string token)
+    public PrmakeClient(string apiBase, string token, TimeSpan? timeout = null)
     {
-        _http = new HttpClient(new SocketsHttpHandler
+        _token = token;
+        _http = new HttpClient(new ApiKeyHandler(() => _token)
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            ConnectTimeout = TimeSpan.FromSeconds(15)
+            InnerHandler = new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+                ConnectTimeout = TimeSpan.FromSeconds(15)
+            }
         })
         {
             BaseAddress = new Uri(apiBase.TrimEnd('/') + "/"),
-            Timeout = TimeSpan.FromSeconds(60)
+            Timeout = timeout ?? TimeSpan.FromSeconds(60)
         };
-        _http.DefaultRequestHeaders.Add("x-api-key", token);
         _http.DefaultRequestHeaders.Add("X-Execution-Client", "agent");
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"prmake-agent/{Agent.Version}");
     }
+
+    /// <summary>0130: passa a usar a credencial renovada (a anterior ainda vale alguns minutos no servidor).</summary>
+    public void UpdateToken(string token) => _token = token;
+
+    /// <summary>0130: troca a credencial do executor (antiga → formato com validade; nova → renovação).</summary>
+    public Task<AccessTokenResponse?> RenewCredentialAsync(CancellationToken ct) =>
+        PostAsync("ExecutionWorker/credential/renew", new Dictionary<string, JsonElement>(), AgentJson.Default.DictionaryStringJsonElement,
+            AgentJson.Default.AccessTokenResponse, ct);
+
+    /// <summary>0130: chave curta da pessoa (skills); com o pedido, vale enquanto ele roda e é revogada no fim.</summary>
+    public Task<AccessTokenResponse?> UserTokenAsync(Guid? requestId, CancellationToken ct) =>
+        PostAsync("ExecutionWorker/user-token", new UserTokenRequest { RequestId = requestId }, AgentJson.Default.UserTokenRequest,
+            AgentJson.Default.AccessTokenResponse, ct);
+
+    /// <summary>0130: chave do MCP do Claude Code desta máquina (revoga a anterior).</summary>
+    public Task<AccessTokenResponse?> ClaudeKeyAsync(Guid? previousId, CancellationToken ct) =>
+        PostAsync("ExecutionWorker/claude-key", new ClaudeKeyRequest { PreviousId = previousId }, AgentJson.Default.ClaudeKeyRequest,
+            AgentJson.Default.AccessTokenResponse, ct);
 
     public Task<RegistrationResponse> RegisterAsync(RegisterRequest request, CancellationToken ct) =>
         PostAsync("ExecutionWorker/register", request, AgentJson.Default.RegisterRequest, AgentJson.Default.RegistrationResponse, ct)!;
@@ -442,6 +468,17 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
     private static string Trim(string s, int max) => s.Length <= max ? s : s[..max];
 
     public void Dispose() => _http.Dispose();
+}
+
+/// <summary>0130: põe a credencial atual no cabeçalho <c>x-api-key</c> de cada requisição.</summary>
+internal sealed class ApiKeyHandler(Func<string> token) : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        request.Headers.Remove("x-api-key");
+        request.Headers.TryAddWithoutValidation("x-api-key", token());
+        return base.SendAsync(request, ct);
+    }
 }
 
 /// <summary>Processos auxiliares (git, claude --version, notificações).</summary>

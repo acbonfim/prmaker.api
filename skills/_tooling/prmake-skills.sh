@@ -26,7 +26,8 @@
 #                                                  off remove só os nossos, test avalia um comando nas regras
 #
 # Arquivo alterado à mão numa skill instalada NÃO é sobrescrito (só avisa); --force substitui.
-# Token: env PRMAKE_TOKEN ou ~/.claude/prmake-token.txt. API: env PRMAKE_API_BASE (padrão abaixo).
+# Token (0130): env PRMAKE_TOKEN → chave curta do executor desta máquina (prmake-agent token) → ~/.claude/prmake-token.txt
+# (o arquivo antigo, só até o executor apagá-lo). API: env PRMAKE_API_BASE (padrão abaixo).
 # Windows (0035): roda no Git Bash (o mesmo shell do Claude Code); rsync/unzip são opcionais e os atalhos
 # python3/jq ficam em ~/bin.
 set -uo pipefail
@@ -59,8 +60,18 @@ LOCKED=0
 # Só quem criou a trava a remove (0048: o repos scan em segundo plano não pode soltar a trava de outro update).
 trap 'rm -rf "$TMP"; [[ $LOCKED -eq 1 ]] && rmdir "$TOOL_DIR/.lock" 2>/dev/null' EXIT
 
+# 0130: chave do PRMake — PRMAKE_TOKEN (no executor, a chave do pedido) → a chave curta que o executor desta máquina
+# entrega ("prmake-agent token", com validade) → o arquivo antigo (api-key sem validade, até o executor apagá-lo).
 token() {
   if [[ -n "${PRMAKE_TOKEN:-}" ]]; then printf '%s' "$PRMAKE_TOKEN"; return; fi
+  local a="${PRMAKE_AGENT_HOME:-$HOME/.prmake-agent}/bin/prmake-agent" t
+  [[ -x "$a" ]] || a="$a.exe"
+  if [[ -x "$a" ]]; then
+    # sem pipe: o status é o do executor (o antigo não conhece "token" e imprime a ajuda com saída 1)
+    t="$("$a" token 2>/dev/null)" || t=""
+    t="${t//[$'\r\n']/}"
+    [[ -n "$t" ]] && { printf '%s' "$t"; return; }
+  fi
   [[ -f "$TOKEN_FILE" ]] && { tr -d '\r\n' < "$TOKEN_FILE"; return; }
   return 1
 }
@@ -697,6 +708,12 @@ CLAUDE_BIN="$(type -P claude 2>/dev/null || true)"
 ensure_mcp() { # [force] — 0 só com o MCP registrado (a marca de "já registrado" depende disso)
   [[ "${PRMAKE_SKIP_MCP:-0}" == 1 ]] && return 0
   [[ -n "$CLAUDE_BIN" ]] || return 1
+  # 0130: com o executor novo, ele cadastra o MCP com uma chave desta máquina (com validade) — a api-key da pessoa não
+  # vai mais para o cabeçalho.
+  if agent_handles_keys; then
+    say "   MCP do PRMake: o executor desta máquina cadastra e renova a chave sozinho"
+    return 0
+  fi
   local tk; tk="$(token)" || return 1
   if [[ "${1:-}" != force ]] && "$CLAUDE_BIN" mcp get prmake >/dev/null 2>&1; then return 0; fi
   "$CLAUDE_BIN" mcp remove --scope user prmake >/dev/null 2>&1
@@ -1067,6 +1084,14 @@ ask_yes() { # <pergunta> — Enter = sim
 }
 # Executor já instalado E registrado nesta máquina (reinstalar as skills não refaz nada dele).
 agent_registered() { [[ -x "$(agent_bin)" ]] && jq -e '(.token // "") | length > 0' "$AGENT_HOME/config.json" >/dev/null 2>&1; }
+# a >= b em versões x.y.z (sem o sort -V, que nem todo sistema tem).
+ver_ge() { awk -v a="$1" -v b="$2" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1;i<=3;i++){if(x[i]+0>y[i]+0)exit 0;if(x[i]+0<y[i]+0)exit 1}exit 0}'; }
+# 0130: executor registrado e na versão que cuida das chaves (prmake-agent token, MCP com chave da máquina, fim do arquivo).
+agent_handles_keys() {
+  agent_registered || return 1
+  local v; v="$("$(agent_bin)" version 2>/dev/null | tr -d '\r')"
+  [[ -n "$v" ]] && ver_ge "$v" 1.20.0
+}
 # Comando com prazo (sem o "timeout" do coreutils, que o macOS não tem).
 with_timeout() { # <segundos> <comando...>
   local t="$1"; shift
@@ -1127,7 +1152,9 @@ case "$cmd" in
     windows_prepare
     need; lock
     token >/dev/null || die "sem token: rode com PRMAKE_TOKEN=<sua api-key do PRMake> ou crie $TOKEN_FILE"
-    if [[ -n "${PRMAKE_TOKEN:-}" ]]; then
+    # 0130: o arquivo só serve para o primeiro registro do executor; com o executor novo já registrado, a chave do comando
+    # vale só para esta instalação (as skills pedem a chave curta a ele).
+    if [[ -n "${PRMAKE_TOKEN:-}" ]] && ! agent_handles_keys; then
       if [[ ! -f "$TOKEN_FILE" ]] || [[ "$(tr -d '\r\n' < "$TOKEN_FILE")" != "$PRMAKE_TOKEN" ]]; then
         [[ -f "$TOKEN_FILE" ]] && cp "$TOKEN_FILE" "$TOKEN_FILE.bak"
         printf '%s' "$PRMAKE_TOKEN" > "$TOKEN_FILE" && chmod 600 "$TOKEN_FILE"
@@ -1252,7 +1279,7 @@ case "$cmd" in
     for c in curl jq python3 py python unzip rsync git gh; do ok "$c" "$(type -P "$c" 2>/dev/null || echo '— não encontrado')"; done
     ok "jq sem CRLF" "$([[ "$(jq -rn '"x"' 2>/dev/null)" == x ]] && echo ok || echo 'NÃO (rode: prmake-skills.sh update)')"
     ok "python3 funciona" "$(python3 -c 'import sys; print(sys.version.split()[0])' 2>/dev/null | tr -d '\r' || echo NÃO)"
-    ok "token" "$(token >/dev/null && echo "ok ($TOKEN_FILE)" || echo 'NÃO — rode o instalador da tela Skills')"
+    ok "token" "$(if [[ -n "${PRMAKE_TOKEN:-}" ]]; then echo 'ok (PRMAKE_TOKEN)'; elif agent_handles_keys && "$(agent_bin)" token >/dev/null 2>&1; then echo 'ok (chave curta do executor: prmake-agent token)'; elif [[ -f "$TOKEN_FILE" ]]; then echo "ok ($TOKEN_FILE — chave antiga, sem validade)"; else echo 'NÃO — rode o instalador da tela Skills'; fi)"
     ok "API ($BASE)" "HTTP $(get "" "$TMP/catalog.json")"
     ok "hook SessionStart" "$(jq -r '[.hooks.SessionStart[]?.hooks[]? | select((.command // "") | contains("prmake-skills.sh")) | .command + (if .shell then " [shell=" + .shell + "]" else "" end)] | if length == 0 then "NÃO instalado" else join(" | ") end' "$SETTINGS" 2>/dev/null || echo "settings.json inválido")"
     ok "hook esperado" "$HOOK_CMD"
@@ -1284,6 +1311,7 @@ case "$cmd" in
 
   mcp)
     [[ -n "$CLAUDE_BIN" ]] || die "Claude Code (claude) não encontrado no PATH"
+    # 0130: com o executor novo, quem cadastra (e renova) o MCP é ele — remover continua valendo aqui.
     if [[ "${ARGS[0]:-}" == remove ]]; then
       "$CLAUDE_BIN" mcp remove --scope user prmake && touch "$TOOL_DIR/.mcp-registered" && say "MCP do PRMake removido"
     else

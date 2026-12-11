@@ -25,6 +25,10 @@ public sealed class AgentConfig
     public List<string> LiveViewOrigins { get; set; } = ["https://app.softhouse.app.br", "http://localhost:4200"];
     /// <summary>0110: o executor clona sozinho (em ~/.prmake/repos) o repositório que falta no mapa; false desliga nesta máquina.</summary>
     public bool ManagedRepos { get; set; } = true;
+    /// <summary>0130: chave do MCP do Claude Code desta máquina (só o id e a validade — o token fica no Claude Code).</summary>
+    public Guid? McpKeyId { get; set; }
+    public DateTimeOffset? McpKeyIssuedAt { get; set; }
+    public DateTimeOffset? McpKeyExpiresAt { get; set; }
 }
 
 public sealed class RegisterRequest
@@ -357,6 +361,9 @@ public sealed class LocalTokenResponse
 [JsonSerializable(typeof(LocalTokenResponse))]
 [JsonSerializable(typeof(ManagedReposSettings))]
 [JsonSerializable(typeof(GitCredentialResponse))]
+[JsonSerializable(typeof(AccessTokenResponse))]
+[JsonSerializable(typeof(UserTokenRequest))]
+[JsonSerializable(typeof(ClaudeKeyRequest))]
 public partial class AgentJson : JsonSerializerContext;
 
 /// <summary>Config com indentação (arquivo editável à mão).</summary>
