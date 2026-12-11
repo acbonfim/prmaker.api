@@ -417,8 +417,9 @@ IPasswordService passService,
 
             var newAccessToken = TokenService.GenerateAccessToken(principal.Claims);
             var newRefreshToken = TokenService.GenerateRefreshToken(principal.Claims);
-            // 0130: cada refresh traz uma chave de sessão nova (a anterior vence sozinha).
+            // 0130: cada refresh traz uma chave de sessão nova; a que o navegador mandou vence em 5 min.
             var session = await IssueSessionKeyAsync(userFound);
+            await _keys.ShortenReplacedSessionAsync(tokenDto.ApiKey, userFound.Id);
 
 
             var newToken = new TokenDto()

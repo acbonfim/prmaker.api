@@ -121,6 +121,22 @@ public class AccessKeyService(DefaultContext context, UserManager<User> users, I
         return (AccessKeyTokenWriter.Write(await ClaimsOfAsync(user), key.Kind, key.Id, key.ExpiresAt, ["full"]), key.ExpiresAt);
     }
 
+    /// <summary>Carência da chave da sessão anterior depois do refresh (o que está em voo não cai).</summary>
+    public static readonly TimeSpan SessionReplaceGrace = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Refresh: a chave da sessão que o navegador usava (assinatura válida, mesma pessoa) passa a vencer em 5 min — assim
+    /// cada navegador tem uma sessão ativa só, em vez de uma por hora.
+    /// </summary>
+    public async Task ShortenReplacedSessionAsync(string? apiKey, int userId)
+    {
+        if (ReadOwnSignedId(apiKey) is not { } id) return;
+        var limit = DateTimeOffset.UtcNow.Add(SessionReplaceGrace);
+        await context.AccessKeys
+            .Where(k => k.Id == id && k.UserId == userId && k.Kind == AccessKeyRules.Session && k.RevokedAt == null && k.ExpiresAt > limit)
+            .ExecuteUpdateAsync(u => u.SetProperty(k => k.ExpiresAt, limit));
+    }
+
     public async Task<(AccessKeyDto Key, string Token)> CreatePersonalAsync(User user, string? name, IEnumerable<string>? scopes,
         int? days, string? ip)
     {
@@ -150,8 +166,11 @@ public class AccessKeyService(DefaultContext context, UserManager<User> users, I
         var since = now.AddDays(-30);
         var keys = await context.AccessKeys.AsNoTracking()
             .Where(k => k.UserId == userId && k.Kind != AccessKeyRules.Job
-                && ((k.RevokedAt == null && k.ExpiresAt > now) || k.CreatedAt >= since || (k.RevokedAt != null && k.RevokedAt >= since)
-                    || (k.RevokedAt == null && k.ExpiresAt >= since)))
+                // Sessões da web só enquanto ativas (cada refresh troca a chave); as outras, também as dos últimos 30 dias.
+                && (k.Kind == AccessKeyRules.Session
+                    ? k.RevokedAt == null && k.ExpiresAt > now
+                    : (k.RevokedAt == null && k.ExpiresAt > now) || k.CreatedAt >= since || (k.RevokedAt != null && k.RevokedAt >= since)
+                      || (k.RevokedAt == null && k.ExpiresAt >= since)))
             .OrderByDescending(k => k.CreatedAt).Take(300).ToListAsync();
         return keys.Select(k => AccessKeyDto.From(k, now)).ToList();
     }
@@ -185,12 +204,23 @@ public class AccessKeyService(DefaultContext context, UserManager<User> users, I
     /// <summary>"Sair": a própria chave é a prova (assinatura válida, mesmo vencida) — revoga se for <c>session</c>.</summary>
     public async Task<bool> RevokeSessionByTokenAsync(string? apiKey)
     {
-        if (string.IsNullOrWhiteSpace(apiKey)) return false;
+        if (ReadOwnSignedId(apiKey) is not { } id) return false;
+        var now = DateTimeOffset.UtcNow;
+        var n = await context.AccessKeys.Where(k => k.Id == id && k.Kind == AccessKeyRules.Session && k.RevokedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(k => k.RevokedAt, now).SetProperty(k => k.RevokedBy, k => k.UserName)
+                .SetProperty(k => k.RevokeReason, "Saiu do PRMake"));
+        return n > 0;
+    }
+
+    /// <summary>Id (jti) de uma chave nova com assinatura válida (mesmo vencida); null = não é nossa.</summary>
+    private static Guid? ReadOwnSignedId(string? apiKey)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey)) return null;
         JwtSecurityToken raw;
         try { raw = new JwtSecurityTokenHandler().ReadJwtToken(apiKey.Trim()); }
-        catch (Exception) { return false; }
+        catch (Exception) { return null; }
         var key = SigningKeys.Find(raw.Header.Kid);
-        if (key is null) return false;
+        if (key is null) return null;
         try
         {
             new JwtSecurityTokenHandler().ValidateToken(apiKey.Trim(), new TokenValidationParameters
@@ -199,16 +229,11 @@ public class AccessKeyService(DefaultContext context, UserManager<User> users, I
                 ValidateLifetime = false
             }, out _);
         }
-        catch (Exception) { return false; }
-        if (!Guid.TryParse(raw.Id, out var id)) return false;
-        var now = DateTimeOffset.UtcNow;
-        var n = await context.AccessKeys.Where(k => k.Id == id && k.Kind == AccessKeyRules.Session && k.RevokedAt == null)
-            .ExecuteUpdateAsync(u => u.SetProperty(k => k.RevokedAt, now).SetProperty(k => k.RevokedBy, k => k.UserName)
-                .SetProperty(k => k.RevokeReason, "Saiu do PRMake"));
-        return n > 0;
+        catch (Exception) { return null; }
+        return Guid.TryParse(raw.Id, out var id) ? id : null;
     }
 
-    public async Task<List<LegacyUseDto>> LegacyMineAsync(Guid externalId, int days = 14)
+    public async Task<List<LegacyUseDto>> LegacyMineAsync(Guid externalId, int days = 2)
     {
         var since = DateTimeOffset.UtcNow.AddDays(-days);
         return await context.LegacyKeyUsages.AsNoTracking()

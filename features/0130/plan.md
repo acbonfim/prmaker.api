@@ -38,7 +38,7 @@ achados de segurança aqui; merge automático de back+front no fim de cada featu
 - `POST v2/keys {name, scopes[], days}` → `{key: AccessKeyDto, token}` (token só aqui).
 - `POST v2/keys/{id}/revoke {reason?}` (dono ou admin) → `AccessKeyDto`; `POST v2/keys/revoke-others {keepId?}` → `{revoked}`.
 - `POST v2/keys/session/revoke {apiKey}` (anônimo; a própria chave é a prova) → 204. Usado no "Sair".
-- `GET v2/keys/legacy/mine` → `{items:[{kind, origin, lastSeenAt, count, userAgent}]}` (14 dias).
+- `GET v2/keys/legacy/mine` → `{items:[{kind, origin, lastSeenAt, count, userAgent}]}` (2 dias — o aviso some quando a máquina migra).
 - Admin: `GET v2/keys/all?search&kind&status&page&pageSize` → `{items: (AccessKeyDto+userName+fullName)[], total}`;
   `GET v2/keys/legacy?days=14` → `{items:[{userName, fullName, kind, origin, firstSeenAt, lastSeenAt, count, lastIp, userAgent}]}`;
   `GET|PUT v2/keys/settings` → `{legacyKeysUntil, sessionKeyHours, personalKeyDefaultDays, personalKeyMaxDays,
