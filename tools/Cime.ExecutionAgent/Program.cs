@@ -11,6 +11,7 @@ using Cime.ExecutionAgent;
 //   git-credential get                                   0110: credential helper só dos repositórios gerenciados
 //   github [status|connect]                              0110: o instalador conecta o GitHub do PRMake pelo gh desta máquina
 //   vpn [setup|status|connect|disconnect|remove]         0121: VPN pela barra do topo (prepara o motor uma vez)
+//   token [--json]                                       0130: chave curta da pessoa para as skills (no lugar do prmake-token.txt)
 //   version
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -27,6 +28,10 @@ try
 
         case "guard":
             return Guard.Run();
+
+        // 0130: chave curta da pessoa para as skills (pedida com a credencial do executor, guardada até perto de vencer).
+        case "token":
+            return await UserTokens.CliAsync(args);
 
         // 0110: repositórios gerenciados (clone parcial em ~/.prmake/repos), credential helper deles e GitHub pelo gh.
         case "repos":
@@ -149,6 +154,7 @@ try
                   github [status | connect]               conecta o GitHub do PRMake pelo gh desta máquina
                   vpn [setup | status | connect | disconnect | remove]
                                                           VPN pela barra do PRMake (setup uma vez por máquina)
+                  token [--json]                          chave curta do PRMake para as skills desta máquina
                   run                                     o laço (o serviço chama este)
                 """);
             return command == "help" ? 0 : 1;

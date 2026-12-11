@@ -54,6 +54,8 @@ public sealed class Runner(AgentConfig config)
         if (await Service.FixMacProcessTypeAsync())
             await Delay(TimeSpan.FromSeconds(30), stopping);
         ClaudeSettings.Ensure();
+        // 0130: credencial antiga (sem validade) vira o formato novo logo na partida; a nova é renovada na metade da validade.
+        await CredentialKeeper.EnsureFreshAsync(config, client, stopping);
         // 0048: sem mapa de repositórios (instalação antiga, executor atualizado antes das skills) → monta agora.
         _ = RepoMap.EnsureAsync(stopping);
 
@@ -247,6 +249,8 @@ public sealed class Runner(AgentConfig config)
                     Updater.Restart();
             }
 
+            await KeysMaintenanceAsync(client, ct);
+
             if (config.AutoUpdate && _jobs.IsEmpty && state.LatestAgentVersion is { Length: > 0 } latest && Updater.IsNewer(latest, Agent.Version))
             {
                 Log.Info($"versão nova do executor publicada ({latest}) — atualizando");
@@ -262,6 +266,24 @@ public sealed class Runner(AgentConfig config)
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             Log.Warn($"sinal de vida falhou: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 0130: chaves com validade — renova a credencial do executor, mantém a chave do MCP do Claude Code e, quando nada mais
+    /// depende dele, apaga o <c>prmake-token.txt</c>. Falha aqui nunca derruba o sinal de vida.
+    /// </summary>
+    private async Task KeysMaintenanceAsync(PrmakeClient client, CancellationToken ct)
+    {
+        try
+        {
+            await CredentialKeeper.EnsureFreshAsync(config, client, ct);
+            await ClaudeMcpKey.EnsureAsync(config, client, ct);
+            await LegacyTokenFile.TryRetireAsync(config, client, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            Log.Warn($"manutenção das chaves falhou: {e.Message}");
         }
     }
 

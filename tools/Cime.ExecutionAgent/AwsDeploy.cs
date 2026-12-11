@@ -101,10 +101,11 @@ public sealed class AwsDeployRunner(AgentConfig config, PrmakeClient client)
         await EnsureSkillAsync(bash, ct);
         if (!File.Exists(Script))
             return Failed("A skill aws-deploy não está nesta máquina e a instalação automática falhou — rode: bash ~/.claude/skills/.prmake/prmake-skills.sh update aws-deploy");
-        // A coleta grava como a pessoa (api-key das skills); sem ela, com a credencial do executor (AwsDeploy liberado).
-        var token = ConfigStore.UserToken() ?? config.Token;
+        // A coleta grava como a pessoa (0130: chave curta pedida ao executor; antes, a api-key das skills); sem ela, com a
+        // credencial do executor (AwsDeploy liberado).
+        var token = await UserTokens.ResolveAsync(config, ct, client) ?? config.Token;
         if (string.IsNullOrWhiteSpace(token))
-            return Failed("Sem token do PRMake nesta máquina (~/.claude/prmake-token.txt).");
+            return Failed("Esta máquina está sem chave do PRMake — refaça a instalação pela tela Skills.");
 
         var env = new Dictionary<string, string>
         {
