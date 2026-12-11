@@ -1132,6 +1132,13 @@ public class MakoApplication(
             sb.AppendLine($"Papéis: {string.Join(", ", roles)} · perfil {(MakoCatalog.ProfileOf(roles) == MakoCatalog.Management ? "gestão" : "desenvolvimento")}" +
                           (CanReviewPullRequests(roles) ? " · revisa PRs" : string.Empty));
 
+        IReadOnlyList<MakoIntegrationState>? integrations = null;
+        if (host is not null)
+        {
+            try { integrations = await host.IntegrationsAsync(userId, ct); } catch (Exception e) when (e is not OperationCanceledException) { }
+        }
+        sb.AppendLine().Append(MakoAccess.Markdown(roles, integrations));
+
         var memories = await repo.GetMemoriesAsync(userId, ct);
         var messages = await cases.GetMessagesAsync(key, null, ContextMessages + 6, ct);
         var lastAsk = string.Join(" ", messages.Where(m => m.FromPerson).TakeLast(2).Select(m => m.Kind == CaseMessageKind.Voice ? m.Transcript : m.Text));

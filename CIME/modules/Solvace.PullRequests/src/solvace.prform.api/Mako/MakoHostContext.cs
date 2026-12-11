@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using solvace.executionplans.application.Contracts;
 using solvace.executionplans.domain.Responses;
+using solvace.prform.application.UserIntegrations;
 using solvace.prform.Execution;
 using solvace.prform.Infra.Contexts;
 
@@ -11,10 +12,21 @@ namespace solvace.prform.Mako;
 /// <summary>
 /// 0123: o que o Mako lê do host — papéis (schema auth) e o uso no PRMake (dados de uso da 0079, agregados por dia em Brasília;
 /// sem conteúdo de mensagens). É daqui que o "Aprender com o meu dia" e a aba Rastreamento tiram o que a pessoa fez.
+/// Também as integrações pessoais (sem segredo), para o bloco "Seus acessos".
 /// </summary>
-public sealed class MakoHostContext(DeskProfileService profiles, DefaultContext db) : IMakoHostContext
+public sealed class MakoHostContext(DeskProfileService profiles, DefaultContext db, IUserPluginConfigurationApplication integrations) : IMakoHostContext
 {
     public async Task<IReadOnlyList<string>?> RolesAsync(Guid userId, CancellationToken ct) => await profiles.RolesAsync(userId, ct);
+
+    public async Task<IReadOnlyList<MakoIntegrationState>?> IntegrationsAsync(Guid userId, CancellationToken ct) =>
+        (await integrations.ListAsync(userId, ct))
+        .Select(i => new MakoIntegrationState(i.Description, i.Configured, i.Optional, i.Connection?.Account, i.Connection switch
+        {
+            { Status: "reconnect" } => "a conexão expirou — conecte de novo em Minhas integrações",
+            { Access: "restricted" or "sso" or "none" } c => c.AccessMessage ?? $"sem acesso à organização {c.Organization}",
+            _ => null
+        }))
+        .ToList();
 
     public async Task<string?> UsageMarkdownAsync(Guid userId, DateOnly day, CancellationToken ct)
     {

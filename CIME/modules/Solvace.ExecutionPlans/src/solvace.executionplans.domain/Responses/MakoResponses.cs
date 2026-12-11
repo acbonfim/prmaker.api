@@ -168,5 +168,9 @@ public sealed record MakoUsageBucket(string Key, decimal Usd, int Requests, long
 
 public sealed record MakoUsagePerson(Guid UserId, string Name, decimal Usd, int Requests, long InputTokens, long OutputTokens, DateTimeOffset LastAt);
 
-/// <summary>0124: quem abriu PRs pelo PRMake (para escolher de quem receber os PRs para revisar).</summary>
-public sealed record MakoPrAuthor(Guid UserId, string Name, int Prs, DateTimeOffset LastAt);
+/// <summary>
+/// 0124: de quem receber os PRs para revisar — quem abriu PR pelo PRMake, os autores dos PRs abertos agora nos repositórios do
+/// time (inclusive direto no GitHub) e as pessoas com login do GitHub conhecido. <c>UserId</c> null = só o login (o PRMake não
+/// sabe quem é): o filtro vai em <c>prAuthorLogins</c>. <c>Open</c> = PRs abertos agora; <c>Prs</c> = pelo PRMake em 90 dias.
+/// </summary>
+public sealed record MakoPrAuthor(Guid? UserId, string? Login, string Name, int Prs, int Open, DateTimeOffset? LastAt);

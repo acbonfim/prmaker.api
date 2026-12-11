@@ -691,6 +691,11 @@ public class MakoTask
 public class MakoTaskOptions
 {
     public List<Guid>? PrAuthors { get; set; }
+    /// <summary>
+    /// PRs para revisar: autores pelo login do GitHub — quem abre PR direto no GitHub e o PRMake ainda não sabe quem é (sem
+    /// GUID). Vale junto com <see cref="PrAuthors"/>: passa o PR de qualquer um dos dois.
+    /// </summary>
+    public List<string>? PrAuthorLogins { get; set; }
     public string? AreaPath { get; set; }
     public string? BoardLane { get; set; }
     public string? BoardColumn { get; set; }
@@ -699,8 +704,17 @@ public class MakoTaskOptions
     public List<string>? Repos { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsEmpty => (PrAuthors is null || PrAuthors.Count == 0) && AreaPath is null && BoardLane is null && BoardColumn is null
+    public bool IsEmpty => !HasPrAuthors && AreaPath is null && BoardLane is null && BoardColumn is null
                            && (Tags is null || Tags.Count == 0) && (Repos is null || Repos.Count == 0);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasPrAuthors => PrAuthors is { Count: > 0 } || PrAuthorLogins is { Count: > 0 };
+
+    /// <summary>O PR de <paramref name="who"/> (pessoa do PRMake, se sabemos) / <paramref name="login"/> (GitHub) passa no filtro de autores.</summary>
+    public bool AcceptsPrAuthor(Guid? who, string? login) =>
+        !HasPrAuthors
+        || (who is { } id && PrAuthors is { } ids && ids.Contains(id))
+        || (!string.IsNullOrWhiteSpace(login) && PrAuthorLogins is { } logins && logins.Contains(login.Trim(), StringComparer.OrdinalIgnoreCase));
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasCardFilters => AreaPath is not null || BoardLane is not null || BoardColumn is not null || Tags is { Count: > 0 };
@@ -710,10 +724,12 @@ public class MakoTaskOptions
         static string? Text(string? v, int max) => string.IsNullOrWhiteSpace(v) ? null : v.Trim().Length <= max ? v.Trim() : v.Trim()[..max];
         var tags = (Tags ?? []).Select(t => Text(t, 100)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
         var authors = (PrAuthors ?? []).Where(a => a != Guid.Empty).Distinct().Take(200).ToList();
+        var logins = (PrAuthorLogins ?? []).Select(l => Text(l?.TrimStart('@'), 100)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList();
         var repos = (Repos ?? []).Select(r => Text(r, 200)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList();
         return new MakoTaskOptions
         {
             PrAuthors = authors.Count == 0 ? null : authors,
+            PrAuthorLogins = logins.Count == 0 ? null : logins,
             Repos = repos.Count == 0 ? null : repos,
             AreaPath = Text(AreaPath, 400),
             BoardLane = Text(BoardLane, 200),
@@ -730,7 +746,7 @@ public class MakoTaskOptions
         if (BoardLane is not null) parts.Add($"lane {BoardLane}");
         if (BoardColumn is not null) parts.Add($"coluna {BoardColumn}");
         if (Tags is { Count: > 0 }) parts.Add($"tags {string.Join(", ", Tags)}");
-        if (PrAuthors is { Count: > 0 }) parts.Add($"{PrAuthors.Count} autor(es) de PR");
+        if (HasPrAuthors) parts.Add($"{(PrAuthors?.Count ?? 0) + (PrAuthorLogins?.Count ?? 0)} autor(es) de PR");
         if (Repos is { Count: > 0 }) parts.Add($"repositórios {string.Join(", ", Repos)}");
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }

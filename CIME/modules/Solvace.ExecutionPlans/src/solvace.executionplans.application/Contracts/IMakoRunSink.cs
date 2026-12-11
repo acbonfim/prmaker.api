@@ -19,4 +19,16 @@ public interface IMakoHostContext
 
     /// <summary>Uso agregado da pessoa no PRMake no dia (Brasília) de <paramref name="day"/>, em markdown curto.</summary>
     Task<string?> UsageMarkdownAsync(Guid userId, DateOnly day, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Integrações pessoais da pessoa ("Minhas integrações": DevOps, GitHub, Sentry…), lidas agora — o bloco "Seus acessos"
+    /// do pacote do Mako sai daqui. null se não deu para ler.
+    /// </summary>
+    Task<IReadOnlyList<MakoIntegrationState>?> IntegrationsAsync(Guid userId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Estado de uma integração pessoal, sem segredo: <paramref name="Problem"/> = a conexão existe mas não serve agora
+/// (renovação falhou, organização sem acesso).
+/// </summary>
+public sealed record MakoIntegrationState(string Name, bool Configured, bool Optional, string? Account, string? Problem);

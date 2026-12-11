@@ -213,20 +213,13 @@ public class MakoController(MakoApplication mako, IServiceProvider services, sol
     public Task<ActionResult<MakoTaskResponse>> TaskOptions(Guid id, [FromBody] MakoTaskOptions options, CancellationToken ct) =>
         Run<MakoTaskResponse>(async () => Ok(await mako.SetTaskOptionsAsync(await ActorAsync(ct), id, options, ct)));
 
-    /// <summary>0124: quem abriu PRs pelo PRMake nos últimos 90 dias (para escolher de quem receber os PRs para revisar).</summary>
+    /// <summary>
+    /// 0124: de quem receber os PRs para revisar — quem abriu PR pelo PRMake, as pessoas com login do GitHub conhecido e os
+    /// autores dos PRs abertos agora nos repositórios do time (sem pessoa no PRMake: pelo login).
+    /// </summary>
     [HttpGet("prs/authors")]
-    public Task<ActionResult<List<MakoPrAuthor>>> PrAuthors([FromServices] DefaultContext db, CancellationToken ct) =>
-        Run<List<MakoPrAuthor>>(async () =>
-        {
-            var me = RequireUserId();
-            var since = DateTimeOffset.UtcNow.AddDays(-90);
-            var rows = await db.PullRequestsGithub.AsNoTracking().Where(p => p.CreatedAt >= since && p.UserId != me && p.UserId != Guid.Empty)
-                .GroupBy(p => p.UserId).Select(g => new { UserId = g.Key, Prs = g.Count(), LastAt = g.Max(p => p.CreatedAt) }).ToListAsync(ct);
-            var list = new List<MakoPrAuthor>();
-            foreach (var r in rows.OrderByDescending(r => r.LastAt))
-                list.Add(new MakoPrAuthor(r.UserId, (await _users.GetFullNameAsync(r.UserId, ct)) ?? "Pessoa sem nome", r.Prs, r.LastAt));
-            return Ok(list.OrderBy(a => a.Name).ToList());
-        });
+    public Task<ActionResult<List<MakoPrAuthor>>> PrAuthors([FromServices] PrInbox inbox, CancellationToken ct) =>
+        Run<List<MakoPrAuthor>>(async () => Ok(await inbox.AuthorsAsync(RequireUserId(), ct)));
 
     // ── Consumo (0124) ───────────────────────────────────────────────────────────────────────────
 
