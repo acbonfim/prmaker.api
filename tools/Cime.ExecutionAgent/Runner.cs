@@ -32,6 +32,7 @@ public sealed class Runner(AgentConfig config)
     /// <summary>0121: aviso para o laço da VPN (pedido da tela).</summary>
     private readonly SemaphoreSlim _wakeVpn = new(0, 1);
     private RelayListener? _relay;
+    private SetupEngine _setup = null!;
 
     public async Task<int> RunAsync(CancellationToken stopping)
     {
@@ -59,6 +60,15 @@ public sealed class Runner(AgentConfig config)
         // 0048: sem mapa de repositórios (instalação antiga, executor atualizado antes das skills) → monta agora.
         _ = RepoMap.EnsureAsync(stopping);
 
+        // 0132: máquina recém-conectada pelo Permitir — a preparação automática roda uma vez, já com a tela acompanhando.
+        _setup = SetupEngine.ForMachine(config, client);
+        if (config.SetupPending)
+        {
+            config.SetupPending = false;
+            ConfigStore.Save(config);
+            _ = Task.Run(() => _setup.RunAllAsync(stopping), stopping);
+        }
+
         _relay = new RelayListener(client, Wake);
         var background = Task.WhenAll(
             _relay.RunAsync(stopping),
@@ -68,7 +78,9 @@ public sealed class Runner(AgentConfig config)
             // 0121: + "Preparar esta máquina" no painel da VPN.
             new LiveView(config, new LocalChannel([new GitHubLocal(client), new CredentialsLocal(apiBase: ConfigStore.ResolveApiBase(config)),
                 new ReposLocal(client), new VpnLocal(config.WorkerId),
-                new ClaudeLocal(config, machineKey: client.ClaudeKeyAsync)], client, config.Name)).RunAsync(stopping),
+                new ClaudeLocal(config, machineKey: client.ClaudeKeyAsync),
+                // 0132: "Preparando esta máquina" (Primeiros passos) — ferramentas, Claude Code, login, skills, PRMake no Claude, repositórios.
+                new SetupLocal(_setup)], client, config.Name)).RunAsync(stopping),
             Every(() => ReportInterval(_state), () => ReportAsync(client, stopping), stopping),
             Every(DoctorEvery, () => DoctorAsync(client, stopping), stopping, initialDelay: TimeSpan.FromSeconds(5)),
             Every(JanitorEvery, () => Worktrees.CleanAsync(config, client, stopping), stopping, initialDelay: TimeSpan.FromMinutes(2)),

@@ -40,7 +40,7 @@ public static class Service
                   <key>ThrottleInterval</key><integer>30</integer>
                   {StandardProcessType}
                   <key>EnvironmentVariables</key><dict>
-                    <key>PATH</key><string>{Xml(Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin")}</string>
+                    <key>PATH</key><string>{Xml(ServicePath.Compose(Environment.GetEnvironmentVariable("PATH"), Paths.Home, false))}</string>
                     <key>HOME</key><string>{Xml(Paths.Home)}</string>
                     <key>LANG</key><string>en_US.UTF-8</string>{ExtraEnvPlist()}
                   </dict>
@@ -65,7 +65,7 @@ public static class Service
                 ExecStart="{bin}" run
                 Restart=always
                 RestartSec=30
-                Environment="PATH={Environment.GetEnvironmentVariable("PATH")}"{ExtraEnvSystemd()}
+                Environment="PATH={ServicePath.Compose(Environment.GetEnvironmentVariable("PATH"), Paths.Home, false)}"{ExtraEnvSystemd()}
 
                 [Install]
                 WantedBy=default.target
@@ -77,7 +77,10 @@ public static class Service
         }
         if (Paths.IsWindows)
         {
-            var action = $"powershell.exe -NoProfile -WindowStyle Hidden -Command \"& '{bin.Replace("'", "''")}' run\"";
+            // 0132: o PATH completo (Git Bash, WinGet, ~/.local/bin) vai junto — a tarefa no logon herda um PATH mínimo.
+            var path = ServicePath.Compose(Environment.GetEnvironmentVariable("PATH"), Paths.Home, true,
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetEnvironmentVariable("ProgramFiles"));
+            var action = $"powershell.exe -NoProfile -WindowStyle Hidden -Command \"$env:PATH='{path.Replace("'", "''")}'; & '{bin.Replace("'", "''")}' run\"";
             var (code, output) = await Shell.RunAsync("schtasks", ["/Create", "/TN", WindowsTask, "/SC", "ONLOGON", "/TR", action, "/RL", "LIMITED", "/F"]);
             if (code != 0)
             {
@@ -224,4 +227,46 @@ public static class Service
     private static string Xml(string s) => System.Security.SecurityElement.Escape(s) ?? s;
 
     private static string GetUid() => Environment.GetEnvironmentVariable("UID") is { Length: > 0 } uid ? uid : Shell.RunAsync("id", ["-u"]).Result.Output.Trim();
+}
+
+/// <summary>
+/// 0132: PATH do serviço — o que já havia no terminal de quem instalou + os lugares onde as ferramentas costumam estar
+/// (Homebrew, /usr/local/bin, ~/.local/bin, ~/bin; no Windows o Git Bash, os atalhos do WinGet e ~/.local/bin). Instalado
+/// pelo navegador (instalador de uma linha), o PATH herdado é mínimo e o executor não acharia gh/jq/python3.
+/// </summary>
+public static class ServicePath
+{
+    public static string Compose(string? current, string home, bool windows, string? localAppData = null, string? programFiles = null)
+    {
+        var sep = windows ? ';' : ':';
+        var extra = windows
+            ? new List<string?>
+            {
+                programFiles is { Length: > 0 } pf ? Path.Combine(pf, "Git", "usr", "bin") : null,
+                programFiles is { Length: > 0 } pf2 ? Path.Combine(pf2, "Git", "cmd") : null,
+                programFiles is { Length: > 0 } pf3 ? Path.Combine(pf3, "Git", "bin") : null,
+                localAppData is { Length: > 0 } la ? Path.Combine(la, "Microsoft", "WinGet", "Links") : null,
+                localAppData is { Length: > 0 } la2 ? Path.Combine(la2, "Programs", "Git", "usr", "bin") : null,
+                localAppData is { Length: > 0 } la3 ? Path.Combine(la3, "Programs", "Git", "cmd") : null,
+                Path.Combine(home, ".local", "bin"),
+                Path.Combine(home, "bin")
+            }
+            : new List<string?>
+            {
+                "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
+                home + "/.local/bin", home + "/bin",
+                "/usr/bin", "/bin", "/usr/sbin", "/sbin"
+            };
+        var seen = new HashSet<string>(windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var result = new List<string>();
+        foreach (var dir in (current ?? string.Empty).Split(sep).Concat(extra.Where(d => d is not null)!))
+        {
+            var d = dir!.Trim();
+            if (d.Length == 0) continue;
+            var key = d.TrimEnd('/', '\\');
+            if (key.Length == 0) key = d;
+            if (seen.Add(key)) result.Add(d);
+        }
+        return string.Join(sep, result);
+    }
 }

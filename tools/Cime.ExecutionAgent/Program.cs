@@ -13,6 +13,7 @@ using Cime.ExecutionAgent;
 //   vpn [setup|status|connect|disconnect|remove]         0121: VPN pela barra do topo (prepara o motor uma vez)
 //   token [--json]                                       0130: chave curta da pessoa para as skills (no lugar do prmake-token.txt)
 //   claude [status|connect]                              0131: MCP do PRMake no Claude Code pelo login no navegador (Permitir)
+//   pair [--api URL] [--no-browser]                      0132: conecta esta máquina à conta pela tela "Permitir" (sem chave)
 //   version
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -33,6 +34,10 @@ try
         // 0130: chave curta da pessoa para as skills (pedida com a credencial do executor, guardada até perto de vencer).
         case "token":
             return await UserTokens.CliAsync(args);
+
+        // 0132: conectar esta máquina à conta (código no terminal + Permitir no navegador) — o instalador de uma linha chama.
+        case "pair":
+            return await Pairing.CliAsync(args);
 
         // 0131: autorizar o Claude Code desta máquina no PRMake (abre a página do Permitir) — o mesmo botão da tela.
         case "claude":
@@ -72,7 +77,7 @@ try
 
         case "install":
             if (ConfigStore.Load().Token is null)
-                throw new InvalidOperationException("registre a máquina antes: prmake-agent register");
+                throw new InvalidOperationException("conecte a máquina antes: prmake-agent pair");
             return await Service.InstallAsync();
 
         case "uninstall":
@@ -150,7 +155,8 @@ try
             Console.WriteLine("""
                 prmake-agent — executor do PRMake (roda a skill analisar-bug sem terminal)
 
-                  register [--name N] [--workspace DIR]   registra esta máquina (usa a api-key das skills)
+                  pair [--no-browser]                     conecta esta máquina à sua conta (Permitir no navegador)
+                  register [--name N] [--workspace DIR]   registra esta máquina (usa a api-key das skills — jeito antigo)
                   install | uninstall | status            liga/desliga o serviço do usuário
                   doctor                                  checa Claude Code, skills, api-key, repositórios e bancos
                   update                                  baixa a versão publicada pelo PRMake

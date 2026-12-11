@@ -34,6 +34,8 @@ public sealed class AgentConfig
     /// (a pessoa autorizou pelo navegador; a chave da máquina deixa de ser renovada e vence sozinha).
     /// </summary>
     public string? McpAuth { get; set; }
+    /// <summary>0132: máquina recém-conectada pelo Permitir — o serviço roda a preparação automática uma vez ao subir.</summary>
+    public bool SetupPending { get; set; }
 }
 
 public sealed class RegisterRequest

@@ -427,6 +427,13 @@ public sealed class PrmakeClient : IDisposable, ILocalTokenVerifier, IGitHubToke
         (await PostAsync("ExecutionWorker/local-token", new LocalTokenRequest { Purpose = purpose }, AgentJson.Default.LocalTokenRequest,
             AgentJson.Default.LocalTokenResponse, ct))!;
 
+    /// <summary>0132: texto de uma rota (ex.: a ferramenta das skills, <c>Skills/tool</c>); null = não veio.</summary>
+    public async Task<string?> GetTextAsync(string path, CancellationToken ct)
+    {
+        using var response = await _http.GetAsync(path, ct);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(ct) : null;
+    }
+
     /// <summary>GET simples devolvendo o status (para o doctor).</summary>
     public async Task<HttpStatusCode> ProbeAsync(string path, CancellationToken ct)
     {
