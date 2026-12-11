@@ -61,6 +61,12 @@ public interface IGitHubService
     Task<PullRequestReviewSummary> GetPullRequestReviewSummaryAsync(string repository, int number, string? me, CancellationToken cancellationToken = default);
     /// <summary>Liga/desliga o auto-merge do PR pela integração de quem clicou (o GitHub recusa quando o repositório não permite).</summary>
     Task SetAutoMergeAsync(string repository, int number, bool enabled, string? method, CancellationToken cancellationToken = default);
+    /// <summary>Regras de merge do repositório e a situação de cada PR aberto (GraphQL, 20 s de cache) — null = o GitHub não respondeu.</summary>
+    Task<RepositoryMergeInfo?> GetMergeInfoAsync(string repository, CancellationToken cancellationToken = default);
+    /// <summary>Revisão REQUEST_CHANGES ou COMMENT (com texto) pela integração pessoal de quem clicou.</summary>
+    Task<string?> ReviewPullRequestAsync(string repository, int number, string reviewEvent, string body, CancellationToken cancellationToken = default);
+    /// <summary>Fecha o PR sem mesclar, pela integração pessoal de quem clicou.</summary>
+    Task ClosePullRequestAsync(string repository, int number, CancellationToken cancellationToken = default);
     /// <summary>0133: endereço da API, token e owner da integração de quem pede (o vigia do relay lista PRs com ele).</summary>
     Task<(string ApiBase, string Token, string Owner)> GetAccessAsync(CancellationToken cancellationToken = default);
 }

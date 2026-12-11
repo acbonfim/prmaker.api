@@ -183,6 +183,45 @@ public class GitHubCodeMcpTools(
         return c;
     }
 
+    private const int MaxDiffLinesPerFile = 400;
+    private const int MaxDiffChars = 150_000;
+
+    [McpServerTool(Name = "prmake_pr_diff", ReadOnly = true)]
+    [Description("Diff completo de um PR aberto no GitHub (o mesmo do 'Files changed'), com a integracao do GitHub de quem pediu — " +
+                 "arquivos, +/- e o patch de cada um (ate 400 linhas por arquivo). Use para revisar um PR: leia o diff aqui, confira as " +
+                 "regras na Base Solvace e leia o arquivo inteiro com prmake_github_file (branch = a de origem do PR) quando precisar do contexto.")]
+    public Task<string> PullRequestDiff(string card,
+        [Description("Repositorio (ex.: edv-solvace)")] string repository,
+        [Description("Numero do PR")] int number,
+        CancellationToken ct = default) => Safe(async () =>
+    {
+        Card(card);
+        var github = GitHub();
+        var pr = (await github.ListOpenPullRequestsAsync(repository, ct)).FirstOrDefault(p => p.Number == number)
+                 ?? throw new McpException($"PR #{number} nao esta aberto em {repository}.");
+        var diff = await github.CompareRefsDiffAsync(pr.Base, pr.Head, ct, repository);
+        if (diff is null || !string.IsNullOrEmpty(diff.Error)) throw new McpException(diff?.Error is { Length: > 0 } e ? e : "O GitHub nao devolveu o diff.");
+        var sb = new StringBuilder();
+        sb.AppendLine($"PR #{pr.Number} {pr.Title} — {repository}: {pr.Head} -> {pr.Base} (por {pr.Author}) {pr.Url}");
+        sb.AppendLine($"{diff.Files.Length} arquivo(s), +{diff.Files.Sum(f => f.Additions)} -{diff.Files.Sum(f => f.Deletions)}, {diff.TotalCommits} commit(s)");
+        foreach (var f in diff.Files)
+        {
+            if (sb.Length > MaxDiffChars)
+            {
+                sb.AppendLine($"\n[diff cortado — faltam arquivos; leia-os com prmake_github_file na branch {pr.Head}]");
+                break;
+            }
+            sb.AppendLine().AppendLine($"### {f.Status} {f.Filename} (+{f.Additions} -{f.Deletions})");
+            if (string.IsNullOrEmpty(f.Patch)) { sb.AppendLine("(sem patch de texto: binario ou grande demais)"); continue; }
+            var lines = f.Patch.Split('\n');
+            sb.AppendLine("```diff");
+            foreach (var l in lines.Take(MaxDiffLinesPerFile)) sb.AppendLine(l.TrimEnd('\r'));
+            sb.AppendLine("```");
+            if (lines.Length > MaxDiffLinesPerFile) sb.AppendLine($"[+{lines.Length - MaxDiffLinesPerFile} linhas — leia o arquivo com prmake_github_file]");
+        }
+        return sb.ToString();
+    });
+
     /// <summary>Resolvido tarde: sem plugin do GitHub (ou sem a integração pessoal) o erro sai claro na ferramenta.</summary>
     private IGitHubService GitHub() => services.GetRequiredService<IGitHubService>();
 

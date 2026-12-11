@@ -157,6 +157,7 @@ public partial class GitHubService
         foreach (var key in EtagCache.Keys.Where(k => k.StartsWith(_tokenScope + "|", StringComparison.Ordinal)
                                                    && k.Contains($"repos/{owner}/{repo}/pulls?", StringComparison.OrdinalIgnoreCase)))
             EtagCache.TryRemove(key, out _);
+        ForgetMergeInfo(owner, repo);
     }
 
     public static string AutoMergeMessage(string error) =>
@@ -168,6 +169,14 @@ public partial class GitHubService
 
     private async Task<string?> RunGraphQlAsync(string query, object variables, CancellationToken cancellationToken)
     {
+        var (data, error) = await GraphQlAsync(query, variables, cancellationToken);
+        data?.Dispose();
+        return error;
+    }
+
+    /// <summary>GraphQL com o token de quem pede: o <c>data</c> (quem chama descarta) ou o erro do GitHub.</summary>
+    private async Task<(JsonDocument? Data, string? Error)> GraphQlAsync(string query, object variables, CancellationToken cancellationToken)
+    {
         var graphqlUrl = string.Equals(_apiBase.Host, Octokit.GitHubClient.GitHubApiUrl.Host, StringComparison.OrdinalIgnoreCase)
             ? new Uri(Octokit.GitHubClient.GitHubApiUrl, "graphql")
             : new Uri(_apiBase.GetLeftPart(UriPartial.Authority) + "/api/graphql");
@@ -177,16 +186,29 @@ public partial class GitHubService
         };
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
         request.Headers.UserAgent.ParseAdd("SolvacePRForm");
+        // mergeStateStatus ainda pede o preview no GitHub Enterprise mais antigo (no github.com o cabeçalho é ignorado).
+        request.Headers.Accept.ParseAdd("application/vnd.github.merge-info-preview+json");
         var http = _httpClientFactory.CreateClient();
         http.Timeout = TimeSpan.FromSeconds(30);
         using var response = await http.SendAsync(request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode) return $"GitHub {(int)response.StatusCode}: {Truncate(body, 300)}";
-        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+        if (!response.IsSuccessStatusCode) return (null, $"GitHub {(int)response.StatusCode}: {Truncate(body, 300)}");
+        var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
         if (doc.RootElement.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array && errors.GetArrayLength() > 0)
-            return string.Join("; ", errors.EnumerateArray().Select(e => e.TryGetProperty("message", out var msg) ? msg.GetString() : null)
+        {
+            var message = string.Join("; ", errors.EnumerateArray().Select(e => e.TryGetProperty("message", out var msg) ? msg.GetString() : null)
                 .Where(x => !string.IsNullOrWhiteSpace(x)));
-        return null;
+            doc.Dispose();
+            return (null, message);
+        }
+        if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+        {
+            doc.Dispose();
+            return (null, null);
+        }
+        var result = JsonDocument.Parse(data.GetRawText());
+        doc.Dispose();
+        return (result, null);
     }
 
     /// <summary>GET com ETag: 304 = a resposta guardada (sem gastar o limite do GitHub).</summary>

@@ -13,6 +13,7 @@ public partial class GitHubService
         var (owner, repo) = ResolveRepository(repository);
         using var review = await RestAsync(HttpMethod.Post, $"repos/{owner}/{repo}/pulls/{number}/reviews",
             new { @event = "APPROVE", body = string.IsNullOrWhiteSpace(body) ? "Aprovado pelo PRMake." : body.Trim() }, cancellationToken);
+        ForgetMergeInfo(owner, repo);
         return Str(review.RootElement, "html_url");
     }
 
@@ -24,6 +25,7 @@ public partial class GitHubService
         var m = (method ?? "merge").Trim().ToLowerInvariant();
         if (m is not ("merge" or "squash" or "rebase")) m = "merge";
         using var merged = await RestAsync(HttpMethod.Put, $"repos/{owner}/{repo}/pulls/{number}/merge", new { merge_method = m }, cancellationToken);
+        ForgetMergeInfo(owner, repo);
         return Str(merged.RootElement, "sha");
     }
 }

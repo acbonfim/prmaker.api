@@ -58,6 +58,28 @@ public class CaseChoiceAnswer
 }
 
 /// <summary>
+/// Revisão de PR pelo Mako: a escolha traz o PR e os botões fixos (aprovar, pedir mudanças, comentar, fechar, nada). O clique abre na
+/// tela a caixa de comentário com a análise e a ação vai ao GitHub pela integração pessoal de quem clicou — o especialista nunca
+/// aprova nem fecha; a resposta chega a ele como "já feito".
+/// </summary>
+public class CaseChoicePr
+{
+    public const string Approve = "approve";
+    public const string RequestChanges = "request-changes";
+    public const string Comment = "comment";
+    public const string Close = "close";
+    public const string Nothing = "none";
+
+    public string Repository { get; set; } = string.Empty;
+    public int Number { get; set; }
+    public string? Url { get; set; }
+    /// <summary>O que a análise recomenda (approve | request-changes | comment | close).</summary>
+    public string? Recommend { get; set; }
+
+    public static bool IsAction(string id) => id is Approve or RequestChanges or Comment or Close;
+}
+
+/// <summary>
 /// 0107: escolha clicável numa mensagem do especialista — botões com o texto do que vai acontecer, escolha única,
 /// checklist ou lista suspensa. A pessoa responde clicando (uma resposta por escolha); a resposta vira mensagem dela e
 /// chama o especialista. Escolha nova do especialista fecha as anteriores ainda abertas.
@@ -79,14 +101,18 @@ public partial class CaseChoice
     public bool AllowOther { get; set; }
     public string? OtherLabel { get; set; }
     public CaseChoiceAnswer? Answer { get; set; }
+    /// <summary>Revisão de PR: a escolha age no GitHub pela tela (ver <see cref="CaseChoicePr"/>).</summary>
+    public CaseChoicePr? Pr { get; set; }
     /// <summary>Fechada sem resposta (o especialista mandou uma escolha mais nova).</summary>
     public DateTimeOffset? ClosedAt { get; set; }
 
     public bool IsOpen => Answer is null && ClosedAt is null;
 
     /// <summary>Valida e normaliza o que o especialista mandou (ids gerados quando faltam, textos cortados).</summary>
-    public static CaseChoice Create(string? mode, string? question, IEnumerable<CaseChoiceOption>? options, bool allowOther, string? otherLabel)
+    public static CaseChoice Create(string? mode, string? question, IEnumerable<CaseChoiceOption>? options, bool allowOther, string? otherLabel,
+        CaseChoicePr? pr = null)
     {
+        if (pr is not null) return ForPullRequest(question, pr);
         var m = CaseChoiceMode.Normalize(mode);
         var list = (options ?? []).Where(o => o is not null && !string.IsNullOrWhiteSpace(o.Label)).ToList();
         var max = m switch { CaseChoiceMode.Buttons => MaxButtons, CaseChoiceMode.Select => MaxSelectOptions, _ => MaxOptions };
@@ -127,6 +153,42 @@ public partial class CaseChoice
             Options = normalized,
             AllowOther = allowOther,
             OtherLabel = allowOther ? (string.IsNullOrEmpty(other) ? "Outra resposta" : Cut(other, MaxLabelLength)) : null
+        };
+    }
+
+    /// <summary>Botões fixos da revisão de PR (o recomendado em destaque); repositório e número obrigatórios.</summary>
+    private static CaseChoice ForPullRequest(string? question, CaseChoicePr pr)
+    {
+        var repository = (pr.Repository ?? string.Empty).Trim();
+        if (repository.Length == 0 || pr.Number <= 0) throw new DomainException("Revisão de PR: informe pr.repository e pr.number.");
+        var recommend = (pr.Recommend ?? string.Empty).Trim().ToLowerInvariant().Replace('_', '-') switch
+        {
+            "approve" or "aprovar" => CaseChoicePr.Approve,
+            "request-changes" or "changes" or "reject" or "rejeitar" => CaseChoicePr.RequestChanges,
+            "comment" or "comentar" => CaseChoicePr.Comment,
+            "close" or "fechar" => CaseChoicePr.Close,
+            _ => null
+        };
+        CaseChoiceOption Option(string id, string label, string detail, string style) =>
+            new() { Id = id, Label = label, Detail = detail, Style = id == recommend ? CaseChoiceStyle.Primary : style, Recommended = id == recommend };
+        var q = question?.Trim();
+        return new CaseChoice
+        {
+            Mode = CaseChoiceMode.Buttons,
+            Question = string.IsNullOrEmpty(q) ? $"O que fazer no PR #{pr.Number}? A análise vai para a conversa do PR." : Cut(q, MaxQuestionLength),
+            Options =
+            [
+                Option(CaseChoicePr.Approve, "Aprovar", "Aprova no GitHub com a sua conta; a análise vai no corpo da revisão.", CaseChoiceStyle.Neutral),
+                Option(CaseChoicePr.RequestChanges, "Pedir mudanças", "Request changes no GitHub com a análise.", CaseChoiceStyle.Danger),
+                Option(CaseChoicePr.Comment, "Só comentar", "Publica a análise na conversa do PR sem aprovar nem bloquear.", CaseChoiceStyle.Neutral),
+                Option(CaseChoicePr.Close, "Fechar o PR", "Fecha sem mesclar, com a análise como comentário.", CaseChoiceStyle.Danger),
+                new CaseChoiceOption { Id = CaseChoicePr.Nothing, Label = "Não fazer nada", Style = CaseChoiceStyle.Neutral }
+            ],
+            Pr = new CaseChoicePr
+            {
+                Repository = Cut(repository, 200), Number = pr.Number, Recommend = recommend,
+                Url = string.IsNullOrWhiteSpace(pr.Url) ? null : Cut(pr.Url.Trim(), 500)
+            }
         };
     }
 

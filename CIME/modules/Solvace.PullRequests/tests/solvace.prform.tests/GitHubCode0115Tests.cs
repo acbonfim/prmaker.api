@@ -93,7 +93,7 @@ public class GitHubCode0115Tests
         var names = typeof(GitHubCodeMcpTools).GetMethods()
             .Select(m => m.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>()?.Name)
             .Where(n => n is not null).ToList();
-        Assert.Equal(["prmake_github_search", "prmake_github_file", "prmake_github_code_ref"], names);
+        Assert.Equal(["prmake_github_search", "prmake_github_file", "prmake_github_code_ref", "prmake_pr_diff"], names);
     }
 
     [Theory]

@@ -38,6 +38,8 @@ public sealed class PrInboxItem
     public bool ReviewRequested { get; set; }
     public bool Mine { get; set; }
     public PullRequestReviewSummary? Reviews { get; set; }
+    /// <summary>O que o GitHub deixa fazer agora (aprovar, mesclar, auto-merge, fechar…) e por quê.</summary>
+    public PrInboxRules? Rules { get; set; }
 
     /// <summary>Assinatura no feed do Mako: o PR do PRMake mantém a de antes (<c>pr:{id}</c>).</summary>
     public string Signature => PrId is { } id ? $"pr:{id}" : PrInbox.GitHubSignature(Repository, Number);
@@ -175,6 +177,22 @@ public sealed partial class PrInbox(IGitHubService github, DefaultContext db, IM
                 finally { rgate.Release(); }
             }));
         }
+
+        // As regras do GitHub para os botões: uma consulta por repositório com PR na tela.
+        var rules = new ConcurrentDictionary<string, RepositoryMergeInfo?>(StringComparer.OrdinalIgnoreCase);
+        if (reviews)
+        {
+            using var mgate = new SemaphoreSlim(4);
+            await Task.WhenAll(result.ToReview.Concat(result.Mine).Select(i => i.Repository).Distinct(StringComparer.OrdinalIgnoreCase).Select(async repo =>
+            {
+                await mgate.WaitAsync(ct);
+                try { rules[repo] = await github.GetMergeInfoAsync(repo, ct); }
+                catch (Exception e) when (e is not OperationCanceledException) { logger.LogDebug(e, "Regras de merge de {Repo} indisponíveis", repo); }
+                finally { mgate.Release(); }
+            }));
+        }
+        foreach (var item in result.ToReview.Concat(result.Mine))
+            item.Rules = PrInboxRules.Of(item, rules.TryGetValue(item.Repository, out var info) ? info : null);
         return result;
     }
 

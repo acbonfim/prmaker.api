@@ -44,3 +44,29 @@ front 4233): `e2e_0133.py` 41/41, `e2e_relay.py` 11/11 (PR novo no feed em ~60 s
 Achado no caminho: `GitHub/compare` devolvia 400 sempre (`Error` começa como `""`) — o "Ver diff" do feed nunca abria.
 O monitor "PRs para revisar" passou a valer também para `user` (a barra mostra os PRs aos devs); ligado por padrão só para
 support/admin, como antes.
+
+## Ajustes da caixa de PRs (2026-12-11, 2ª rodada)
+
+Pedido: botões seguindo as regras do GitHub (merge só depois da aprovação, conforme a branch); "Ver diff" no modal grande;
+botão Aprovar ▾ (mesclar, auto-merge, pedir mudanças, comentar, fechar) com caixa de comentário markdown + visualizar;
+"Revisar com IA" completo (Base Solvace, banco quando precisa, código) terminando com a decisão e a análise no PR; ícone de
+atualizar girando fora do eixo.
+
+- **Regras do GitHub** — `GitHubService.GetMergeInfoAsync` (GraphQL por repositório, 20 s de cache, limpo a cada ação):
+  `reviewDecision`, `mergeStateStatus`, métodos liberados, auto-merge e `viewerPermission`. `PrInboxRules.Of` traduz em
+  ok/motivo por ação (`PrInboxItem.Rules`): branch que exige aprovação bloqueia o merge ("A branch X exige aprovação antes do
+  merge"), conflitos, desatualizada, rascunho, PR próprio (não aprova nem pede mudanças), sem escrita (não mescla), auto-merge
+  só quando falta algo. Sem resposta do GitHub, libera e o GitHub decide na hora.
+- **Ações** — `PrInbox/request-changes`, `comment` (revisões com texto obrigatório) e `close`; aprovar leva o texto no corpo
+  da revisão; fechar publica o comentário na conversa antes; mesclar e auto-merge, depois que o GitHub aceitou (recusado, não
+  sobra comentário). Escritas novas
+  (`ReviewPullRequestAsync`, `ClosePullRequestAsync`) também só com a integração pessoal.
+- **Revisar com IA** — `prmake_pr_diff` (diff do PR, leitura); o pedido manda Base Solvace → banco só SELECT → código e termina
+  com `prmake_case_reply` + `choice.pr`: botões fixos (Aprovar, Pedir mudanças, Só comentar, Fechar, Nada). O clique abre na
+  tela a caixa de comentário com a análise e a ação vai ao GitHub com a conta de quem clica; o Mako recebe "já feito".
+- **Front** — `app-pr-actions` (botão dividido), `PrActionDialogComponent` (Escrever/Visualizar, barra de markdown, método do
+  merge, ⌘+Enter), `PrDiffDialogComponent` (lista de arquivos, destaque de sintaxe, unificado/lado a lado, visto, rodapé com
+  as ações); o feed do Mako usa os mesmos. Atualizar: o próprio ícone gira (`wie-spin`, keyframes globais).
+
+Testes: unit 1094 (API) e specs do front da caixa; harness `e2e_regras.py` 21/21, `e2e/ui_regras.mjs` 28/28, `e2e_0133.py`
+41/41, `e2e_autores.py` 11/11, `e2e_global.py` 6/6, `e2e/ui_0133.mjs` 23/23.

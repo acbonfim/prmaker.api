@@ -61,6 +61,9 @@ public class GitHubPersonalWrites0133Tests
         [(Func<GitHubService, Task>)(s => s.CreatePullRequestAsync("hotfix/1", "master", "t", false, null))],
         [(Func<GitHubService, Task>)(s => s.UpdatePullRequestAsync("edv-solvace", 1, "t", null))],
         [(Func<GitHubService, Task>)(s => s.SetPullRequestStatusAsync("edv-solvace", 1, "CLOSED"))],
+        [(Func<GitHubService, Task>)(s => s.ReviewPullRequestAsync("edv-solvace", 1, "REQUEST_CHANGES", "ajuste"))],
+        [(Func<GitHubService, Task>)(s => s.ReviewPullRequestAsync("edv-solvace", 1, "COMMENT", "oi"))],
+        [(Func<GitHubService, Task>)(s => s.ClosePullRequestAsync("edv-solvace", 1))],
     ];
 
     [Theory]
