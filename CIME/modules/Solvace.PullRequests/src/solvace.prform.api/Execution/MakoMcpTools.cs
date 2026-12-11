@@ -97,13 +97,16 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
         });
 
     [McpServerTool(Name = "prmake_mako_tasks")]
-    [Description("Tarefas do Mako (agendadas, recorrentes, monitores). action: list | templates | create | update | enable | disable | delete | run | skip. " +
+    [Description("Tarefas do Mako (agendadas, recorrentes, monitores). action: list | templates | authors | create | update | enable | disable | delete | run | skip. " +
                  "create/update: title, instruction (o que voce vai fazer quando chegar a hora — completo, com o texto colado pela pessoa), " +
                  "kind (once = uma vez em 'at' | recurring = repete; roda no executor), at (ISO-8601 com fuso; sem fuso = Brasilia; ou +2h30m, +1d), " +
                  "every (daily|weekdays|weekly|hours), time (HH:mm Brasilia), weekdays ('1,3,5' — 0 domingo), hours (a cada N horas), " +
                  "level (light|standard|heavy — o modelo da execucao; padrao standard). template: ativa uma tarefa pronta pela chave (ver templates). " +
                  "options (JSON) — filtros dos monitores do servidor (sem dono, aguardando, parados, mencoes, SLA): {\"areaPath\":\"Projeto\\\\Time\", " +
-                 "\"boardLane\":\"squad sustain\",\"boardColumn\":\"...\",\"tags\":[\"...\"]}; no de PRs: {\"prAuthors\":[guid]}. " +
+                 "\"boardLane\":\"squad sustain\",\"boardColumn\":\"...\",\"tags\":[\"...\"]}; no de PRs: {\"prAuthors\":[userId],\"prAuthorLogins\":[login do GitHub]} — " +
+                 "a pessoa fala NOMES: chame action=authors (todas as pessoas que abrem PR no time: name, userId, login, PRs abertos), ache cada " +
+                 "nome ali (com userId -> prAuthors; sem userId -> prAuthorLogins), mande a lista COMPLETA (substitui a anterior) e diga quem " +
+                 "nao achou — nunca chute nem peca GUID a pessoa. " +
                  "Para ESTREITAR um monitor (ex.: so a lane X), use update com options no monitor que ja existe — nao desligue o monitor " +
                  "nem crie tarefa de IA no lugar. update nao muda o ligado/desligado (use enable/disable). " +
                  "Confirme com a pessoa o horario antes de criar.")]
@@ -119,6 +122,8 @@ public class MakoMcpTools(MakoApplication mako, IHttpContextAccessor http, IServ
             {
                 case "list":
                     return Serialize(await mako.TasksAsync(actor, ct));
+                case "authors":
+                    return Serialize(await services.GetRequiredService<solvace.prform.Mako.PrInbox>().AuthorsAsync(owner, ct));
                 case "templates":
                     return Serialize((await mako.SuggestionsAsync(actor, ct)).Templates.Select(t => new { t.Key, t.Title, t.Description, t.ScheduleText, t.Active, t.Recommended }));
                 case "create" when !string.IsNullOrWhiteSpace(template):
