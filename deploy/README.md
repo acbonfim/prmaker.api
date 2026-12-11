@@ -95,6 +95,16 @@ cime-pullrequest ──POST /publish (X-Relay-Key)──▶ relay ──▶ grup
 - **Rollback**: `RealTime__Mode = InProcess` e, na `cime-pullrequest`, `max_instances = 1`,
   `timeout = 3600`, `session_affinity = true` (hub volta para a API, com o custo de antes).
 
+### Vigia do Mako no relay (0133, 2026-12-11)
+
+O relay (sempre ligado no MonsterASP) roda o `MakoWatcher`: a cada minuto lista os PRs abertos dos repositórios do time no
+GitHub (com `If-None-Match` — o 304 não gasta o limite) e os cards alterados no DevOps (uma WIQL) e só acorda a API
+(`POST api/v1/MakoWatch/wake`, cabeçalho `X-Relay-Key`) quando algo mudou: PR na hora, cards no máximo a cada 5 min e, sem
+mudança nenhuma, um batimento a cada 30 min. A API varre os monitores do Mako de cada pessoa com a identidade dela e avisa
+em tempo real. A configuração (repositórios e tokens de leitura) vem de `GET api/v1/MakoWatch/config` com a mesma chave.
+Nada novo para configurar: usa a `RealTime:RelayKey` que já existe e `MakoWatch:ApiBaseUrl` (padrão
+`https://api.softhouse.app.br/api/v1/` no `appsettings.json` do relay). Estado em `GET /health` do relay (`makoWatch`).
+
 ### Tempo real pelo Pub/Sub (2026-11-25)
 
 De parte dos IPs de saída do Cloud Run o relay **não abre conexão TCP** (o `POST /publish` estoura o tempo de

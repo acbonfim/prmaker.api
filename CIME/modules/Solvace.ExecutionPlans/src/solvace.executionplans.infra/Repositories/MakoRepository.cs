@@ -160,4 +160,28 @@ public class MakoRepository(ExecutionPlanContext context) : IMakoRepository
     }
 
     public void ClearTracking() => context.ChangeTracker.Clear();
+
+    // ── 0133: varredura do servidor ──────────────────────────────────────────────────────────────
+
+    public Task<List<MakoProfile>> GetSweepCandidatesAsync(DateTimeOffset cutoff, int take, CancellationToken ct) =>
+        context.MakoProfiles.AsNoTracking()
+            .Where(p => (p.SweptAt == null || p.SweptAt < cutoff)
+                        && context.MakoTasks.Any(t => t.UserId == p.UserId && t.Enabled && t.Kind == MakoValues.TaskKind.Monitor))
+            .OrderBy(p => p.SweptAt.HasValue).ThenBy(p => p.SweptAt).Take(take).ToListAsync(ct);
+
+    public async Task<bool> ClaimSweepAsync(Guid userId, DateTimeOffset cutoff, DateTimeOffset now, CancellationToken ct) =>
+        await context.MakoProfiles.Where(p => p.UserId == userId && (p.SweptAt == null || p.SweptAt < cutoff))
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.SweptAt, now), ct) == 1;
+
+    public async Task<Dictionary<Guid, string>> GetGitHubLoginsAsync(CancellationToken ct) =>
+        (await context.MakoProfiles.AsNoTracking().Where(p => p.GitHubLogin != null).Select(p => new { p.UserId, p.GitHubLogin }).ToListAsync(ct))
+        .ToDictionary(p => p.UserId, p => p.GitHubLogin!);
+
+    public Task<List<MakoTask>> GetEnabledTasksOfTemplateAsync(string templateKey, CancellationToken ct) =>
+        context.MakoTasks.AsNoTracking().Where(t => t.TemplateKey == templateKey && t.Enabled).OrderByDescending(t => t.LastRunAt).Take(500).ToListAsync(ct);
+
+    public Task<List<MakoFeedItem>> GetOpenRemindersAsync(Guid userId, CancellationToken ct) =>
+        context.MakoFeedItems.Where(f => f.UserId == userId && f.Kind == MakoValues.FeedKind.Reminder && f.ResolvedAt == null
+                                         && f.DismissedAt == null && f.WidgetJson != null)
+            .OrderByDescending(f => f.BumpedAt).Take(100).ToListAsync(ct);
 }

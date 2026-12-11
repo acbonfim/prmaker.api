@@ -1,0 +1,194 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using solvace.executionplans.application.Contracts;
+using solvace.executionplans.domain.Entities;
+using solvace.github.application.Contract;
+using solvace.github.domain.Responses;
+using solvace.prform.Infra.Contexts;
+
+namespace solvace.prform.Mako;
+
+/// <summary>Um PR aberto na caixa de PRs (barra do topo e monitor "PRs para revisar").</summary>
+public sealed class PrInboxItem
+{
+    public string Repository { get; set; } = string.Empty;
+    public int Number { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    /// <summary>Login do GitHub de quem abriu.</summary>
+    public string Author { get; set; } = string.Empty;
+    /// <summary>Nome no PRMake (quando sabemos quem é) ou o login.</summary>
+    public string AuthorName { get; set; } = string.Empty;
+    public Guid? AuthorUserId { get; set; }
+    public string? AuthorAvatar { get; set; }
+    public string Source { get; set; } = string.Empty;
+    public string Target { get; set; } = string.Empty;
+    public bool Draft { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string? Card { get; set; }
+    /// <summary>Registro do PR no PRMake (aberto pelo PRMake); null = aberto direto no GitHub.</summary>
+    public int? PrId { get; set; }
+    public string? AutoMerge { get; set; }
+    public string? AutoMergeBy { get; set; }
+    public List<string> RequestedReviewers { get; set; } = [];
+    /// <summary>Pediram a sua revisão no GitHub.</summary>
+    public bool ReviewRequested { get; set; }
+    public bool Mine { get; set; }
+    public PullRequestReviewSummary? Reviews { get; set; }
+
+    /// <summary>Assinatura no feed do Mako: o PR do PRMake mantém a de antes (<c>pr:{id}</c>).</summary>
+    public string Signature => PrId is { } id ? $"pr:{id}" : PrInbox.GitHubSignature(Repository, Number);
+}
+
+public sealed class PrInboxResponse
+{
+    /// <summary>PRs de outras pessoas do time, abertos e fora de rascunho — os mais novos primeiro.</summary>
+    public List<PrInboxItem> ToReview { get; set; } = [];
+    /// <summary>Os seus PRs abertos (para acompanhar aprovação, mesclar, auto-merge).</summary>
+    public List<PrInboxItem> Mine { get; set; } = [];
+    public List<string> Repos { get; set; } = [];
+    /// <summary>Repositórios que o GitHub não deixou ler (sem acesso, renomeado).</summary>
+    public List<string> Errors { get; set; } = [];
+    public string? Viewer { get; set; }
+    /// <summary>Os filtros do Mako aplicados ("2 autor(es) de PR · repositórios x").</summary>
+    public string? Filters { get; set; }
+    public DateTimeOffset CheckedAt { get; set; }
+}
+
+/// <summary>
+/// 0133: caixa de PRs — os PRs abertos nos repositórios do time, inclusive os abertos direto no GitHub (antes só os do PRMake
+/// chegavam ao Mako), com os filtros do monitor "PRs para revisar" (autores, repositórios). Lê pela integração do GitHub de quem
+/// pede, com ETag (o 304 não gasta o limite) — dá para olhar a cada minuto.
+/// </summary>
+public sealed partial class PrInbox(IGitHubService github, DefaultContext db, IMakoRepository mako,
+    solvace.timeline.application.Contracts.IUserRepository users, ILogger<PrInbox> logger)
+{
+    /// <summary>Repositórios do time: os que tiveram PR pelo PRMake nestes dias.</summary>
+    public static readonly TimeSpan TeamWindow = TimeSpan.FromDays(90);
+    public const int MaxRepos = 20;
+    public const int MaxReviews = 40;
+    private static readonly ConcurrentDictionary<string, (List<string> Repos, DateTimeOffset At)> TeamCache = new();
+
+    public static string GitHubSignature(string repository, int number) => $"gh:{Short(repository).ToLowerInvariant()}#{number}";
+
+    public static string Short(string repository) =>
+        repository.Contains('/') ? repository[(repository.LastIndexOf('/') + 1)..] : repository;
+
+    /// <summary>Repositórios do time (os com PR pelo PRMake nos últimos 90 dias, os mais usados primeiro) — cache de 10 min.</summary>
+    public async Task<List<string>> TeamReposAsync(CancellationToken ct)
+    {
+        if (TeamCache.TryGetValue("team", out var c) && DateTimeOffset.UtcNow - c.At < TimeSpan.FromMinutes(10)) return c.Repos;
+        var since = DateTimeOffset.UtcNow - TeamWindow;
+        var rows = await db.PullRequestsGithub.AsNoTracking().Where(p => p.CreatedAt >= since && p.RepositoryId != "")
+            .GroupBy(p => p.RepositoryId).Select(g => new { Repo = g.Key, Count = g.Count() }).ToListAsync(ct);
+        var repos = rows.OrderByDescending(r => r.Count).Select(r => r.Repo.Trim())
+            .DistinctBy(r => Short(r).ToLowerInvariant()).Take(MaxRepos).ToList();
+        TeamCache["team"] = (repos, DateTimeOffset.UtcNow);
+        return repos;
+    }
+
+    /// <summary>
+    /// A caixa de <paramref name="me"/>: PRs abertos dos repositórios (os do filtro ou os do time), separados em "para revisar"
+    /// (de outras pessoas, sem rascunho, dos autores escolhidos) e "seus". <paramref name="reviews"/> lê a revisão de cada um.
+    /// </summary>
+    public async Task<PrInboxResponse> ListAsync(Guid me, MakoTaskOptions options, bool reviews, CancellationToken ct)
+    {
+        var repos = options.Repos is { Count: > 0 } chosen ? chosen.ToList() : await TeamReposAsync(ct);
+        var result = new PrInboxResponse { Repos = repos, Filters = options.Describe(), CheckedAt = DateTimeOffset.UtcNow };
+        if (repos.Count == 0) return result;
+        // A primeira chamada resolve a integração (fora do paralelo: o serviço guarda o cliente).
+        result.Viewer = await github.GetViewerLoginAsync(ct);
+
+        var open = new ConcurrentBag<OpenPullRequestResponse>();
+        var errors = new ConcurrentBag<string>();
+        using var gate = new SemaphoreSlim(4);
+        await Task.WhenAll(repos.Select(async repo =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                foreach (var pr in await github.ListOpenPullRequestsAsync(repo, ct)) open.Add(pr);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogInformation(e, "0133: PRs abertos de {Repo} indisponíveis", repo);
+                errors.Add(repo);
+            }
+            finally { gate.Release(); }
+        }));
+        result.Errors = errors.OrderBy(e => e).ToList();
+        if (open.IsEmpty) return result;
+
+        // PRs abertos pelo PRMake: o registro (card, quem abriu) — casados por repositório (nome) + número.
+        var numbers = open.Select(p => p.Number).Distinct().ToList();
+        var prmake = (await db.PullRequestsGithub.AsNoTracking()
+                .Where(p => p.GithubPrNumber != null && numbers.Contains(p.GithubPrNumber.Value))
+                .Select(p => new { p.Id, p.RepositoryId, Number = p.GithubPrNumber!.Value, p.CardNumber, p.UserId, p.CreatedAt })
+                .ToListAsync(ct))
+            .GroupBy(p => (Short(p.RepositoryId).ToLowerInvariant(), p.Number))
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.CreatedAt).First());
+        // Login do GitHub → pessoa do PRMake (aprendido pela varredura e pelos PRs do PRMake).
+        var byLogin = (await mako.GetGitHubLoginsAsync(ct))
+            .GroupBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<Guid, string?>();
+        var authors = options.PrAuthors is { Count: > 0 } a ? a.ToHashSet() : null;
+
+        foreach (var pr in open.OrderByDescending(p => p.CreatedAt))
+        {
+            prmake.TryGetValue((Short(pr.Repository).ToLowerInvariant(), pr.Number), out var row);
+            Guid? who = row?.UserId is { } u && u != Guid.Empty ? u : byLogin.TryGetValue(pr.Author, out var l) ? l : null;
+            var mine = who == me || (result.Viewer is { Length: > 0 } v && string.Equals(v, pr.Author, StringComparison.OrdinalIgnoreCase));
+            if (!mine && (pr.Draft || (authors is not null && (who is null || !authors.Contains(who.Value))))) continue;
+            string? name = null;
+            if (who is { } id)
+            {
+                if (!names.TryGetValue(id, out name))
+                {
+                    try { name = await users.GetFullNameAsync(id, ct); }
+                    catch (Exception e) when (e is not OperationCanceledException) { name = null; }
+                    names[id] = name;
+                }
+            }
+            var item = new PrInboxItem
+            {
+                Repository = pr.Repository, Number = pr.Number, Title = pr.Title, Url = pr.Url, Author = pr.Author,
+                AuthorName = string.IsNullOrWhiteSpace(name) ? pr.Author : name.Trim(), AuthorUserId = who, AuthorAvatar = pr.AuthorAvatar,
+                Source = pr.Head, Target = pr.Base, Draft = pr.Draft, CreatedAt = pr.CreatedAt, UpdatedAt = pr.UpdatedAt,
+                Card = row?.CardNumber is { Length: > 0 } card ? card : CardOf(pr.Head, pr.Title), PrId = row?.Id,
+                AutoMerge = pr.AutoMerge, AutoMergeBy = pr.AutoMergeBy, RequestedReviewers = pr.RequestedReviewers,
+                ReviewRequested = result.Viewer is { Length: > 0 } vw && pr.RequestedReviewers.Contains(vw, StringComparer.OrdinalIgnoreCase),
+                Mine = mine
+            };
+            (mine ? result.Mine : result.ToReview).Add(item);
+        }
+
+        if (reviews)
+        {
+            using var rgate = new SemaphoreSlim(4);
+            await Task.WhenAll(result.ToReview.Concat(result.Mine).Take(MaxReviews).Select(async item =>
+            {
+                await rgate.WaitAsync(ct);
+                try { item.Reviews = await github.GetPullRequestReviewSummaryAsync(item.Repository, item.Number, result.Viewer, ct); }
+                catch (Exception e) when (e is not OperationCanceledException) { logger.LogDebug(e, "0133: revisões do PR indisponíveis"); }
+                finally { rgate.Release(); }
+            }));
+        }
+        return result;
+    }
+
+    /// <summary>Card pelo nome da branch (hotfix/12345, bugfix/…, feature/…) ou pelo título (AB#12345).</summary>
+    public static string? CardOf(string? branch, string? title)
+    {
+        if (branch is { Length: > 0 } && BranchCard().Match(branch) is { Success: true } b) return b.Groups[1].Value;
+        if (title is { Length: > 0 } && TitleCard().Match(title) is { Success: true } t) return t.Groups[1].Value;
+        return null;
+    }
+
+    [GeneratedRegex(@"(?:^|/)(?:hotfix|bugfix|feature|fix|story|us|bug)[/_-](\d{4,7})(?:\D|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex BranchCard();
+
+    [GeneratedRegex(@"(?:AB#|#|\b)(\d{5,7})\b")]
+    private static partial Regex TitleCard();
+}

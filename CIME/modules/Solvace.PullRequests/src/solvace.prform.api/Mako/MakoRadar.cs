@@ -23,7 +23,7 @@ public sealed class MakoRadarException(string message, Exception? inner = null) 
 /// </summary>
 public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, DefaultContext db,
     solvace.executionplans.infra.Contexts.ExecutionPlanContext plans, IHttpContextAccessor http,
-    solvace.timeline.application.Contracts.IUserRepository users, ILogger<MakoRadar> logger) : IMakoRadar
+    solvace.timeline.application.Contracts.IUserRepository users, ILogger<MakoRadar> logger, PrInbox? inbox = null) : IMakoRadar
 {
     /// <summary>PRs para revisar: só os abertos nos últimos dias (o resto já é conversa do time).</summary>
     public static readonly TimeSpan PrWindow = TimeSpan.FromDays(14);
@@ -40,7 +40,8 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
         {
             return task.TemplateKey switch
             {
-                MakoCatalog.PrReviewTemplate => await PullRequestsAsync(task.UserId, task.Options().PrAuthors, ct),
+                MakoCatalog.PrReviewTemplate => inbox is null ? await PullRequestsAsync(task.UserId, task.Options().PrAuthors, ct)
+                    : await TeamPullRequestsAsync(task.UserId, task.Options(), ct),
                 MakoCatalog.SlaTemplate => await SlaAsync(task.Options(), ct),
                 MakoCatalog.WaitsTemplate => await WaitsAsync(task.UserId, ct),
                 MakoCatalog.MentionsTemplate => await MentionsAsync(task.Options(), ct),
@@ -206,6 +207,44 @@ public sealed class MakoRadar(IDevOpsDeskService devops, IGitHubService github, 
             MakoPriority.High, new { type = "card", card = id, workItemType = card.Type, state = card.State },
             Action: $"O card #{id} voltou (retorno) para {where}. Leia a discussion e me diga o que pediram de novo e o que eu faço primeiro.",
             At: at, Event: true);
+    }
+
+    /// <summary>
+    /// 0133: PRs abertos do time pelo GitHub (inclusive os abertos direto no GitHub, fora do PRMake), dos autores e repositórios
+    /// do filtro, abertos nos últimos dias e fora de rascunho. Aberto há mais de 24 h sobe para urgente. Sem resposta do GitHub
+    /// de nenhum repositório, a execução falha e o feed fica como está.
+    /// </summary>
+    private async Task<IReadOnlyList<MakoFinding>> TeamPullRequestsAsync(Guid me, MakoTaskOptions options, CancellationToken ct)
+    {
+        PrInboxResponse box;
+        try { box = await inbox!.ListAsync(me, options, reviews: false, ct); }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            throw new MakoRadarException("Não consegui ver os PRs no GitHub (confira a sua integração do GitHub).", e);
+        }
+        if (box.Repos.Count > 0 && box.Errors.Count == box.Repos.Count)
+            throw new MakoRadarException("O GitHub não respondeu os PRs dos repositórios do time agora — tento de novo no próximo ciclo.");
+        var now = DateTimeOffset.UtcNow;
+        return box.ToReview.Where(p => now - p.CreatedAt <= PrWindow).Take(MaxPrs).Select(p => PrFinding(p, now)).ToList();
+    }
+
+    public static MakoFinding PrFinding(PrInboxItem p, DateTimeOffset now)
+    {
+        var repo = PrInbox.Short(p.Repository);
+        var card = p.Card ?? string.Empty;
+        return new MakoFinding(p.Signature, card, $"{repo} #{p.Number} — {p.Title}",
+            $"{p.Source} → {p.Target} · aberto {Ago(p.CreatedAt)} por {p.AuthorName}{(p.PrId is null ? " (direto no GitHub)" : string.Empty)}",
+            now - p.CreatedAt >= MakoCatalog.PrReviewUrgentAfter ? MakoPriority.Urgent : MakoPriority.High,
+            new
+            {
+                type = "pr", prId = p.PrId, repository = p.Repository, number = p.Number, url = p.Url, title = p.Title,
+                source = p.Source, target = p.Target, card = p.Card, author = p.AuthorName, login = p.Author, createdAt = p.CreatedAt,
+                autoMerge = p.AutoMerge
+            },
+            p.Url,
+            $"Revise o PR {p.Url} ({(card.Length > 0 ? "card #" + card + ", " : string.Empty)}{p.Source} → {p.Target}): leia o diff, confira com a Base " +
+            "Solvace/engenharia reversa as regras que ele toca e me diga os riscos, o que está bom e o que pedir de ajuste. Não aprove nem mescle — eu decido.",
+            At: p.CreatedAt);
     }
 
     /// <summary>

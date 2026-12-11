@@ -104,7 +104,7 @@ public static class MakoCatalog
     public const string AgendaTemplate = "agenda-do-dia";
     /// <summary>Ideias do próprio Mako (não fica preso ao catálogo): pela memória, uso e perfil, até 3 sugestões "Posso…" por dia.</summary>
     public const string IdeasTemplate = "ideias";
-    /// <summary>PRs abertos pelo PRMake esperando revisão (support e admin) — no feed com diff, revisão com IA, aprovar e mesclar.</summary>
+    /// <summary>PRs do time esperando revisão (0133: pelo GitHub, inclusive os de fora do PRMake) — no feed com diff, revisão com IA, aprovar, mesclar e auto-merge.</summary>
     public const string PrReviewTemplate = "prs-para-revisar";
     /// <summary>
     /// Lê cada aviso de card/PR (descrição, discussion, campos) no executor da pessoa e escreve no aviso um resumo em português do
@@ -116,6 +116,15 @@ public static class MakoCatalog
 
     /// <summary>Monitores "em tempo real": rodam a cada tique da tela (no máximo a cada <see cref="RealtimeInterval"/>), uma consulta só.</summary>
     public static readonly TimeSpan RealtimeInterval = TimeSpan.FromMinutes(2);
+
+    /// <summary>0133: com o vigia do relay (PR mudou), o monitor de PRs roda de novo depois de no mínimo isto.</summary>
+    public static readonly TimeSpan WatchMinInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>0133: cards mudaram no DevOps — os monitores de acontecimento de card rodam de novo depois de no mínimo isto.</summary>
+    public static readonly TimeSpan CardWatchInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>0133: monitores que respondem a card mexido (menção, resposta no Waiting, card novo sem dono).</summary>
+    public static bool IsCardEventMonitor(string? templateKey) => templateKey is MentionsTemplate or WaitingTemplate or UnassignedTemplate;
 
     /// <summary>PR aberto há mais que isto sem revisão sobe para urgente.</summary>
     public static readonly TimeSpan PrReviewUrgentAfter = TimeSpan.FromHours(24);
@@ -190,10 +199,10 @@ public static class MakoCatalog
             MakoValues.TaskKind.Monitor, MakoValues.Every.Hours, null, 4, MakoRouter.Light, [Dev, Management],
             "Monitorar o SLA dos meus bugs abertos (atenção e grave)."),
         new(PrReviewTemplate, "rate_review", "PRs para revisar",
-            "Em tempo real, os PRs abertos pelo PRMake que esperam revisão — com o diff, revisão com IA, aprovar e mesclar sem sair do PRMake. " +
-            "PR parado volta para a frente até alguém revisar.",
+            "Em tempo real (cerca de 1 min), os PRs do time que esperam revisão — inclusive os abertos direto no GitHub — com o diff, revisão com IA, " +
+            "aprovar, mesclar e auto-merge sem sair do PRMake. Escolha de quem e de quais repositórios; vale também para o ícone de PRs da barra do topo.",
             MakoValues.TaskKind.Monitor, MakoValues.Every.Hours, null, 1, MakoRouter.Light, [Dev],
-            "Monitorar os PRs abertos pelo PRMake que esperam revisão."),
+            "Monitorar os PRs do time que esperam revisão (inclusive os abertos direto no GitHub)."),
         new(MorningTemplate, "wb_sunny", "Resumo da manhã",
             "Nos dias úteis, um resumo do seu dia: cards atribuídos, o que mudou desde ontem, compromissos (se o calendário estiver ligado) e as 3 prioridades.",
             MakoValues.TaskKind.Recurring, MakoValues.Every.Weekdays, "08:30", null, MakoRouter.Standard, [Dev, Management],

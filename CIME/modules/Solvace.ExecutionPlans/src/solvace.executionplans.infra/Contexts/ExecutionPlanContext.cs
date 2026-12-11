@@ -949,6 +949,8 @@ public class ExecutionPlanContext : DbContext
             entity.HasKey(e => e.UserId);
             entity.Property(e => e.UserId).ValueGeneratedNever();
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Roles).HasMaxLength(200);
+            entity.Property(e => e.GitHubLogin).HasMaxLength(100);
         });
 
         modelBuilder.Entity<MakoMemory>(entity =>

@@ -217,6 +217,9 @@ builder.Services.AddScoped<solvace.prform.Teams.TeamsGroupService>();
 builder.Services.AddScoped<solvace.prform.Mako.MakoHostContext>();
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.IMakoHostContext>(sp => sp.GetRequiredService<solvace.prform.Mako.MakoHostContext>());
 builder.Services.AddScoped<solvace.executionplans.application.IMakoRadar, solvace.prform.Mako.MakoRadar>();
+// 0133: caixa de PRs (barra do topo e monitor de PRs) e o vigia do relay (config + wake).
+builder.Services.AddScoped<solvace.prform.Mako.PrInbox>();
+builder.Services.AddSingleton<solvace.prform.Mako.MakoWatch>();
 builder.Services.AddScoped<solvace.executionplans.application.Contracts.ITeamsTaskSender>(sp => sp.GetRequiredService<solvace.prform.Teams.TeamsGroupService>());
 // 0098: governança — completa o lote da trilha (card/fase pelo plano ou item) e roda os gatilhos do servidor.
 builder.Services.AddScoped<solvace.governance.application.Contracts.IGovernanceEventEnricher, solvace.prform.Governance.GovernanceEventEnricher>();

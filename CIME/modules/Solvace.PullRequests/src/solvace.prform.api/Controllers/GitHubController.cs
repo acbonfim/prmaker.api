@@ -79,8 +79,9 @@ public class GitHubController : ControllerBase
     {
         // 0123: "Ver diff" do PR no feed do Mako — o repositório do PR (sem ele, o padrão do plugin).
         var result = await _githubService.CompareRefsDiffAsync(@base, head, cancellationToken, repository);
-        if (result.Error != null)
-            return BadRequest(new { error = result.Error });
+        // 0133: Error começa como "" (não null) — a checagem por null devolvia 400 sempre e o "Ver diff" nunca abria.
+        if (result is null || !string.IsNullOrEmpty(result.Error))
+            return BadRequest(new { error = string.IsNullOrEmpty(result?.Error) ? "Não consegui abrir o diff agora." : result!.Error });
         return Ok(result);
     }
 
