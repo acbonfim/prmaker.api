@@ -62,6 +62,35 @@ public partial class GitHubService
         return (_apiBase.AbsoluteUri, _token, Config.GetConfigurationValue("Owner") ?? string.Empty);
     }
 
+    /// <summary>
+    /// Membros da organização (até 500, de 100 em 100, com ETag — o 304 não gasta o limite). Só leitura. Dono que não é organização
+    /// (conta pessoal) ou token sem permissão de ler os membros: lista vazia.
+    /// </summary>
+    public async Task<IReadOnlyList<(string Login, string? Avatar)>> ListOrganizationMembersAsync(string organization, CancellationToken cancellationToken = default)
+    {
+        await EnsureClientAsync(cancellationToken);
+        var list = new List<(string, string?)>();
+        if (string.IsNullOrWhiteSpace(organization)) return list;
+        for (var page = 1; page <= 5; page++)
+        {
+            JsonDocument doc;
+            try { doc = await ConditionalGetAsync($"orgs/{Uri.EscapeDataString(organization.Trim())}/members?per_page=100&page={page}", cancellationToken); }
+            catch (GitHubRestException e) when (e.Status is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) { break; }
+            using (doc)
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) break;
+                var n = 0;
+                foreach (var m in doc.RootElement.EnumerateArray())
+                {
+                    n++;
+                    if (Str(m, "login") is { Length: > 0 } login && Str(m, "type") != "Bot") list.Add((login, Str(m, "avatar_url")));
+                }
+                if (n < 100) break;
+            }
+        }
+        return list;
+    }
+
     /// <summary>Login do dono do token (cache de 6 h).</summary>
     public async Task<string?> GetViewerLoginAsync(CancellationToken cancellationToken = default)
     {
