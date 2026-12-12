@@ -37,6 +37,9 @@ case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
   fi ;;
 esac
 
+# ffmpeg/ffprobe que o executor baixou ficam em ~/.local/bin.
+export PATH="$HOME/.local/bin:$PATH"
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS="$HERE/ev_tools.py"
 BASE="${PRMAKE_API_BASE:-https://api.softhouse.app.br/api/v1}"
@@ -101,10 +104,22 @@ ffmpeg_hint() {
   esac
 }
 
-need_ffmpeg() {
+# Sem ffmpeg: o executor instala na hora (sem senha, sem a pessoa) — prmake-agent setup ffmpeg.
+install_ffmpeg() {
   have ffmpeg && have ffprobe && return 0
-  echo "SEM FFMPEG nesta maquina — nao da para abrir video/audio nem recortar imagem. Instale: $(ffmpeg_hint)"
+  local pa="${PRMAKE_AGENT_HOME:-$HOME/.prmake-agent}/bin/prmake-agent"; [[ -x "$pa" ]] || pa="$pa.exe"
+  [[ -x "$pa" ]] || return 1
+  echo "instalando o leitor de videos nesta maquina (1 a 3 min, uma vez so)…" >&2
+  "$pa" setup ffmpeg >&2 || true
+  hash -r 2>/dev/null
+  have ffmpeg && have ffprobe
+}
+
+need_ffmpeg() {
+  install_ffmpeg && return 0
+  echo "SEM FFMPEG nesta maquina e a instalacao automatica nao deu certo agora (o executor tenta de novo sozinho)."
   echo "Na leitura, diga isso e descreva o que der (metadados, nome, tamanho, contexto do card)."
+  echo "Para a pessoa, sem comando: \"falta o leitor de videos nesta maquina; o PRMake instala sozinho — peca de novo em alguns minutos\"."
   exit 4
 }
 
@@ -208,7 +223,8 @@ case "$CMD" in
         if have ffprobe; then
           ffprobe -v error -show_entries 'format=duration,size,bit_rate,format_name:format_tags=creation_time,com.apple.quicktime.make,com.apple.quicktime.model,com.apple.quicktime.software,encoder,title,comment,location:stream=index,codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels:stream_tags=rotate,creation_time,language' \
             -of default=noprint_wrappers=1 "$F" 2>/dev/null | sed 's/^/  /'
-        else echo "  (sem ffprobe — $(ffmpeg_hint))"; fi ;;
+        elif install_ffmpeg; then exec bash "$0" sonda "$F"
+        else echo "  (sem ffprobe — o executor instala sozinho; tente de novo em alguns minutos)"; fi ;;
       pdf) python3 "$TOOLS" pdf "$F" | sed 's/^/  /' ;;
     esac
     case "$K" in
@@ -326,7 +342,7 @@ case "$CMD" in
 
   imagem)
     F="${1:?arquivo}"; TILE="${2:-1400}"
-    if ! have ffmpeg; then echo "sem ffmpeg: abra direto com Read (o Read reduz imagens grandes — texto miudo pode nao aparecer). $(ffmpeg_hint)"; exit 4; fi
+    if ! install_ffmpeg; then echo "sem ffmpeg: abra direto com Read (o Read reduz imagens grandes — texto miudo pode nao aparecer). $(ffmpeg_hint)"; exit 4; fi
     O="$(outdir "$F" imagem)"
     WH="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$F" 2>/dev/null | head -1 | tr -d '\r')"
     W="${WH%%x*}"; H="${WH##*x}"

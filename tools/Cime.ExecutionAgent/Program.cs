@@ -14,6 +14,7 @@ using Cime.ExecutionAgent;
 //   token [--json]                                       0130: chave curta da pessoa para as skills (no lugar do prmake-token.txt)
 //   claude [status|connect]                              0131: MCP do PRMake no Claude Code pelo login no navegador (Permitir)
 //   pair [--api URL] [--no-browser]                      0132: conecta esta máquina à conta pela tela "Permitir" (sem chave)
+//   setup ffmpeg                                         leitor de vídeos das evidências (instala sem senha)
 //   version
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -38,6 +39,10 @@ try
         // 0132: conectar esta máquina à conta (código no terminal + Permitir no navegador) — o instalador de uma linha chama.
         case "pair":
             return await Pairing.CliAsync(args);
+
+        // Leitor de vídeos das evidências (ffmpeg): o leitor pede na hora, sem senha e sem a pessoa.
+        case "setup":
+            return await FfmpegStep.CliAsync(args);
 
         // 0131: autorizar o Claude Code desta máquina no PRMake (abre a página do Permitir) — o mesmo botão da tela.
         case "claude":

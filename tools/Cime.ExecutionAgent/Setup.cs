@@ -105,8 +105,8 @@ public sealed class SystemSetupHost : ISetupHost
 }
 
 /// <summary>
-/// 0132: ferramentas que as skills usam (jq, python3, git — no Windows o Git Bash —, gh; ffmpeg é opcional: só o leitor de
-/// evidências usa). Instala sem pedir senha quando dá: Homebrew (se houver) ou os binários oficiais em ~/.local/bin no
+/// 0132: ferramentas que as skills usam (jq, python3, git — no Windows o Git Bash —, gh; o ffmpeg do leitor de evidências é o
+/// <see cref="FfmpegStep"/>). Instala sem pedir senha quando dá: Homebrew (se houver) ou os binários oficiais em ~/.local/bin no
 /// macOS/Linux, winget por usuário no Windows. Sem as ferramentas da Apple (git/python3) ou no Linux sem permissão: a pessoa
 /// precisa agir (botão ou o comando exato).
 /// </summary>
@@ -121,11 +121,11 @@ public sealed class DepsStep(ISetupHost host) : ISetupStep
 
     private static readonly Dictionary<string, string> WingetIds = new()
     {
-        ["git"] = "Git.Git", ["jq"] = "jqlang.jq", ["gh"] = "GitHub.cli", ["python3"] = "Python.Python.3.12", ["ffmpeg"] = "Gyan.FFmpeg"
+        ["git"] = "Git.Git", ["jq"] = "jqlang.jq", ["gh"] = "GitHub.cli", ["python3"] = "Python.Python.3.12"
     };
 
-    /// <summary>O que falta (obrigatórias e o ffmpeg) e se as ferramentas da Apple estão instaladas.</summary>
-    public async Task<(List<string> Missing, bool FfmpegMissing, bool AppleToolsMissing)> ProbeAsync(CancellationToken ct)
+    /// <summary>O que falta e se as ferramentas da Apple estão instaladas.</summary>
+    public async Task<(List<string> Missing, bool AppleToolsMissing)> ProbeAsync(CancellationToken ct)
     {
         var appleMissing = false;
         if (host.IsMac)
@@ -134,7 +134,7 @@ public sealed class DepsStep(ISetupHost host) : ISetupStep
             appleMissing = code != 0;
         }
         var missing = Required.Where(t => !Has(t, appleMissing)).ToList();
-        return (missing, !Has("ffmpeg", appleMissing), appleMissing);
+        return (missing, appleMissing);
     }
 
     private bool Has(string tool, bool appleMissing)
@@ -167,9 +167,9 @@ public sealed class DepsStep(ISetupHost host) : ISetupStep
 
     public async Task<SetupCheck> CheckAsync(CancellationToken ct)
     {
-        var (missing, ffmpeg, apple) = await ProbeAsync(ct);
+        var (missing, apple) = await ProbeAsync(ct);
         if (missing.Count == 0)
-            return new SetupCheck(SetupCheck.Ok, ffmpeg ? "Tudo instalado (o ffmpeg, para ler vídeos das evidências, ainda falta)." : "Tudo instalado.");
+            return new SetupCheck(SetupCheck.Ok, "Tudo instalado.");
         if (host.IsMac && apple && missing.Any(m => m is "git" or "python3") && Brew() is null)
             return new SetupCheck(SetupCheck.NeedsUser, "Instale as ferramentas de linha de comando da Apple (abre uma janela do sistema).", ActionXcode);
         if (host.IsLinux && missing.Any(m => m is "git" or "python3"))
@@ -185,8 +185,7 @@ public sealed class DepsStep(ISetupHost host) : ISetupStep
             return new SetupCheck(SetupCheck.NeedsUser,
                 "Confirme a instalação na janela da Apple. Quando terminar, clique em Verificar de novo.", ActionXcode);
         }
-        var (missing, ffmpeg, apple) = await ProbeAsync(ct);
-        var wanted = missing.Concat(ffmpeg ? ["ffmpeg"] : []).ToList();
+        var (wanted, _) = await ProbeAsync(ct);
         if (wanted.Count == 0) return await CheckAsync(ct);
 
         if (host.IsWindows)
@@ -273,9 +272,134 @@ public sealed class DepsStep(ISetupHost host) : ISetupStep
 
     public static string LinuxMessage(IEnumerable<string> missing)
     {
-        var packages = missing.Select(m => m == "gh" ? "gh" : m).Append("ffmpeg").Distinct();
+        var packages = missing.Distinct();
         return "Peça a quem administra a máquina para rodar: sudo apt-get install -y " + string.Join(' ', packages) +
                " (no Fedora: sudo dnf install -y …).";
+    }
+
+    private static string Last(string output) => output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+}
+
+/// <summary>
+/// Leitor de vídeos das evidências (ffmpeg + ffprobe) — passo opcional e automático: o executor instala sozinho, sem senha e
+/// sem a pessoa, ao iniciar (<see cref="SetupEngine.EnsureAsync"/>) e o leitor pede na hora (<c>prmake-agent setup ffmpeg</c>).
+/// Homebrew ou winget (por usuário) quando houver; senão os binários prontos em ~/.local/bin — macOS: builds assinados e
+/// notarizados de ffmpeg.martin-riedl.de; Linux: estáticos de johnvansickle.com.
+/// </summary>
+public sealed class FfmpegStep(ISetupHost host) : ISetupStep
+{
+    public const string StepId = "ffmpeg";
+    public static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(15);
+    public string Id => StepId;
+    public string Label => "Leitor de vídeos das evidências";
+    public bool Automatic => true;
+    public bool Optional => true;
+
+    private static readonly string[] Tools = ["ffmpeg", "ffprobe"];
+
+    public static string MacUrl(bool arm64, string tool) =>
+        $"https://ffmpeg.martin-riedl.de/redirect/latest/macos/{(arm64 ? "arm64" : "amd64")}/release/{tool}.zip";
+
+    public static string LinuxUrl(bool arm64) =>
+        $"https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-{(arm64 ? "arm64" : "amd64")}-static.tar.xz";
+
+    private string LocalBinDir => Path.Combine(host.Home, ".local", "bin");
+
+    private bool Has(string tool) =>
+        host.Which(tool) is not null
+        || new[] { LocalBinDir, Path.Combine(host.Home, "bin"), "/opt/homebrew/bin", "/usr/local/bin" }
+            .Any(d => host.FileExists(Path.Combine(d, host.IsWindows ? tool + ".exe" : tool)));
+
+    private string? Brew() => host.IsWindows ? null : host.Which("brew") ?? new[] { "/opt/homebrew/bin/brew", "/usr/local/bin/brew" }.FirstOrDefault(host.FileExists);
+
+    public Task<SetupCheck> CheckAsync(CancellationToken ct) => Task.FromResult(Tools.All(Has)
+        ? new SetupCheck(SetupCheck.Ok, "Instalado.")
+        : new SetupCheck(SetupCheck.Pending, "Ainda não instalado — o PRMake instala sozinho."));
+
+    public async Task<SetupCheck> RunAsync(string? action, CancellationToken ct)
+    {
+        if (Tools.All(Has)) return await CheckAsync(ct);
+        if (host.IsWindows)
+        {
+            string[] args = ["install", "-e", "--id", "Gyan.FFmpeg", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--scope", "user"];
+            var (code, output) = await host.RunAsync("winget", args, InstallTimeout, ct);
+            if (code != 0 && !output.Contains("already installed", StringComparison.OrdinalIgnoreCase))
+                Log.Warn($"winget Gyan.FFmpeg saiu com {code}: {Last(output)}");
+        }
+        else if (Brew() is { } brew)
+        {
+            var (code, output) = await host.RunAsync(brew, ["install", "ffmpeg"], InstallTimeout, ct,
+                new Dictionary<string, string> { ["HOMEBREW_NO_AUTO_UPDATE"] = "1", ["NONINTERACTIVE"] = "1", ["HOMEBREW_NO_ENV_HINTS"] = "1" });
+            if (code != 0) Log.Warn($"brew install ffmpeg falhou: {Last(output)}");
+        }
+        if (!Tools.All(Has) && !host.IsWindows)
+        {
+            if (host.IsMac) await DownloadMacAsync(ct);
+            else await DownloadLinuxAsync(ct);
+        }
+        return Tools.All(Has)
+            ? new SetupCheck(SetupCheck.Ok, "Instalado.")
+            : new SetupCheck(SetupCheck.Error, "Não consegui instalar agora (internet?). O PRMake tenta de novo sozinho.");
+    }
+
+    private async Task DownloadMacAsync(CancellationToken ct)
+    {
+        await host.RunAsync("mkdir", ["-p", LocalBinDir], TimeSpan.FromSeconds(10), ct);
+        foreach (var tool in Tools.Where(t => !Has(t)))
+        {
+            var zip = Path.Combine(Path.GetTempPath(), $"prmake-{tool}-{Guid.NewGuid().ToString("N")[..8]}.zip");
+            if (!await host.DownloadAsync(MacUrl(host.IsArm64, tool), zip, ct)) continue;
+            try
+            {
+                var (code, output) = await host.RunAsync("unzip", ["-o", "-q", zip, tool, "-d", LocalBinDir], TimeSpan.FromMinutes(2), ct);
+                if (code != 0)
+                {
+                    Log.Warn($"{tool}: não descompactei ({Last(output)})");
+                    continue;
+                }
+                var target = Path.Combine(LocalBinDir, tool);
+                await host.RunAsync("chmod", ["+x", target], TimeSpan.FromSeconds(10), ct);
+                await host.RunAsync("xattr", ["-d", "com.apple.quarantine", target], TimeSpan.FromSeconds(10), ct);
+            }
+            finally
+            {
+                try { File.Delete(zip); } catch { /* temporário */ }
+            }
+        }
+    }
+
+    private async Task DownloadLinuxAsync(CancellationToken ct)
+    {
+        var archive = Path.Combine(Path.GetTempPath(), $"prmake-ffmpeg-{Guid.NewGuid().ToString("N")[..8]}.tar.xz");
+        if (!await host.DownloadAsync(LinuxUrl(host.IsArm64), archive, ct)) return;
+        await host.RunAsync("mkdir", ["-p", LocalBinDir], TimeSpan.FromSeconds(10), ct);
+        try
+        {
+            // Só os dois binários (a pasta do pacote tem a versão no nome): --strip-components tira essa pasta.
+            var (code, output) = await host.RunAsync("tar", ["-xJf", archive, "-C", LocalBinDir, "--strip-components=1", "--wildcards", "*/ffmpeg", "*/ffprobe"],
+                TimeSpan.FromMinutes(5), ct);
+            if (code != 0) Log.Warn($"ffmpeg: não descompactei ({Last(output)})");
+            foreach (var tool in Tools)
+                await host.RunAsync("chmod", ["+x", Path.Combine(LocalBinDir, tool)], TimeSpan.FromSeconds(10), ct);
+        }
+        finally
+        {
+            try { File.Delete(archive); } catch { /* temporário */ }
+        }
+    }
+
+    /// <summary><c>prmake-agent setup ffmpeg</c> — o leitor de evidências pede na hora, quando o vídeo chega antes da instalação.</summary>
+    public static async Task<int> CliAsync(string[] args)
+    {
+        var what = args.Length > 1 ? args[1].ToLowerInvariant() : "";
+        if (what != StepId)
+        {
+            Console.Error.WriteLine("uso: prmake-agent setup ffmpeg");
+            return 2;
+        }
+        var result = await new FfmpegStep(new SystemSetupHost()).RunAsync(null, CancellationToken.None);
+        Console.WriteLine(result.Message);
+        return result.Status == SetupCheck.Ok ? 0 : 1;
     }
 
     private static string Last(string output) => output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
@@ -547,6 +671,30 @@ public sealed class SetupEngine(IReadOnlyList<ISetupStep> steps)
         return true;
     }
 
+    /// <summary>
+    /// Um passo automático em segundo plano (ex.: o leitor de vídeos a cada partida do executor): confere e, se faltar, faz —
+    /// sem disputar com uma preparação que já esteja andando.
+    /// </summary>
+    public async Task EnsureAsync(string id, CancellationToken ct)
+    {
+        if (steps.FirstOrDefault(s => s.Id == id) is not { Automatic: true } step) return;
+        var check = await SafeAsync(() => step.CheckAsync(ct), "conferir");
+        lock (_gate)
+        {
+            _state[step.Id] = check;
+            if (check.Status is SetupCheck.Ok or SetupCheck.NeedsUser || _running) return;
+            _running = true;
+        }
+        try
+        {
+            await RunStepAsync(step, null, ct);
+        }
+        finally
+        {
+            Finish();
+        }
+    }
+
     /// <summary>Roda os automáticos agora (no serviço, logo depois do Permitir) e espera terminar.</summary>
     public async Task RunAllAsync(CancellationToken ct)
     {
@@ -651,7 +799,8 @@ public sealed class SetupEngine(IReadOnlyList<ISetupStep> steps)
             new SkillsStep(host, Token, Tool, Bash),
             new McpStep(Claude, run, ct => new ClaudeConnector(config, run, client.ClaudeKeyAsync, ClaudeMcp.TerminalRunner(config)).ConnectAsync(_ => { }, ct)),
             new ReposStep(host, Bash),
-            new AwsCliStep(host)
+            new AwsCliStep(host),
+            new FfmpegStep(host)
         ]);
     }
 }

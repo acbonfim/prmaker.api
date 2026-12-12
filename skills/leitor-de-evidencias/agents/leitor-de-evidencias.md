@@ -96,7 +96,8 @@ Gravar: **`prmake_evidence_reading(card, "#n", texto)`** (MCP) — ou `ev.sh env
    salve em arquivo e use `ev.sh enviar <card> <n> <arquivo>`. Erro ao gravar → tente de novo; persistiu → devolva o
    texto inteiro a quem te chamou, dizendo que nao gravou.
 6. **Leitura incompleta** (sem ffmpeg, download falhou, arquivo corrompido, protegido por senha): grave mesmo assim, comecando
-   por `**Leitura incompleta:** <motivo> — <como resolver (ex.: brew install ffmpeg)>` e com tudo o que se sabe (nome,
+   por `**Leitura incompleta:** <motivo> — <como resolver, sem comando para a pessoa (ex.: "falta o leitor de videos nesta
+   maquina; o PRMake instala sozinho — peca de novo em alguns minutos")>` e com tudo o que se sabe (nome,
    tamanho, origem, comentario do DevOps, metadados). Nunca finja ter visto o que nao viu.
 7. **Limpe**: `ev.sh limpar <card> <n>` (o original e os quadros nao ficam na maquina).
 8. **Devolva a quem te chamou** (curto, ate ~25 linhas): `leitura #m gravada`, o resumo, a resposta ao "o que procurar",

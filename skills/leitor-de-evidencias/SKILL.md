@@ -37,6 +37,8 @@ texto miudo, varios prints num zip).
 ## Maquina
 
 `bash ~/.claude/skills/leitor-de-evidencias/scripts/ev.sh doctor` mostra o que falta. Video/audio/recortes precisam do
-**ffmpeg** (`brew install ffmpeg` · Windows: `winget install --id Gyan.FFmpeg -e` · Linux: `apt-get install ffmpeg`).
+**ffmpeg**, que o **executor instala sozinho** (sem senha e sem a pessoa: ao iniciar e, se o video chegar antes, na hora,
+pelo `ev.sh` → `prmake-agent setup ffmpeg`). Nunca passe comando de instalacao para a pessoa; se a instalacao falhar, diga
+"falta o leitor de videos nesta maquina; o PRMake instala sozinho — peca de novo em alguns minutos".
 Opcionais: whisper (transcricao do audio: `brew install whisper-cpp` + modelo ggml em `~/.prmake/whisper/`), poppler
 (PDF digitalizado: `brew install poppler`), 7z (`.7z`/`.rar`).
